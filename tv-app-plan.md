@@ -83,6 +83,7 @@ Each phase ends with something that works on the TV.
 - **Next step:**
   - Grant checks Phase 2 with the real remote (list in the session summary): keyboard Search key, focus after Back, Search button colors, overall D-pad feel
   - Then Phase 3: TMDB watch providers (US), filtered to free/ad-supported services, shown on the detail screen
+  - Queued (after Grant confirms the remote checks): revise the plan for more automation and less hands-on work, including testing on something other than the TV so the TV stays free; update the Status section, list which project-context files to change, and write a starter prompt for a new chat
 - **Open issues / questions:**
   - Ask Grant: remove the unused tv-foundation (1.0.0-alpha07) dependency?
   - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0). Upgrading Kotlin is a later decision for Grant
