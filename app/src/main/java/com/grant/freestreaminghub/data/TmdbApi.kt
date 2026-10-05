@@ -9,4 +9,10 @@ import retrofit2.http.GET
 interface TmdbApi {
     @GET("trending/all/week")
     suspend fun trending(): TmdbPage
+
+    @GET("movie/popular")
+    suspend fun popularMovies(): TmdbPage
+
+    @GET("tv/popular")
+    suspend fun popularTv(): TmdbPage
 }

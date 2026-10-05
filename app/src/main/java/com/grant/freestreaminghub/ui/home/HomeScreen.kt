@@ -2,53 +2,76 @@ package com.grant.freestreaminghub.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
+import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.components.PosterCard
 
 @Composable
-fun HomeScreen(viewModel: HomeViewModel = viewModel()) {
+fun HomeScreen(
+    onItemClick: (TmdbItem) -> Unit,
+    viewModel: HomeViewModel = viewModel(),
+) {
     // Re-composes this function whenever the ViewModel publishes a new state.
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 48.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .background(Color.Black),
     ) {
-        Text("Trending this week", color = Color.White, fontSize = 32.sp)
         when (val s = state) {
-            HomeUiState.Loading -> Text("Loading…", color = Color.Gray, fontSize = 22.sp)
-            is HomeUiState.Error -> Text("Couldn't load: ${s.message}", color = Color(0xFFFF8A80), fontSize = 22.sp)
-            is HomeUiState.Success -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            HomeUiState.Loading -> Message("Loading…")
+            is HomeUiState.Error -> Message("Couldn't load: ${s.message}")
+            is HomeUiState.Success -> LazyColumn(
+                contentPadding = PaddingValues(vertical = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                items(s.trending, key = { it.id }) { item ->
-                    Text(
-                        text = "${item.displayTitle}  (${item.mediaType ?: "?"})",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                items(s.rows, key = { it.title }) { row ->
+                    MediaRow(row, onItemClick)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = row.title,
+            color = Color.White,
+            fontSize = 24.sp,
+            modifier = Modifier.padding(start = 48.dp),
+        )
+        LazyRow(
+            // Side padding leaves room for the focused card to grow without being clipped.
+            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(row.items, key = { "${it.mediaType}-${it.id}" }) { item ->
+                PosterCard(item = item, onClick = { onItemClick(item) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Message(text: String) {
+    Text(text, color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
 }

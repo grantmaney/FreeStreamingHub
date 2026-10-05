@@ -13,7 +13,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                HomeScreen()
+                // Selecting a poster does nothing yet; Phase 2.4 adds the detail screen.
+                HomeScreen(onItemClick = {})
             }
         }
     }

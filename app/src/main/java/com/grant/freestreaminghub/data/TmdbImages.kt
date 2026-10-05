@@ -1,0 +1,15 @@
+package com.grant.freestreaminghub.data
+
+/**
+ * Builds full image URLs from the partial paths TMDB returns (e.g. "/abc.jpg").
+ * Images are public and served from a CDN, so no token is needed (or sent).
+ */
+object TmdbImages {
+    private const val BASE = "https://image.tmdb.org/t/p/"
+
+    /** w342 is sharp enough for a ~150dp-wide poster on a 1080p TV. */
+    fun poster(path: String?): String? = path?.let { "${BASE}w342$it" }
+
+    /** w1280 for full-screen backgrounds. */
+    fun backdrop(path: String?): String? = path?.let { "${BASE}w1280$it" }
+}
