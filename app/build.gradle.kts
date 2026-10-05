@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// Read secrets from local.properties (git-ignored, never committed).
+// trim() guards against stray spaces at the end of the pasted token.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val tmdbReadToken: String = localProps.getProperty("TMDB_READ_TOKEN", "").trim()
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -11,11 +21,14 @@ android {
 
     defaultConfig {
         applicationId = "com.grant.freestreaminghub"
-        minSdk = 36
+        minSdk = 28
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
+        // Generates BuildConfig.TMDB_READ_TOKEN at build time.
+        // The generated file lives under app/build/, which is git-ignored.
+        buildConfigField("String", "TMDB_READ_TOKEN", "\"$tmdbReadToken\"")
     }
 
     buildTypes {
@@ -32,6 +45,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true   // Off by default in new projects; needed for BuildConfig fields
     }
 }
 
