@@ -1,0 +1,128 @@
+package com.grant.freestreaminghub.ui.search
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Text
+import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.components.PosterCard
+
+@Composable
+fun SearchScreen(
+    onItemClick: (TmdbItem) -> Unit,
+    viewModel: SearchViewModel = viewModel(),
+) {
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .padding(horizontal = 48.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        SearchField(query = query, onQueryChange = viewModel::onQueryChange)
+
+        when (val s = state) {
+            SearchUiState.Idle -> Hint("Type a movie or TV show title.")
+            SearchUiState.Loading -> Hint("Searching…")
+            is SearchUiState.Error -> Hint("Couldn't search: ${s.message}")
+            is SearchUiState.Results ->
+                if (s.items.isEmpty()) {
+                    Hint("No movies or shows found for \"${s.query}\".")
+                } else {
+                    LazyVerticalGrid(
+                        // FixedSize keeps posters at their designed 140dp width; leftover space goes between columns.
+                        columns = GridCells.FixedSize(140.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        items(s.items, key = { "${it.mediaType}-${it.id}" }) { item ->
+                            PosterCard(item = item, onClick = { onItemClick(item) })
+                        }
+                    }
+                }
+        }
+    }
+}
+
+/**
+ * tv-material has no text field, so this styles Compose's BasicTextField.
+ * With D-pad focus on it, pressing OK opens the TV's on-screen keyboard.
+ */
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+    val focusRequester = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+
+    // Put focus in the field when the screen opens, so OK goes straight to the keyboard.
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    BasicTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        textStyle = TextStyle(color = Color.White, fontSize = 24.sp),
+        cursorBrush = SolidColor(Color.White),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onFocusChanged { focused = it.isFocused },
+        decorationBox = { innerTextField ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF222222), RoundedCornerShape(8.dp))
+                    .border(
+                        width = 2.dp,
+                        color = if (focused) Color.White else Color(0xFF444444),
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
+                if (query.isEmpty()) {
+                    Text("Search movies and TV", color = Color.Gray, fontSize = 24.sp)
+                }
+                innerTextField()
+            }
+        },
+    )
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, color = Color.LightGray, fontSize = 20.sp)
+}

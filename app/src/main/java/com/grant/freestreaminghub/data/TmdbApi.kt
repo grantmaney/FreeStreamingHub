@@ -2,6 +2,7 @@ package com.grant.freestreaminghub.data
 
 import retrofit2.http.GET
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * TMDB endpoints. Retrofit generates the implementation from these annotations.
@@ -23,4 +24,11 @@ interface TmdbApi {
 
     @GET("tv/{id}")
     suspend fun tvDetail(@Path("id") id: Int): TmdbDetail
+
+    /** Searches movies, TV, and people at once. Retrofit URL-encodes the query text. */
+    @GET("search/multi")
+    suspend fun searchMulti(
+        @Query("query") query: String,
+        @Query("include_adult") includeAdult: Boolean = false,
+    ): TmdbPage
 }

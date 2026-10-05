@@ -1,0 +1,61 @@
+package com.grant.freestreaminghub.ui.search
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.grant.freestreaminghub.data.TmdbClient
+import com.grant.freestreaminghub.data.TmdbItem
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+sealed interface SearchUiState {
+    /** Nothing typed yet. */
+    data object Idle : SearchUiState
+    data object Loading : SearchUiState
+    data class Results(val query: String, val items: List<TmdbItem>) : SearchUiState
+    data class Error(val message: String) : SearchUiState
+}
+
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+class SearchViewModel : ViewModel() {
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    /**
+     * A pipeline that reacts to typing:
+     * trim -> wait for a 400 ms pause -> skip if unchanged -> search,
+     * cancelling any older search that's still running (flatMapLatest).
+     */
+    val state: StateFlow<SearchUiState> = _query
+        .map { it.trim() }
+        .debounce(400)
+        .distinctUntilChanged()
+        .flatMapLatest { q -> if (q.isEmpty()) flow { emit(SearchUiState.Idle) } else search(q) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState.Idle)
+
+    fun onQueryChange(newQuery: String) {
+        _query.value = newQuery
+    }
+
+    private fun search(q: String) = flow {
+        emit(SearchUiState.Loading)
+        emit(
+            try {
+                val items = TmdbClient.api.searchMulti(q).results
+                    .filter { it.mediaType == "movie" || it.mediaType == "tv" }
+                SearchUiState.Results(q, items)
+            } catch (e: Exception) {
+                SearchUiState.Error("${e::class.simpleName}: ${e.message}")
+            },
+        )
+    }
+}

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Button
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.components.PosterCard
@@ -25,6 +26,7 @@ import com.grant.freestreaminghub.ui.components.PosterCard
 @Composable
 fun HomeScreen(
     onItemClick: (TmdbItem) -> Unit,
+    onSearchClick: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     // Re-composes this function whenever the ViewModel publishes a new state.
@@ -42,6 +44,14 @@ fun HomeScreen(
                 contentPadding = PaddingValues(vertical = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
+                item(key = "search") {
+                    Button(
+                        onClick = onSearchClick,
+                        modifier = Modifier.padding(start = 48.dp),
+                    ) {
+                        Text("Search", fontSize = 18.sp)
+                    }
+                }
                 items(s.rows, key = { it.title }) { row ->
                     MediaRow(row, onItemClick)
                 }
