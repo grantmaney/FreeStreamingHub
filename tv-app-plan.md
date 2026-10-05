@@ -65,15 +65,32 @@ Each phase ends with something that works on the TV.
 - Profiles, recommendations, voice search
 
 ## Status (update after every session)
-- **Current phase:** Phase 2 (Catalog and Search) in progress: step 1 of 8 done (2026-10-04).
+- **Current phase:** Phase 2 (Catalog and Search) in progress: steps 1–6 of 8 done (2026-10-04). Paused before 2.7 at Grant's request.
+- **Phase 2 step plan:**
+  - 2.1 Token in BuildConfig ✅
+  - 2.2 Retrofit/OkHttp/serialization + ViewModel; Trending as text ✅
+  - 2.3 Home rows (Trending, Popular Movies, Popular TV) with Coil posters ✅
+  - 2.4 Navigation Compose (type-safe routes) + basic detail screen ✅
+  - 2.5 Detail polish: backdrop, scrims, year/rating/runtime-or-seasons/genres, tagline ✅
+  - 2.6 Search screen: debounced search/multi, TV keyboard, poster grid, Search button on home ✅
+  - 2.7 Search results open the detail screen; keyboard Search key closes the keyboard
+  - 2.8 D-pad polish: focus restore on Back, initial focus, Search button focus colors, loading/error states, cleanup
 - **Last completed:**
-  - Phase 1 complete: dev data isolated under C:\Dev; TV paired over wireless ADB (TCL 55Q77K, Android TV OS 14 / API 34); "Hello Free Streaming Hub!" ran on the TV; private GitHub repo set up
-  - Phase 2.1: TMDB API Read Access Token stored in local.properties as TMDB_READ_TOKEN, read by app/build.gradle.kts into BuildConfig (buildFeatures.buildConfig = true); verified on the TV with a temporary token-check screen (loaded/length/JWT shape only, never the value)
-  - Project notes: AGP 9 template (Kotlin built in, no kotlin.android plugin); tv-material components need @OptIn(ExperimentalTvMaterial3Api::class)
-- **Next step:** Phase 2.2: add the INTERNET permission, Retrofit + OkHttp (bearer-token interceptor) + kotlinx.serialization + ViewModel; fetch TMDB Trending and show titles as plain text on the TV (replaces the token-check screen).
+  - Phase 1 complete: dev data isolated under C:\Dev; TV paired over wireless ADB (TCL 55Q77K, Android TV OS 14 / API 34); private GitHub repo set up
+  - Phase 2.1–2.6 (commits b687a8c through 10cff13), each built, installed, and checked on the TV
+  - Library choices: Retrofit 3.0.0, OkHttp 5.5.0, kotlinx.serialization 1.9.0, Coil 3.3.0, Navigation 2.10.2, lifecycle 2.11.0, tv-material 1.1.0 (upgraded from 1.0.0-alpha07). Newer serialization/Coil releases need Kotlin 2.3/2.4, but the project is on Kotlin 2.2.10
+  - Coil uses its own HTTP client, so the TMDB bearer token is only ever sent to api.themoviedb.org
+- **Next step (wait for Grant's go-ahead before implementing):** Phase 2.7, based on Grant's real-remote testing of 2.6:
+  - Selecting a search result does nothing; it should open the detail screen (SearchRoute currently passes `onItemClick = {}`)
+  - The keyboard's Search (magnifying glass) key doesn't close the keyboard; add `keyboardActions` onSearch to hide the keyboard (and move focus to the results)
+  - Working already: keyboard opens with an empty box; results show around the keyboard; Back closes the keyboard and Down highlights posters
+  - Then 2.8, including Grant's request: the home "Search" button is white when *not* focused and dark when focused; invert it so it's white when selected
 - **Open issues / questions:**
-  - Deciding whether to continue in Claude Code; if so, add a deny rule so it can't read local.properties, plus a CLAUDE.md with project rules
-  - ADB connect port changes after TV restart or toggling Wireless debugging; check it on the TV each session
+  - After Back from a detail page, no poster is focused; the first D-pad press only lands focus (fix in 2.8)
+  - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0). Upgrading Kotlin is a later decision for Grant
+  - The tv-foundation (1.0.0-alpha07) dependency is no longer used; candidate for removal in 2.8 (ask first)
+  - .idea/deploymentTargetSelector.xml has local IDE changes; intentionally left uncommitted
+  - ADB connect port changes after TV restart or toggling Wireless debugging; check it on the TV each session (this session: 192.168.1.66:44539)
   - Optional: DHCP reservation for the TV's IP on the router
   - "New minor Gradle version available" notice: deferred, keeping template versions for now
   - Turn off USB debugging on the TV during long breaks from the project
