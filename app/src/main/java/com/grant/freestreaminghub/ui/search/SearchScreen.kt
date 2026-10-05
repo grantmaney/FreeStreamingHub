@@ -39,6 +39,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.components.PosterCard
+import com.grant.freestreaminghub.ui.components.rememberFocus
+import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 
 @Composable
 fun SearchScreen(
@@ -50,6 +52,8 @@ fun SearchScreen(
 
     // Lets the keyboard's Search key jump straight to the first result.
     val firstResultFocus = remember { FocusRequester() }
+    // Brings focus back to the poster you opened when you press Back from its detail page.
+    val focusMemory = rememberFocusMemory()
     val hasResults = (state as? SearchUiState.Results)?.items?.isNotEmpty() == true
 
     Column(
@@ -84,7 +88,9 @@ fun SearchScreen(
                             PosterCard(
                                 item = item,
                                 onClick = { onItemClick(item) },
-                                modifier = if (index == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
+                                modifier = Modifier
+                                    .rememberFocus("${item.mediaType}-${item.id}", focusMemory)
+                                    .then(if (index == 0) Modifier.focusRequester(firstResultFocus) else Modifier),
                             )
                         }
                     }

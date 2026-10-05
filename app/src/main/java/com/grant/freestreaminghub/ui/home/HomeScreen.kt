@@ -19,9 +19,16 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.components.ErrorMessage
+import com.grant.freestreaminghub.ui.components.FocusMemory
 import com.grant.freestreaminghub.ui.components.PosterCard
+import com.grant.freestreaminghub.ui.components.rememberFocus
+import com.grant.freestreaminghub.ui.components.rememberFocusMemory
+
+private const val SEARCH_BUTTON_KEY = "search-button"
 
 @Composable
 fun HomeScreen(
@@ -38,30 +45,61 @@ fun HomeScreen(
             .background(Color.Black),
     ) {
         when (val s = state) {
-            HomeUiState.Loading -> Message("Loading…")
-            is HomeUiState.Error -> Message("Couldn't load: ${s.message}")
-            is HomeUiState.Success -> LazyColumn(
-                contentPadding = PaddingValues(vertical = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                item(key = "search") {
-                    Button(
-                        onClick = onSearchClick,
-                        modifier = Modifier.padding(start = 48.dp),
-                    ) {
-                        Text("Search", fontSize = 18.sp)
-                    }
-                }
-                items(s.rows, key = { it.title }) { row ->
-                    MediaRow(row, onItemClick)
-                }
-            }
+            HomeUiState.Loading -> Text(
+                "Loading…",
+                color = Color.LightGray,
+                fontSize = 22.sp,
+                modifier = Modifier.padding(48.dp),
+            )
+            is HomeUiState.Error -> ErrorMessage(
+                message = "Couldn't load the catalog. Check the TV's internet connection.",
+                details = s.message,
+                onRetry = viewModel::load,
+            )
+            is HomeUiState.Success -> HomeContent(s.rows, onItemClick, onSearchClick)
         }
     }
 }
 
 @Composable
-private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit) {
+private fun HomeContent(
+    rows: List<HomeRow>,
+    onItemClick: (TmdbItem) -> Unit,
+    onSearchClick: () -> Unit,
+) {
+    // At launch, focus the first Trending poster so the first D-pad press moves right away.
+    val firstKey = rows.firstOrNull()?.items?.firstOrNull()?.let { itemKey(rows.first(), it) }
+    val focusMemory = rememberFocusMemory(initialKey = firstKey)
+
+    LazyColumn(
+        contentPadding = PaddingValues(vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        item(key = "search") {
+            Button(
+                onClick = onSearchClick,
+                // White when selected, dark when not, so it's obvious where the remote is.
+                colors = ButtonDefaults.colors(
+                    containerColor = Color(0xFF2A2A2A),
+                    contentColor = Color.White,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black,
+                ),
+                modifier = Modifier
+                    .padding(start = 48.dp)
+                    .rememberFocus(SEARCH_BUTTON_KEY, focusMemory),
+            ) {
+                Text("Search", fontSize = 18.sp)
+            }
+        }
+        items(rows, key = { it.title }) { row ->
+            MediaRow(row, onItemClick, focusMemory)
+        }
+    }
+}
+
+@Composable
+private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory: FocusMemory) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = row.title,
@@ -75,13 +113,15 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(row.items, key = { "${it.mediaType}-${it.id}" }) { item ->
-                PosterCard(item = item, onClick = { onItemClick(item) })
+                PosterCard(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    modifier = Modifier.rememberFocus(itemKey(row, item), focusMemory),
+                )
             }
         }
     }
 }
 
-@Composable
-private fun Message(text: String) {
-    Text(text, color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
-}
+/** The same title can appear in two rows (e.g. Trending and Popular), so the row is part of the key. */
+private fun itemKey(row: HomeRow, item: TmdbItem) = "${row.title}/${item.mediaType}-${item.id}"

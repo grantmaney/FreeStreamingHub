@@ -29,6 +29,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbDetail
 import com.grant.freestreaminghub.data.TmdbImages
+import com.grant.freestreaminghub.ui.components.ErrorMessage
 import java.util.Locale
 
 @Composable
@@ -42,7 +43,11 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
     ) {
         when (val s = state) {
             DetailUiState.Loading -> Message("Loading…")
-            is DetailUiState.Error -> Message("Couldn't load: ${s.message}")
+            is DetailUiState.Error -> ErrorMessage(
+                message = "Couldn't load this title. Check the TV's internet connection.",
+                details = s.message,
+                onRetry = viewModel::load,
+            )
             is DetailUiState.Success -> DetailContent(s.detail, s.mediaType)
         }
     }
