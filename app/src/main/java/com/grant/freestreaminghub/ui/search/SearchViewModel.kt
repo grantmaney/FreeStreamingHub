@@ -40,7 +40,9 @@ class SearchViewModel : ViewModel() {
         .debounce(400)
         .distinctUntilChanged()
         .flatMapLatest { q -> if (q.isEmpty()) flow { emit(SearchUiState.Idle) } else search(q) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState.Idle)
+        // Eagerly: keep results while this screen is in the back stack, so returning from a
+        // detail page shows them instantly instead of searching again.
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SearchUiState.Idle)
 
     fun onQueryChange(newQuery: String) {
         _query.value = newQuery

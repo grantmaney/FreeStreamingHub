@@ -11,21 +11,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -45,6 +48,10 @@ fun SearchScreen(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
 
+    // Lets the keyboard's Search key jump straight to the first result.
+    val firstResultFocus = remember { FocusRequester() }
+    val hasResults = (state as? SearchUiState.Results)?.items?.isNotEmpty() == true
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -52,7 +59,11 @@ fun SearchScreen(
             .padding(horizontal = 48.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        SearchField(query = query, onQueryChange = viewModel::onQueryChange)
+        SearchField(
+            query = query,
+            onQueryChange = viewModel::onQueryChange,
+            onSubmit = { if (hasResults) firstResultFocus.requestFocus() },
+        )
 
         when (val s = state) {
             SearchUiState.Idle -> Hint("Type a movie or TV show title.")
@@ -69,8 +80,12 @@ fun SearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        items(s.items, key = { "${it.mediaType}-${it.id}" }) { item ->
-                            PosterCard(item = item, onClick = { onItemClick(item) })
+                        itemsIndexed(s.items, key = { _, it -> "${it.mediaType}-${it.id}" }) { index, item ->
+                            PosterCard(
+                                item = item,
+                                onClick = { onItemClick(item) },
+                                modifier = if (index == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
+                            )
                         }
                     }
                 }
@@ -83,12 +98,20 @@ fun SearchScreen(
  * With D-pad focus on it, pressing OK opens the TV's on-screen keyboard.
  */
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSubmit: () -> Unit) {
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    // Put focus in the field when the screen opens, so OK goes straight to the keyboard.
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    // Put focus in the field the first time the screen opens, so OK goes straight to the keyboard.
+    // rememberSaveable survives a trip to the detail screen and back, so returning doesn't re-open the keyboard.
+    var autoFocused by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!autoFocused) {
+            focusRequester.requestFocus()
+            autoFocused = true
+        }
+    }
 
     BasicTextField(
         value = query,
@@ -96,7 +119,14 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit) {
         singleLine = true,
         textStyle = TextStyle(color = Color.White, fontSize = 24.sp),
         cursorBrush = SolidColor(Color.White),
+        // imeAction only picks the key's icon; keyboardActions decides what pressing it does.
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(
+            onSearch = {
+                keyboard?.hide()
+                onSubmit()
+            },
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focusRequester)

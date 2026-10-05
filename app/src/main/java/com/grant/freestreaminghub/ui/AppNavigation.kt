@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.detail.DetailScreen
 import com.grant.freestreaminghub.ui.home.HomeScreen
 import com.grant.freestreaminghub.ui.search.SearchScreen
@@ -26,17 +27,19 @@ fun AppNavigation() {
     val navController = rememberNavController()
 
     NavHost(navController = navController, startDestination = HomeRoute) {
+        // Home and Search both open the same detail screen.
+        val openDetail: (TmdbItem) -> Unit = { item ->
+            navController.navigate(DetailRoute(item.mediaType ?: "movie", item.id))
+        }
+
         composable<HomeRoute> {
             HomeScreen(
-                onItemClick = { item ->
-                    navController.navigate(DetailRoute(item.mediaType ?: "movie", item.id))
-                },
+                onItemClick = openDetail,
                 onSearchClick = { navController.navigate(SearchRoute) },
             )
         }
         composable<SearchRoute> {
-            // Opening results arrives in Phase 2.7.
-            SearchScreen(onItemClick = {})
+            SearchScreen(onItemClick = openDetail)
         }
         composable<DetailRoute> {
             DetailScreen()
