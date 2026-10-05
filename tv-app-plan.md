@@ -65,7 +65,7 @@ Each phase ends with something that works on the TV.
 - Profiles, recommendations, voice search
 
 ## Status (update after every session)
-- **Current phase:** Phase 2 (Catalog and Search) in progress: steps 1–6 of 8 done (2026-10-04). Paused before 2.7 at Grant's request.
+- **Current phase:** Phase 2 (Catalog and Search): all 8 steps built and checked with adb screenshots (2026-10-05). Waiting on Grant's real-remote check before calling Phase 2 done.
 - **Phase 2 step plan:**
   - 2.1 Token in BuildConfig ✅
   - 2.2 Retrofit/OkHttp/serialization + ViewModel; Trending as text ✅
@@ -73,24 +73,22 @@ Each phase ends with something that works on the TV.
   - 2.4 Navigation Compose (type-safe routes) + basic detail screen ✅
   - 2.5 Detail polish: backdrop, scrims, year/rating/runtime-or-seasons/genres, tagline ✅
   - 2.6 Search screen: debounced search/multi, TV keyboard, poster grid, Search button on home ✅
-  - 2.7 Search results open the detail screen; keyboard Search key closes the keyboard
-  - 2.8 D-pad polish: focus restore on Back, initial focus, Search button focus colors, loading/error states, cleanup
+  - 2.7 Search results open details; keyboard Search key hides the keyboard and focuses the first result ✅
+  - 2.8 Focus restore on Back (FocusMemory), initial focus on first Trending poster, Search button white when focused, dark app theme, Retry on errors ✅
 - **Last completed:**
   - Phase 1 complete: dev data isolated under C:\Dev; TV paired over wireless ADB (TCL 55Q77K, Android TV OS 14 / API 34); private GitHub repo set up
-  - Phase 2.1–2.6 (commits b687a8c through 10cff13), each built, installed, and checked on the TV
-  - Library choices: Retrofit 3.0.0, OkHttp 5.5.0, kotlinx.serialization 1.9.0, Coil 3.3.0, Navigation 2.10.2, lifecycle 2.11.0, tv-material 1.1.0 (upgraded from 1.0.0-alpha07). Newer serialization/Coil releases need Kotlin 2.3/2.4, but the project is on Kotlin 2.2.10
+  - Phase 2.1–2.8 (commits b687a8c through 5f54ce6), each built, installed, and checked on the TV
+  - Library choices: Retrofit 3.0.0, OkHttp 5.5.0, kotlinx.serialization 1.9.0, Coil 3.3.0, Navigation 2.10.2, lifecycle 2.11.0, tv-material 1.1.0. Newer serialization/Coil releases need Kotlin 2.3/2.4, but the project is on Kotlin 2.2.10
   - Coil uses its own HTTP client, so the TMDB bearer token is only ever sent to api.themoviedb.org
-- **Next step (wait for Grant's go-ahead before implementing):** Phase 2.7, based on Grant's real-remote testing of 2.6:
-  - Selecting a search result does nothing; it should open the detail screen (SearchRoute currently passes `onItemClick = {}`)
-  - The keyboard's Search (magnifying glass) key doesn't close the keyboard; add `keyboardActions` onSearch to hide the keyboard (and move focus to the results)
-  - Working already: keyboard opens with an empty box; results show around the keyboard; Back closes the keyboard and Down highlights posters
-  - Then 2.8, including Grant's request: the home "Search" button is white when *not* focused and dark when focused; invert it so it's white when selected
+- **Next step:**
+  - Grant checks Phase 2 with the real remote (list in the session summary): keyboard Search key, focus after Back, Search button colors, overall D-pad feel
+  - Then Phase 3: TMDB watch providers (US), filtered to free/ad-supported services, shown on the detail screen
 - **Open issues / questions:**
-  - After Back from a detail page, no poster is focused; the first D-pad press only lands focus (fix in 2.8)
+  - Ask Grant: remove the unused tv-foundation (1.0.0-alpha07) dependency?
   - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0). Upgrading Kotlin is a later decision for Grant
-  - The tv-foundation (1.0.0-alpha07) dependency is no longer used; candidate for removal in 2.8 (ask first)
+  - adb `input keyevent DPAD_CENTER` on the search field also types a "q" into the keyboard; adb-only (the real remote is fine). Test scripts delete it first
   - .idea/deploymentTargetSelector.xml has local IDE changes; intentionally left uncommitted
-  - ADB connect port changes after TV restart or toggling Wireless debugging; check it on the TV each session (this session: 192.168.1.66:44539)
+  - ADB: if `adb devices` is empty, `adb mdns services` often shows the TV's current IP:port without checking the TV (2026-10-05: still 192.168.1.66:44539)
   - Optional: DHCP reservation for the TV's IP on the router
   - "New minor Gradle version available" notice: deferred, keeping template versions for now
   - Turn off USB debugging on the TV during long breaks from the project
