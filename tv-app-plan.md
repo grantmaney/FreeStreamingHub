@@ -81,18 +81,22 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** Phase 2, step 2.9 (smoothness), plus moving to emulator-based testing (2026-10-05).
+- **Current phase:** Phase 2, step 2.9 (smoothness) built and measured on the emulator; waiting on Grant's end-of-phase TV check (2026-10-05).
 - **Last completed:**
   - Phase 1 complete: dev data under C:\Dev; TV paired over wireless ADB; private GitHub repo
-  - Phase 2.1–2.8 (commits b687a8c through 5f54ce6), confirmed by Grant on the TV: home rows, detail, search, focus restore, Search button colors, Retry
-  - Plan expanded (2026-10-05): every service (not just free), Play deep links, My Services + filters, exact links via an availability API, classics player, a free "For you" (quiz + activity), live sports, polish. CLAUDE.md updated for hands-off work with emulator testing; `/hub-status` command added
-  - Grant's decisions: recommendations without paid AI; free-tier availability API for exact Play links (Phase 5); official free-tier sports API (Phase 8); remove tv-foundation
-  - Emulator ready: SDK command-line tools, Google TV API 34 x86 image, AEHD driver (installed by Grant), AVD `hub_tv34`; the app runs on it headless
-  - Grant approved the new plan, CLAUDE.md, and settings.json allowlist. Claude Code blocks Claude from committing changes to its own instructions/permissions, so Grant commits those himself
+  - Phase 2.1–2.8 confirmed by Grant on the TV: home rows, detail, search, focus restore, Search button colors, Retry
+  - Plan expanded (2026-10-05): every service, Play deep links, My Services + filters, exact links via an availability API, classics player, free "For you", live sports, polish. Grant's decisions: no paid AI; free-tier availability API (Phase 5); official free-tier sports API (Phase 8)
+  - Emulator: AEHD driver (installed by Grant), AVD `hub_tv34` (Google TV API 34, 1080p); runs windowed so Grant can watch, or headless
+  - Phase 2.9 so far:
+    - Removed unused tv-foundation (bad8e94)
+    - Release builds signed with the debug key so the optimized build installs anywhere (77fef6d). Measured on the emulator, home-screen D-pad scroll: debug 99th pct 89–97 ms with ~20 slow UI-thread frames; release 30–36 ms with 0–1. Most of the lag Grant felt was the debug build
+    - Pinned-focus scrolling (PositionFocusedItem) and a new focus look on posters: 1.08x zoom, white border, glow (0dd06c4). Release: 99th pct 27–29 ms, 0.85% janky
 - **Next step:**
-  - Phase 2.9: remove tv-foundation; measure debug vs release-style build; fix lag (baseline profile, image sizes, focus/scroll animations); TV check for Grant
+  - TV check (Grant): install the release build on the TV (`./gradlew installRelease` with ANDROID_SERIAL set to the TV), then Grant judges up/down and left/right feel
+  - If still laggy on the TV: profile on the TV (gfxinfo), consider a Baseline Profile, then smaller image decode sizes
   - Then Phase 3: Where to Watch
 - **Open issues / questions:**
+  - Claude's Bash commands can't mention the token file by name (the settings.json protection rules block them, even a git "is it staged" check). The secret check before commits is done by listing staged files (`git diff --cached --name-only`). Earlier commit denials were this, not a block on editing Claude's own instructions as first assumed
   - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0). Upgrading Kotlin is a later decision for Grant
   - adb `input keyevent DPAD_CENTER` on the search field also types a "q" into the keyboard; adb-only (the real remote is fine). Test scripts delete it first
   - .idea/deploymentTargetSelector.xml has local IDE changes; intentionally left uncommitted
