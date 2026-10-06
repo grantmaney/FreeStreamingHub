@@ -24,6 +24,7 @@ import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.components.ErrorMessage
 import com.grant.freestreaminghub.ui.components.FocusMemory
+import com.grant.freestreaminghub.ui.components.PositionFocusedItem
 import com.grant.freestreaminghub.ui.components.PosterCard
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
@@ -71,29 +72,33 @@ private fun HomeContent(
     val firstKey = rows.firstOrNull()?.items?.firstOrNull()?.let { itemKey(rows.first(), it) }
     val focusMemory = rememberFocusMemory(initialKey = firstKey)
 
-    LazyColumn(
-        contentPadding = PaddingValues(vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        item(key = "search") {
-            Button(
-                onClick = onSearchClick,
-                // White when selected, dark when not, so it's obvious where the remote is.
-                colors = ButtonDefaults.colors(
-                    containerColor = Color(0xFF2A2A2A),
-                    contentColor = Color.White,
-                    focusedContainerColor = Color.White,
-                    focusedContentColor = Color.Black,
-                ),
-                modifier = Modifier
-                    .padding(start = 48.dp)
-                    .rememberFocus(SEARCH_BUTTON_KEY, focusMemory),
-            ) {
-                Text("Search", fontSize = 18.sp)
+    // Keep the focused poster's top edge ~110dp from the top, so the row's title stays visible
+    // above it and up/down moves glide the rows under a fixed focus position.
+    PositionFocusedItem(parentFraction = 0f, offset = 110.dp) {
+        LazyColumn(
+            contentPadding = PaddingValues(vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            item(key = "search") {
+                Button(
+                    onClick = onSearchClick,
+                    // White when selected, dark when not, so it's obvious where the remote is.
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color(0xFF2A2A2A),
+                        contentColor = Color.White,
+                        focusedContainerColor = Color.White,
+                        focusedContentColor = Color.Black,
+                    ),
+                    modifier = Modifier
+                        .padding(start = 48.dp)
+                        .rememberFocus(SEARCH_BUTTON_KEY, focusMemory),
+                ) {
+                    Text("Search", fontSize = 18.sp)
+                }
             }
-        }
-        items(rows, key = { it.title }) { row ->
-            MediaRow(row, onItemClick, focusMemory)
+            items(rows, key = { it.title }) { row ->
+                MediaRow(row, onItemClick, focusMemory)
+            }
         }
     }
 }
@@ -107,17 +112,20 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory:
             fontSize = 24.sp,
             modifier = Modifier.padding(start = 48.dp),
         )
-        LazyRow(
-            // Side padding leaves room for the focused card to grow without being clipped.
-            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            items(row.items, key = { "${it.mediaType}-${it.id}" }) { item ->
-                PosterCard(
-                    item = item,
-                    onClick = { onItemClick(item) },
-                    modifier = Modifier.rememberFocus(itemKey(row, item), focusMemory),
-                )
+        // Pin the focused poster at the left margin; pressing right slides the row under it.
+        PositionFocusedItem(parentFraction = 0f, offset = 48.dp) {
+            LazyRow(
+                // Side padding leaves room for the focused card to grow without being clipped.
+                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(row.items, key = { "${it.mediaType}-${it.id}" }) { item ->
+                    PosterCard(
+                        item = item,
+                        onClick = { onItemClick(item) },
+                        modifier = Modifier.rememberFocus(itemKey(row, item), focusMemory),
+                    )
+                }
             }
         }
     }

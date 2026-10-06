@@ -13,15 +13,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.Glow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.TmdbItem
 
+private val CardShape = RoundedCornerShape(8.dp)
+
 /**
  * A focusable poster. The TV Card handles D-pad focus for us:
- * it grows slightly and gets a border when the remote's cursor lands on it.
+ * it zooms slightly, gets a white border, and glows when the remote's cursor lands on it.
  */
 @Composable
 fun PosterCard(
@@ -32,6 +39,18 @@ fun PosterCard(
     Card(
         onClick = onClick,
         modifier = modifier.size(width = 140.dp, height = 210.dp),
+        // Focus look: a gentle zoom, a crisp white outline, and a soft glow behind the poster.
+        scale = CardDefaults.scale(focusedScale = 1.08f),
+        border = CardDefaults.border(
+            focusedBorder = Border(
+                border = BorderStroke(3.dp, Color.White),
+                shape = CardShape,
+            ),
+        ),
+        glow = CardDefaults.glow(
+            focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 16.dp),
+        ),
+        shape = CardDefaults.shape(shape = CardShape),
     ) {
         Box(
             modifier = Modifier
