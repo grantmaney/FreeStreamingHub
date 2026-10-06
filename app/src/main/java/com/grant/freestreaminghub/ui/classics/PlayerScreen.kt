@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -218,8 +219,10 @@ private fun Player(
     val rootFocus = remember { FocusRequester() }
 
     fun save() {
+        // Read the player here, on the main thread (ExoPlayer requires it); only the numbers go to the background save.
         val pos = player.currentPosition
-        if (pos > 0) HubApp.appScope.launch { HubApp.library.saveProgress(item.id, item.title, pos, player.duration.coerceAtLeast(0)) }
+        val dur = player.duration.coerceAtLeast(0)
+        if (pos > 0) HubApp.appScope.launch { HubApp.library.saveProgress(item.id, item.title, pos, dur) }
     }
 
     fun poke() {
@@ -308,7 +311,7 @@ private fun Player(
                     isFocusable = false
                 }
             },
-            update = { view -> view.subtitleView?.let { styleCaptions(it, prefs, context) } },
+            update = { view -> view.subtitleView?.let { styleCaptions(it, prefs, context, raised = controlsVisible && !ended) } },
         )
 
         AnimatedVisibility(visible = controlsVisible && !ended, enter = fadeIn(), exit = fadeOut()) {
@@ -344,9 +347,11 @@ private fun Player(
 
 /** Applies the viewer's caption settings: on/off, size, color, background, and the app font. */
 @OptIn(UnstableApi::class)
-private fun styleCaptions(view: SubtitleView, prefs: PlaybackPrefs, context: android.content.Context) {
+/** [raised]: lift captions above the on-screen controls while they are showing. */
+private fun styleCaptions(view: SubtitleView, prefs: PlaybackPrefs, context: android.content.Context, raised: Boolean) {
     view.visibility = if (prefs.captionsOn) android.view.View.VISIBLE else android.view.View.GONE
-    val typeface = ResourcesCompat.getFont(context, R.font.manrope)?.let { Typeface.create(it, Typeface.BOLD) } ?: Typeface.DEFAULT_BOLD
+    // Manrope is a variable font, so ask for weight 700 explicitly (Typeface.BOLD alone stays thin).
+    val typeface = ResourcesCompat.getFont(context, R.font.manrope)?.let { Typeface.create(it, 700, false) } ?: Typeface.DEFAULT_BOLD
     val noBox = prefs.captionBackground == CaptionBackground.None
     view.setStyle(
         CaptionStyleCompat(
@@ -360,7 +365,7 @@ private fun styleCaptions(view: SubtitleView, prefs: PlaybackPrefs, context: and
     )
     view.setApplyEmbeddedStyles(false)
     view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * prefs.captionSize.scale)
-    view.setBottomPaddingFraction(0.09f)
+    view.setBottomPaddingFraction(if (raised) 0.32f else 0.09f)
 }
 
 @Composable
@@ -380,6 +385,7 @@ private fun Controls(
     onNext: () -> Unit,
     onInteract: () -> Unit,
 ) {
+    val pauseFocus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         // Top: title on a soft shade.
         Column(
@@ -397,10 +403,10 @@ private fun Controls(
                 .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Scrubber(position, duration, scrubberFocus, onSeek)
+            Scrubber(position, duration, scrubberFocus, onSeek, downTo = pauseFocus)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 ControlButton("− 10", onClick = { onSeek(-1) }, onFocus = onInteract)
-                ControlButton(if (playing) "❚❚  Pause" else "▶  Play", onClick = onPlayPause, onFocus = onInteract, wide = true)
+                ControlButton(if (playing) "❚❚  Pause" else "▶  Play", onClick = onPlayPause, onFocus = onInteract, wide = true, modifier = Modifier.focusRequester(pauseFocus))
                 ControlButton("+ 10", onClick = { onSeek(1) }, onFocus = onInteract)
                 Spacer(Modifier.width(24.dp))
                 if (hasCaptions) ControlButton(if (captionsOn) "CC  On" else "CC  Off", onClick = onToggleCaptions, onFocus = onInteract, active = captionsOn)
@@ -415,7 +421,7 @@ private fun Controls(
  * the buttons. The knob grows and gets a violet ring when selected.
  */
 @Composable
-private fun Scrubber(position: Long, duration: Long, focus: FocusRequester, onSeek: (Int) -> Unit) {
+private fun Scrubber(position: Long, duration: Long, focus: FocusRequester, onSeek: (Int) -> Unit, downTo: FocusRequester) {
     var focused by remember { mutableStateOf(false) }
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val track = if (focused) 7.dp else 5.dp
@@ -426,6 +432,7 @@ private fun Scrubber(position: Long, duration: Long, focus: FocusRequester, onSe
                 .fillMaxWidth()
                 .height(22.dp)
                 .focusRequester(focus)
+                .focusProperties { down = downTo }
                 .onFocusChanged { focused = it.isFocused }
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -461,10 +468,10 @@ private fun Scrubber(position: Long, duration: Long, focus: FocusRequester, onSe
 }
 
 @Composable
-private fun ControlButton(label: String, onClick: () -> Unit, onFocus: () -> Unit, wide: Boolean = false, active: Boolean = false) {
+private fun ControlButton(label: String, onClick: () -> Unit, onFocus: () -> Unit, wide: Boolean = false, active: Boolean = false, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+        modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (active) Hub.Violet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.14f),
