@@ -1,11 +1,26 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
+    "allow": [
+      "Bash(./gradlew.bat:*)",
+      "Bash(/c/Dev/Android/Sdk/platform-tools/adb.exe:*)",
+      "Bash(/c/Dev/Android/Sdk/emulator/emulator.exe:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)"
+    ],
     "deny": [
       "Read(./local.properties)",
       "Read(**/local.properties)",
       "Edit(**/local.properties)",
-      "Read(./app/build/**)"
+      "Read(./app/build/**)",
+      "Bash(cat *local.properties*)",
+      "Bash(type *local.properties*)",
+      "Bash(grep *local.properties*)",
+      "Bash(findstr *local.properties*)"
     ]
   }
 }
