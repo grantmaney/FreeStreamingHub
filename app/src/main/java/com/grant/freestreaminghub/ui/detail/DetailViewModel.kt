@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.Availability
 import com.grant.freestreaminghub.data.TitleLinks
+import com.grant.freestreaminghub.data.SavedTitle
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbDetail
 import com.grant.freestreaminghub.data.TmdbEpisode
@@ -18,6 +19,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -72,6 +76,17 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         load()
     }
 
+    /** Whether this title is on the watchlist. */
+    val onWatchlist: StateFlow<Boolean> = HubApp.library.watchlist
+        .map { list -> list.any { it.mediaType == route.mediaType && it.id == route.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun toggleWatchlist() {
+        val detail = (state.value as? DetailUiState.Success)?.detail ?: return
+        val add = !onWatchlist.value
+        viewModelScope.launch { HubApp.library.setOnWatchlist(detail.toSaved(route.mediaType), add) }
+    }
+
     /** Shows a season's episodes, fetching them the first time. */
     fun selectSeason(seasonNumber: Int) {
         if (_selectedSeason.value == seasonNumber && _episodes.value is EpisodesUiState.Loaded) return
@@ -110,6 +125,8 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                         }.getOrNull()
                     }
                     val loaded = detail.await()
+                    // Remember that this title was opened; it feeds "For you" on Home.
+                    HubApp.appScope.launch { HubApp.library.recordOpened(loaded.toSaved(route.mediaType)) }
                     // Exact links load in the background; Play works (opening the app) until they arrive.
                     if (_links.value == null) {
                         viewModelScope.launch { _links.value = Availability.links(HubApp.appContext, route.mediaType, route.id) }
@@ -124,6 +141,9 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         }
     }
 }
+
+private fun TmdbDetail.toSaved(mediaType: String) =
+    SavedTitle(mediaType, id, displayTitle, posterPath, System.currentTimeMillis())
 
 /** Season 1 if it exists, else the first real season, else Specials (season 0). */
 private fun TmdbDetail.defaultSeason(): Int? {

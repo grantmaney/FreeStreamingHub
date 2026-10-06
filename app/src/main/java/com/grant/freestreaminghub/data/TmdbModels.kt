@@ -31,6 +31,8 @@ data class TmdbItem(
     @SerialName("release_date") val releaseDate: String? = null,
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("vote_average") val voteAverage: Double = 0.0,
+    /** TMDB genre IDs (movie or TV IDs, depending on the item). Used by recommendations. */
+    @SerialName("genre_ids") val genreIds: List<Int> = emptyList(),
 ) {
     /** The title to show, whichever field TMDB filled in. */
     val displayTitle: String get() = title ?: name ?: "Untitled"

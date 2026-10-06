@@ -9,6 +9,7 @@ import com.grant.freestreaminghub.data.Classics
 import com.grant.freestreaminghub.data.Discover
 import com.grant.freestreaminghub.data.DiscoverFilters
 import com.grant.freestreaminghub.data.MyService
+import com.grant.freestreaminghub.data.Recommender
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +18,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +37,8 @@ data class HomeRow(
     val badge: String? = null,
     val classics: List<ClassicItem> = emptyList(),
     val progress: Map<String, Float> = emptyMap(),
+    /** Per-poster badges ("type-id" -> text), e.g. "97% MATCH". Wins over [badge]. */
+    val badges: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = items.isEmpty() && classics.isEmpty()
 }
@@ -82,9 +86,21 @@ class HomeViewModel : ViewModel() {
         )
     }
 
-    /** Remote rows plus the local "Continue watching" row on top, kept live as progress changes. */
-    val state: StateFlow<HomeUiState> = combine(remoteState, continueRow) { remote, cont ->
-        if (remote is HomeUiState.Success && cont != null) remote.copy(rows = listOf(cont) + remote.rows) else remote
+    /** Saved titles, newest first. */
+    private val watchlistRow: Flow<HomeRow?> = HubApp.library.watchlist.map { list ->
+        if (list.isEmpty()) null else HomeRow("My watchlist", items = list.map { it.toItem() })
+    }
+
+    /**
+     * Remote rows plus local rows that stay live: "Continue watching" on top, and
+     * "My watchlist" after the personalized rows.
+     */
+    val state: StateFlow<HomeUiState> = combine(remoteState, continueRow, watchlistRow) { remote, cont, watch ->
+        if (remote !is HomeUiState.Success) return@combine remote
+        val rows = remote.rows.toMutableList()
+        watch?.let { rows.add(rows.indexOfFirst { it.title == TRENDING }.let { i -> if (i < 0) 0 else i + 1 }, it) }
+        cont?.let { rows.add(0, it) }
+        remote.copy(rows = rows)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState.Loading)
 
     fun load() {
@@ -97,6 +113,14 @@ class HomeViewModel : ViewModel() {
      */
     private suspend fun fetchRows(services: List<MyService>): List<HomeRow> = coroutineScope {
         val api = TmdbClient.api
+        // Personalized rows; skipped entirely until there's something to go on.
+        val forYou = async {
+            runCatching {
+                val history = HubApp.library.history.first()
+                val watchlist = HubApp.library.watchlist.first()
+                if (history.isEmpty() && watchlist.isEmpty()) null else Recommender.build(history, watchlist, services)
+            }.getOrNull()
+        }
         val trending = async { api.trending().results.filter { it.mediaType != "person" } }
         // The "popular" endpoints don't include media_type, so fill it in here.
         val movies = async { api.popularMovies().results.map { it.copy(mediaType = "movie") } }
@@ -120,8 +144,21 @@ class HomeViewModel : ViewModel() {
             runCatching { HomeRow("Free to watch", Discover.page(DiscoverFilters(freeOnly = true)).items, badge = "FREE") }
                 .getOrNull()
         }
+        val fy = forYou.await()
         buildList {
-            add(HomeRow("Trending this week", trending.await()))
+            fy?.topPicks?.takeIf { it.isNotEmpty() }?.let { picks ->
+                add(
+                    HomeRow(
+                        "Top picks for you",
+                        items = picks.map { it.item },
+                        badges = picks.associate { "${it.item.mediaType}-${it.item.id}" to "${it.match}% MATCH" },
+                    ),
+                )
+            }
+            add(HomeRow(TRENDING, trending.await()))
+            fy?.let { f ->
+                if (f.because.isNotEmpty() && f.becauseTitle != null) add(HomeRow("Because you looked at ${f.becauseTitle}", f.because))
+            }
             serviceRows.awaitAll().filterNotNull().filter { !it.isEmpty }.forEach(::add)
             free.await()?.takeIf { !it.isEmpty }?.let(::add)
             classics.await()?.takeIf { !it.isEmpty }?.let(::add)
@@ -131,6 +168,7 @@ class HomeViewModel : ViewModel() {
     }
 
     private companion object {
+        const val TRENDING = "Trending this week"
         /** Keeps Home quick to load and scroll even if someone picks 15 services. */
         const val MAX_SERVICE_ROWS = 6
     }

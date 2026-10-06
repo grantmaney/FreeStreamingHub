@@ -144,7 +144,7 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, onClassicCli
                         item = item,
                         onClick = { onItemClick(item) },
                         modifier = Modifier.rememberFocus(itemKey(row, item), focusMemory),
-                        badge = row.badge,
+                        badge = row.badges["${item.mediaType}-${item.id}"] ?: row.badge,
                     )
                 }
             }

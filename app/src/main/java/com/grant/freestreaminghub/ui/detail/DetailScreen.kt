@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.HubApp
@@ -126,6 +127,7 @@ private fun DetailContent(
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
     val myServices by HubApp.settings.myServices.collectAsStateWithLifecycle(initialValue = emptyList())
+    val onWatchlist by viewModel.onWatchlist.collectAsStateWithLifecycle()
     // Where episodes open: free first, then a service you have, then whatever is listed first.
     val best = remember(state.watchGroups, myServices) { pickBest(state.watchGroups, myServices) }
     val bestGroup = best?.first
@@ -178,13 +180,15 @@ private fun DetailContent(
                                 play(bestProvider, bestLink)
                             }
                         }
+                        // Takes focus itself only when there's no Play button.
+                        WatchlistButton(onWatchlist, focusFirst = bestProvider == null, onClick = viewModel::toggleWatchlist)
                     }
                 }
                 item(key = "where") {
                     WhereToWatch(
                         groups = state.watchGroups,
                         myServices = myServices,
-                        autoFocusFirst = bestProvider == null,
+                        autoFocusFirst = false,
                         onProviderClick = { p, _ -> play(p, pkg(p)?.let { links?.forApp(it) }) },
                         onTopRowFocused = { scope.launch { listState.animateScrollToItem(0) } },
                     )
@@ -304,6 +308,16 @@ private fun PlayButton(provider: WatchProvider, option: WatchOption, link: SaOpt
     }
     if (notes.isNotEmpty()) {
         Text(notes.joinToString("  \u00B7  "), color = Color(0xFFFFD60A), fontSize = 15.sp)
+    }
+}
+
+/** "+ Watchlist" / "✓ On watchlist". Saved titles get their own row on Home. */
+@Composable
+private fun WatchlistButton(on: Boolean, focusFirst: Boolean, onClick: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    if (focusFirst) LaunchedEffect(Unit) { focus.requestFocus() }
+    OutlinedButton(onClick = onClick, modifier = Modifier.focusRequester(focus)) {
+        Text(if (on) "\u2713  On watchlist" else "+  Watchlist", fontSize = 18.sp)
     }
 }
 

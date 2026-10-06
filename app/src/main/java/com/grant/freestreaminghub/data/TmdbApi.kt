@@ -37,6 +37,13 @@ interface TmdbApi {
     @GET("tv/{id}/watch/providers")
     suspend fun tvWatchProviders(@Path("id") id: Int): WatchProvidersResponse
 
+    /** "People who liked this also liked": TMDB's own recommendations for a title. */
+    @GET("movie/{id}/recommendations")
+    suspend fun movieRecommendations(@Path("id") id: Int): TmdbPage
+
+    @GET("tv/{id}/recommendations")
+    suspend fun tvRecommendations(@Path("id") id: Int): TmdbPage
+
     /** Movie-only search; [year] narrows it (used to find posters for classic films). */
     @GET("search/movie")
     suspend fun searchMovie(@Query("query") query: String, @Query("year") year: String? = null): TmdbPage

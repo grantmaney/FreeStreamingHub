@@ -30,7 +30,7 @@ class HubApp : Application() {
         lateinit var appContext: Application
             private set
 
-        /** App-wide settings (my services, quiz answers, ...). Ready before any screen opens. */
+        /** App-wide settings (my services). Ready before any screen opens. */
         lateinit var settings: SettingsRepository
             private set
 
