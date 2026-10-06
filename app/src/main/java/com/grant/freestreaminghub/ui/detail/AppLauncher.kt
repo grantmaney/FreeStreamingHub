@@ -19,7 +19,7 @@ sealed interface LaunchResult {
 
 /**
  * Opens streaming apps with Android "intents" (messages asking the system to start something).
- * Phase 5 adds exact title/episode links; for now this opens the right app.
+ * [open] starts the app; [openLink] goes straight to a movie or episode when we have its link.
  */
 object AppLauncher {
 
@@ -31,6 +31,26 @@ object AppLauncher {
             ?: pm.getLaunchIntentForPackage(app.packageName)
             ?: return LaunchResult.NotInstalled(provider, app)
         return if (start(context, intent)) LaunchResult.Opened else LaunchResult.NotInstalled(provider, app)
+    }
+
+    /**
+     * Opens [url] (a movie/episode page from the availability API) inside the provider's app.
+     * The intent is pinned to that app's package, so it never falls into a browser. If the app
+     * can't handle the link, it falls back to just opening the app.
+     */
+    fun openLink(context: Context, provider: WatchProvider, url: String): LaunchResult {
+        val app = StreamingApps.appFor(provider.name) ?: return LaunchResult.UnknownApp(provider)
+        if (!isInstalled(context, app.packageName)) return LaunchResult.NotInstalled(provider, app)
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).setPackage(app.packageName)
+        if (intent.resolveActivity(context.packageManager) != null && start(context, intent)) return LaunchResult.Opened
+        return open(context, provider)
+    }
+
+    private fun isInstalled(context: Context, pkg: String): Boolean = try {
+        context.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (e: Exception) {
+        false
     }
 
     /** The app's page in the Play Store, so it can be installed. */

@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
+import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.data.Availability
+import com.grant.freestreaminghub.data.TitleLinks
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbDetail
 import com.grant.freestreaminghub.data.TmdbEpisode
@@ -54,6 +57,10 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val _selectedSeason = MutableStateFlow<Int?>(null)
     val selectedSeason: StateFlow<Int?> = _selectedSeason.asStateFlow()
 
+    /** Exact play links from the availability API; null until loaded, or if there's no key. */
+    private val _links = MutableStateFlow<TitleLinks?>(null)
+    val links: StateFlow<TitleLinks?> = _links.asStateFlow()
+
     private val _episodes = MutableStateFlow<EpisodesUiState>(EpisodesUiState.Loading)
     val episodes: StateFlow<EpisodesUiState> = _episodes.asStateFlow()
 
@@ -103,6 +110,10 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                         }.getOrNull()
                     }
                     val loaded = detail.await()
+                    // Exact links load in the background; Play works (opening the app) until they arrive.
+                    if (_links.value == null) {
+                        viewModelScope.launch { _links.value = Availability.links(HubApp.appContext, route.mediaType, route.id) }
+                    }
                     // Start TV shows on season 1 (or the first listed if there's no season 1).
                     if (isTv) loaded.defaultSeason()?.let { selectSeason(it) }
                     DetailUiState.Success(loaded, route.mediaType, providers.await())

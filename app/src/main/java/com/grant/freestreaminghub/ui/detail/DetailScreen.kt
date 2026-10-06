@@ -45,6 +45,17 @@ import com.grant.freestreaminghub.data.WatchProvider
 import com.grant.freestreaminghub.ui.components.ErrorMessage
 import com.grant.freestreaminghub.ui.components.ScrollOnlyWhenNeeded
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import com.grant.freestreaminghub.data.SaOption
+import com.grant.freestreaminghub.data.StreamingApps
+import com.grant.freestreaminghub.data.TitleLinks
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
@@ -53,8 +64,14 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
     val context = LocalContext.current
     // Set when a service can't be opened, which shows the "get the app" dialog.
     var problem by remember { mutableStateOf<LaunchResult?>(null) }
-    val onProviderClick: (WatchProvider, WatchOption) -> Unit = { provider, _ ->
-        val result = AppLauncher.open(context, provider)
+    val links by viewModel.links.collectAsStateWithLifecycle()
+    // Opens the exact movie/episode when we have its link, otherwise the service's app.
+    val play: (WatchProvider, SaOption?) -> Unit = { provider, option ->
+        val result = if (option != null) {
+            AppLauncher.openLink(context, provider, option.playLink)
+        } else {
+            AppLauncher.open(context, provider)
+        }
         if (result != LaunchResult.Opened) problem = result
     }
 
@@ -70,7 +87,7 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
                 details = s.message,
                 onRetry = viewModel::load,
             )
-            is DetailUiState.Success -> DetailContent(s, viewModel, onProviderClick)
+            is DetailUiState.Success -> DetailContent(s, viewModel, links, play)
         }
     }
 
@@ -102,7 +119,8 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
 private fun DetailContent(
     state: DetailUiState.Success,
     viewModel: DetailViewModel,
-    onProviderClick: (WatchProvider, WatchOption) -> Unit,
+    links: TitleLinks?,
+    play: (WatchProvider, SaOption?) -> Unit,
 ) {
     val detail = state.detail
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
@@ -112,6 +130,8 @@ private fun DetailContent(
     val best = remember(state.watchGroups, myServices) { pickBest(state.watchGroups, myServices) }
     val bestGroup = best?.first
     val bestProvider = best?.second
+    fun pkg(p: WatchProvider) = StreamingApps.appFor(p.name)?.packageName
+    val bestLink = bestProvider?.let { p -> pkg(p)?.let { links?.forApp(it) } }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -151,12 +171,21 @@ private fun DetailContent(
                 contentPadding = PaddingValues(vertical = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(28.dp),
             ) {
-                item(key = "hero") { Hero(detail, state.mediaType) }
+                item(key = "hero") {
+                    Hero(detail, state.mediaType) {
+                        if (bestProvider != null && bestGroup != null) {
+                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null) {
+                                play(bestProvider, bestLink)
+                            }
+                        }
+                    }
+                }
                 item(key = "where") {
                     WhereToWatch(
                         groups = state.watchGroups,
                         myServices = myServices,
-                        onProviderClick = onProviderClick,
+                        autoFocusFirst = bestProvider == null,
+                        onProviderClick = { p, _ -> play(p, pkg(p)?.let { links?.forApp(it) }) },
                         onTopRowFocused = { scope.launch { listState.animateScrollToItem(0) } },
                     )
                 }
@@ -166,14 +195,17 @@ private fun DetailContent(
                             seasons = detail.seasons,
                             selectedSeason = selectedSeason,
                             episodes = episodes,
-                            playHint = if (bestProvider != null) {
-                                "OK opens ${bestProvider.name} · exact-episode links are coming"
-                            } else {
-                                "Not available to stream right now"
+                            playHint = when {
+                                bestProvider == null -> "Not available to stream right now"
+                                links != null -> "OK plays the episode on ${bestProvider.name}"
+                                else -> "OK opens ${bestProvider.name}"
                             },
                             onSeasonClick = viewModel::selectSeason,
-                            onEpisodeClick = {
-                                if (bestProvider != null && bestGroup != null) onProviderClick(bestProvider, bestGroup.option)
+                            onEpisodeClick = { ep ->
+                                if (bestProvider != null) {
+                                    val link = pkg(bestProvider)?.let { links?.forEpisode(it, ep.seasonNumber, ep.episodeNumber) }
+                                    play(bestProvider, link)
+                                }
                             },
                         )
                     }
@@ -184,7 +216,7 @@ private fun DetailContent(
 }
 
 @Composable
-private fun Hero(detail: TmdbDetail, mediaType: String) {
+private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () -> Unit) {
     Row(
         modifier = Modifier.padding(horizontal = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -228,7 +260,50 @@ private fun Hero(detail: TmdbDetail, mediaType: String) {
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { actions() }
         }
+    }
+}
+
+/**
+ * The main "Play" button. It takes focus when the page opens, so OK plays right away.
+ * Next to it: price for rentals, and a warning when the title is leaving the service soon.
+ */
+@Composable
+private fun PlayButton(provider: WatchProvider, option: WatchOption, link: SaOption?, exactLinks: Boolean, onClick: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val appName = StreamingApps.appFor(provider.name)?.appName ?: provider.name
+    val verb = if (option == WatchOption.RentOrBuy) "Rent or buy" else "Play"
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.85f),
+            contentColor = Color.Black,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+        modifier = Modifier.focusRequester(focus),
+    ) {
+        Text("\u25B6  $verb on $appName", fontSize = 18.sp)
+    }
+    val notes = buildList {
+        link?.price?.formatted?.let { add("from $it") }
+        if (link?.expiresSoon == true) {
+            val date = link.expiresOn?.let {
+                Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).toLocalDate()
+                    .format(DateTimeFormatter.ofPattern("MMM d"))
+            }
+            add(if (date != null) "Leaving $appName $date" else "Leaving $appName soon")
+        }
+        if (exactLinks && link == null) add("Opens the app")
+    }
+    if (notes.isNotEmpty()) {
+        Text(notes.joinToString("  \u00B7  "), color = Color(0xFFFFD60A), fontSize = 15.sp)
     }
 }
 

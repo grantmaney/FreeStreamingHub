@@ -52,6 +52,8 @@ private val LogoShape = RoundedCornerShape(14.dp)
 fun WhereToWatch(
     groups: List<WatchGroup>?,
     myServices: List<MyService>,
+    /** Focus the first logo when the page opens (used when there's no Play button). */
+    autoFocusFirst: Boolean,
     onProviderClick: (WatchProvider, WatchOption) -> Unit,
     onTopRowFocused: () -> Unit,
     modifier: Modifier = Modifier,
@@ -88,7 +90,7 @@ fun WhereToWatch(
                         itemsIndexed(ordered, key = { _, p -> p.id }) { index, provider ->
                             val isFirst = groupIndex == 0 && index == 0
                             val firstFocus = remember { FocusRequester() }
-                            if (isFirst) {
+                            if (isFirst && autoFocusFirst) {
                                 // Runs once this card is on screen, so its FocusRequester is attached.
                                 LaunchedEffect(Unit) { firstFocus.requestFocus() }
                             }

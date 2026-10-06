@@ -10,10 +10,15 @@ import com.grant.freestreaminghub.data.SettingsRepository
 class HubApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        appContext = this
         settings = SettingsRepository(this)
     }
 
     companion object {
+        /** The application Context (safe to keep; it lives as long as the app). */
+        lateinit var appContext: Application
+            private set
+
         /** App-wide settings (my services, quiz answers, ...). Ready before any screen opens. */
         lateinit var settings: SettingsRepository
             private set
