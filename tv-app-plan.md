@@ -81,25 +81,27 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** Phase 3 (Where to Watch) built and checked on the emulator (2026-10-05). Next: Phase 4 (My Services, Settings, Filters) after Grant's go-ahead.
-- **Last completed:**
-  - Phases 1–2 complete. Phase 2.9: debug-vs-release measurement (most lag was the debug build), release builds signed with the debug key, pinned-focus scrolling, new poster focus look, no page jump when moving up to Search (Grant approved on the TV)
-  - Phase 3.1–3.2 (26de7a0): "Where to watch" on detail pages (Free, Free with ads, Stream, Rent or buy) with service logos and JustWatch credit; selecting a service opens its Android TV app (33 package names checked on Google Play; Amazon/Roku/Apple channels open their host app); a "Get the app" dialog opens the Play Store when an app is missing, or a Play Store search for unknown services
-  - Phase 3.3 (709155f): seasons and episodes for TV shows (season chips, episode cards, focused episode description); OK on an episode opens the cheapest listed service
-  - Phase 3.4: TMDB/JustWatch attribution footer on home; release build re-verified on the emulator
-  - Emulator: AVD `hub_tv34`; runs windowed so Grant can watch. Grant's TV is in use, so no TV installs until he says
-- **TV check list for Phase 3 (when the TV is free):**
-  - Open a title on a service you have installed (e.g. Netflix, Hulu, Prime Video): does Play open that app?
-  - Open a title on a service you don't have: does "Get it on Google Play" go to that app's page?
-  - On a TV show, does moving between Where to watch, seasons, and episodes feel smooth?
-- **Next step:** Phase 4: Settings screen (pick my services, saved with DataStore), "On your services" rows on home, filters (my services only, free only, movie/TV, genre, decade, rating), badges on posters
-- **Open issues / questions:**
-  - Play opens the service's app home for now; exact title/episode deep links come in Phase 5 (needs a free availability-API key from Grant)
-  - TNT, TBS, truTV and a few others (Philo, fubo, MGM+, BritBox) have no verified TV package yet, so they fall back to a Play Store search
-  - Claude's Bash commands can't mention the token file by name (settings.json protection rules block them); the pre-commit secret check lists staged files instead
-  - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0). Upgrading Kotlin is a later decision for Grant
-  - adb `input keyevent DPAD_CENTER` on the search field also types a "q" into the keyboard; adb-only (the real remote is fine)
-  - .idea/deploymentTargetSelector.xml has local IDE changes; intentionally left uncommitted
-  - ADB: if `adb devices` is empty, `adb mdns services` often shows the TV's current IP:port (2026-10-05: 192.168.1.66:44539)
-  - Optional: DHCP reservation for the TV's IP on the router
-  - Turn off USB debugging on the TV during long breaks from the project
+- **Current phase:** Phases 3–7 built and checked on the emulator (2026-10-05). Working through Grant's latest requests (below), then Phase 8 (sports) and Phase 9 (polish). Grant said: keep rolling into new phases without stopping; only stop for the CLAUDE.md stop points.
+- **Done:**
+  - Phase 2.9 smoothness (release build, pinned-focus scrolling); Grant approved on TV
+  - Phase 3 Where to Watch (26de7a0, 709155f, 1d1de2a): providers per title, open service app, Play Store fallback, seasons/episodes
+  - Phase 4 (6b0e63f): Settings (my services, DataStore), personalized Home rows, Browse with filters, FREE badges
+  - Phase 5 (ed30f61): Play button; exact movie/episode links via Streaming Availability API when STREAMING_API_KEY is set (Grant hasn't added a key yet)
+  - Phase 6 (16bbf82): Classics (Internet Archive) with TMDB posters, in-app Media3 player, resume, Continue watching row
+  - Phase 7 (a706c2e): watchlist, viewing history, Top picks / Because you looked at X. Quiz removed at Grant's request
+- **Grant's open requests (2026-10-05, in priority order):**
+  1. Continue watching row at the very top: every movie/show not finished, with progress; Continue resumes where left off. (Progress can only be tracked for in-app playback; streaming-app titles are tracked as "last started / last episode")
+  2. Auto-play next episode after a 5 s countdown, toggle in Settings
+  3. Player: clean, concise, good-looking; closed captions with customizable style (text color, background, size) in Settings
+  4. Redesign: less "stock Android", more unique and sleek (custom theme, typography, nav, hero banner)
+  5. Then Phase 8 live sports, Phase 9 polish
+- **Needs Grant (non-blocking):**
+  - STREAMING_API_KEY in local.properties for exact Play links (free tier at developers.movieofthenight.com or RapidAPI "Streaming Availability"; if from RapidAPI also set STREAMING_API_SOURCE=rapidapi)
+  - Sports API key when Phase 8 starts
+  - End-of-phase TV checks (deep links into installed apps; real performance)
+- **Open issues:**
+  - Claude's Bash commands can't name the token file (settings.json protection rules); pre-commit secret check lists staged files instead
+  - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0)
+  - adb DPAD_CENTER on the search field types a stray "q" (adb-only)
+  - .idea/deploymentTargetSelector.xml intentionally uncommitted
+  - ADB: `adb mdns services` finds the TV's IP:port; emulator AVD hub_tv34 needs ANDROID_AVD_HOME
