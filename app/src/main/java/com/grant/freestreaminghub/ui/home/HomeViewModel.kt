@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.launch
 
 /**
  * One horizontal row on the home screen: TMDB posters, or (for classics) Internet Archive films.
@@ -115,6 +116,14 @@ class HomeViewModel : ViewModel() {
 
     fun load() {
         retries.value++
+    }
+
+    /** Takes a title off Continue watching: a classic ([classicId]) or a streaming title ("tv-1234"). */
+    fun removeFromContinue(classicId: String?, titleKey: String?) {
+        HubApp.appScope.launch {
+            classicId?.let { HubApp.library.removeProgress(it) }
+            titleKey?.let { HubApp.library.removeStarted(it) }
+        }
     }
 
     /**

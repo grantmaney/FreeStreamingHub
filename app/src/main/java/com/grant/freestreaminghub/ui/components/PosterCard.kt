@@ -45,9 +45,11 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     badge: String? = null,
     progress: Float? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Card(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.size(width = 136.dp, height = 204.dp),
         shape = CardDefaults.shape(shape = CardShape),
         scale = CardDefaults.scale(focusedScale = 1.1f),

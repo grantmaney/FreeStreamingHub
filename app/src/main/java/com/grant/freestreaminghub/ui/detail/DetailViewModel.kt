@@ -85,7 +85,11 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     /** Remembers that Play sent the viewer to [provider] (and which episode), for Continue watching. */
     fun recordStarted(provider: String, season: Int?, episode: Int?) {
         val detail = (state.value as? DetailUiState.Success)?.detail ?: return
-        HubApp.appScope.launch { HubApp.library.recordStarted(Started(detail.toSaved(route.mediaType), provider, season, episode)) }
+        HubApp.appScope.launch {
+            // Wait until the other app is on screen, so the button doesn't flip to "Continue" first.
+            kotlinx.coroutines.delay(1_500)
+            HubApp.library.recordStarted(Started(detail.toSaved(route.mediaType), provider, season, episode))
+        }
     }
 
     fun removeStarted() {

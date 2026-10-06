@@ -45,9 +45,16 @@ import com.grant.freestreaminghub.ui.theme.Hub
  * so the title and year are printed on the card. [progress] (0..1) draws a resume bar.
  */
 @Composable
-fun ClassicCard(item: ClassicItem, onClick: () -> Unit, modifier: Modifier = Modifier, progress: Float? = null) {
+fun ClassicCard(
+    item: ClassicItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+    onLongClick: (() -> Unit)? = null,
+) {
     Card(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.size(width = 136.dp, height = 204.dp),
         shape = CardDefaults.shape(CardShape),
         scale = CardDefaults.scale(focusedScale = 1.1f),

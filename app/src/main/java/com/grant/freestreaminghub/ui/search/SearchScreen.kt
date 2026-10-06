@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -79,8 +80,7 @@ fun SearchScreen(
                     Hint("No movies or shows found for \"${s.query}\".")
                 } else {
                     LazyVerticalGrid(
-                        // FixedSize keeps posters at their designed 140dp width; leftover space goes between columns.
-                        columns = GridCells.FixedSize(140.dp),
+                                                columns = GridCells.Adaptive(150.dp), // Columns stretch to fill the screen width.
                         contentPadding = PaddingValues(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -90,6 +90,8 @@ fun SearchScreen(
                                 item = item,
                                 onClick = { onItemClick(item) },
                                 modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(2f / 3f)
                                     .rememberFocus("${item.mediaType}-${item.id}", focusMemory)
                                     .then(if (index == 0) Modifier.focusRequester(firstResultFocus) else Modifier),
                             )

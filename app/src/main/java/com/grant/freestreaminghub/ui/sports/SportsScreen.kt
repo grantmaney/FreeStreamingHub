@@ -89,11 +89,12 @@ class SportsViewModel : ViewModel() {
     val state: StateFlow<SportsUiState> = _state.asStateFlow()
 
     init {
-        // Refresh every minute while the screen is open, so live scores keep moving.
+        // Refresh every 2 minutes while the screen is open, so live scores keep moving
+        // (the free feed limits how often we can ask).
         viewModelScope.launch {
             while (true) {
                 refresh()
-                delay(60_000)
+                delay(120_000)
             }
         }
     }
@@ -155,7 +156,8 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
             }
             when {
                 state.loading && state.games.isEmpty() -> item { Hint("Loading scores…") }
-                sections.isEmpty() -> item { Hint("No games found for yesterday, today, or tomorrow.") }
+                sections.isEmpty() && Sports.lastFetchFailed -> item { Hint("Couldn't reach the scores service. Trying again in a couple of minutes.") }
+                sections.isEmpty() -> item { Hint("No games today or tomorrow for this selection.") }
             }
             sections.forEach { (title, games) ->
                 item(key = title) {
@@ -172,7 +174,7 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
             }
             item(key = "credit") {
                 Text(
-                    "Scores and schedules from TheSportsDB.com · updates every minute",
+                    "Scores and schedules from TheSportsDB.com · updates every 2 minutes",
                     style = MaterialTheme.typography.bodySmall,
                     color = Hub.TextFaint,
                     modifier = Modifier.padding(horizontal = 56.dp),
@@ -204,15 +206,15 @@ private fun GameCard(g: Game, onClick: () -> Unit) {
                     Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     Spacer(Modifier.weight(1f))
                     when (g.state) {
-                        GameState.Live -> Badge("● LIVE ${g.statusText}".trim(), color = Hub.Red, textColor = Color.White)
+                        GameState.Live -> Badge(listOfNotNull("● LIVE", periodLabel(g.statusText)).joinToString(" · "), color = Hub.Red, textColor = Color.White)
                         GameState.Final -> Badge("FINAL", color = Hub.SurfaceHigh, textColor = Hub.Text)
                         GameState.Upcoming -> Badge(startLabel(g), color = Hub.Cyan)
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TeamLine(g.away, g.awayBadge, g.awayScore, g.state != GameState.Upcoming, winner = isWinner(g.awayScore, g.homeScore, g))
+                TeamLine(g.away, g.awayBadge, g.awayScore ?: g.homeScore?.let { "0" }, g.state != GameState.Upcoming, winner = isWinner(g.awayScore, g.homeScore, g))
                 Spacer(Modifier.height(6.dp))
-                TeamLine(g.home, g.homeBadge, g.homeScore, g.state != GameState.Upcoming, winner = isWinner(g.homeScore, g.awayScore, g))
+                TeamLine(g.home, g.homeBadge, g.homeScore ?: g.awayScore?.let { "0" }, g.state != GameState.Upcoming, winner = isWinner(g.homeScore, g.awayScore, g))
             }
         }
     }
@@ -237,6 +239,18 @@ private fun TeamLine(name: String, badge: String?, score: String?, showScore: Bo
         if (showScore && score != null) {
             Text(score, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold), color = color)
         }
+    }
+}
+
+/** Feed codes to short labels: "IN5" -> "INN 5", "Q3" -> "Q3", "P2" -> "P2", "HT" -> "HALF". Unknown codes are hidden. */
+private fun periodLabel(status: String): String? {
+    val s = status.uppercase().trim()
+    return when {
+        Regex("IN\\d+").matches(s) -> "INN " + s.removePrefix("IN")
+        Regex("Q\\d").matches(s) || Regex("P\\d").matches(s) || s == "OT" -> s
+        s == "HT" -> "HALF"
+        Regex("\\d+'?").matches(s) -> s.removeSuffix("'") + "'"
+        else -> null
     }
 }
 

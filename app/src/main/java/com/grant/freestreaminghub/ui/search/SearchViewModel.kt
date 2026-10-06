@@ -52,12 +52,34 @@ class SearchViewModel : ViewModel() {
         emit(SearchUiState.Loading)
         emit(
             try {
-                val items = TmdbClient.api.searchMulti(q).results
-                    .filter { it.mediaType == "movie" || it.mediaType == "tv" }
+                val items = rank(q, TmdbClient.api.searchMulti(q).results.filter { it.mediaType == "movie" || it.mediaType == "tv" })
                 SearchUiState.Results(q, items)
             } catch (e: Exception) {
                 SearchUiState.Error("${e::class.simpleName}: ${e.message}")
             },
+        )
+    }
+
+    /**
+     * TMDB returns text-relevance order, which often puts obscure titles first. Re-rank so that
+     * titles matching what you typed come first, and within those the popular ones win:
+     * exact title > starts with the query > contains it > the rest, each group by popularity.
+     * Titles almost nobody has rated (likely obscure or unreleased) drop to the end.
+     */
+    private fun rank(q: String, items: List<TmdbItem>): List<TmdbItem> {
+        val query = q.lowercase().trim()
+        fun tier(t: TmdbItem): Int {
+            val title = t.displayTitle.lowercase()
+            return when {
+                title == query -> 0
+                title.startsWith(query) -> 1
+                title.contains(query) -> 2
+                else -> 3
+            }
+        }
+        return items.sortedWith(
+            compareBy<TmdbItem>({ if (it.voteCount < 20 && it.popularity < 5) 1 else 0 }, ::tier)
+                .thenByDescending { it.popularity },
         )
     }
 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -59,7 +61,7 @@ fun BrowseScreen(onItemClick: (TmdbItem) -> Unit, viewModel: BrowseViewModel = v
             .background(Hub.Ink),
     ) {
         LazyVerticalGrid(
-            columns = GridCells.FixedSize(140.dp),
+            columns = GridCells.Adaptive(150.dp), // Columns stretch to fill the screen width.
             contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -83,7 +85,7 @@ fun BrowseScreen(onItemClick: (TmdbItem) -> Unit, viewModel: BrowseViewModel = v
                 PosterCard(
                     item = item,
                     onClick = { onItemClick(item) },
-                    modifier = Modifier.rememberFocus("${item.mediaType}-${item.id}", focusMemory),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).rememberFocus("${item.mediaType}-${item.id}", focusMemory),
                 )
             }
         }

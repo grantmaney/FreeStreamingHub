@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,6 +149,17 @@ private fun Content(detail: ClassicDetail, progress: WatchProgress?, onPlay: (Cl
                     if (resumable) {
                         SecondaryButton("Start over", { onPlay(detail, 0L) })
                     }
+                }
+                if (progress != null) {
+                    val scope = rememberCoroutineScope()
+                    SecondaryButton("✕  Remove from Continue watching", {
+                        HubApp.appScope.launch { HubApp.library.removeProgress(detail.item.id) }
+                        // This button disappears; keep focus on Play.
+                        scope.launch {
+                            kotlinx.coroutines.delay(150)
+                            runCatching { playFocus.requestFocus() }
+                        }
+                    })
                 }
             }
             Text("From the Internet Archive (archive.org)", color = Hub.TextFaint, fontSize = 12.sp)

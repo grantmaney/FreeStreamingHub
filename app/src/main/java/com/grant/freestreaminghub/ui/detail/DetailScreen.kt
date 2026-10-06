@@ -63,6 +63,7 @@ import com.grant.freestreaminghub.data.MatchScores
 import androidx.tv.material3.MaterialTheme
 import java.util.Locale
 import com.grant.freestreaminghub.ui.theme.Hub
+import androidx.compose.runtime.saveable.rememberSaveable
 
 @Composable
 fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
@@ -151,6 +152,9 @@ private fun DetailContent(
             state.watchGroups?.firstNotNullOfOrNull { g -> g.providers.firstOrNull { it.name == s.provider }?.let { g to it } }?.let { s to it }
         }
     }
+    // Focus goes to Play once, when the page opens (not every time the button changes).
+    val playFocus = remember { FocusRequester() }
+    var didFocusPlay by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -191,22 +195,43 @@ private fun DetailContent(
                 verticalArrangement = Arrangement.spacedBy(28.dp),
             ) {
                 item(key = "hero") {
-                    Hero(detail, state.mediaType) {
+                    val hasPlay = resume != null || bestProvider != null
+                    LaunchedEffect(hasPlay) {
+                        if (hasPlay && !didFocusPlay) {
+                            runCatching { playFocus.requestFocus() }
+                            didFocusPlay = true
+                        }
+                    }
+                    Hero(
+                        detail,
+                        state.mediaType,
+                        below = {
+                            if (started != null) {
+                                SecondaryButton("\u2715  Remove from Continue watching", {
+                                    viewModel.removeStarted()
+                                    // The Play button changes back to "Play on ..."; keep focus on it.
+                                    scope.launch {
+                                        kotlinx.coroutines.delay(150)
+                                        runCatching { playFocus.requestFocus() }
+                                    }
+                                })
+                            }
+                        },
+                    ) {
                         if (resume != null) {
                             val (s, gp) = resume
                             val ep = if (s.season != null && s.episode != null) s.season to s.episode else null
                             val link = pkg(gp.second)?.let { p -> if (ep != null) links?.forEpisode(p, ep.first, ep.second) else links?.forApp(p) }
-                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
+                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
                                 play(gp.second, link, ep)
                             }
                         } else if (bestProvider != null && bestGroup != null) {
-                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null) {
+                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null, playFocus) {
                                 play(bestProvider, bestLink, null)
                             }
                         }
                         // Takes focus itself only when there's no Play button.
                         WatchlistButton(onWatchlist, focusFirst = bestProvider == null && resume == null, onClick = viewModel::toggleWatchlist)
-                        if (started != null) SecondaryButton("✕  Remove", viewModel::removeStarted)
                     }
                 }
                 item(key = "where") {
@@ -245,7 +270,7 @@ private fun DetailContent(
 }
 
 @Composable
-private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () -> Unit) {
+private fun Hero(detail: TmdbDetail, mediaType: String, below: @Composable () -> Unit = {}, actions: @Composable () -> Unit) {
     Row(
         modifier = Modifier.padding(horizontal = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -297,6 +322,7 @@ private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () 
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { actions() }
+            below()
         }
     }
 }
@@ -311,11 +337,10 @@ private fun PlayButton(
     option: WatchOption,
     link: SaOption?,
     exactLinks: Boolean,
+    focus: FocusRequester,
     verbOverride: String? = null,
     onClick: () -> Unit,
 ) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     val appName = StreamingApps.appFor(provider.name)?.appName ?: provider.name
     val verb = verbOverride ?: if (option == WatchOption.RentOrBuy) "Rent or buy" else "Play"
     PrimaryButton("\u25B6  $verb on $appName", onClick, Modifier.focusRequester(focus))

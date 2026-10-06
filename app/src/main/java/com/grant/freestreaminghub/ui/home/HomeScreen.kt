@@ -71,6 +71,7 @@ import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 import com.grant.freestreaminghub.ui.theme.Hub
 import kotlinx.coroutines.delay
 import java.util.Locale
+import com.grant.freestreaminghub.ui.detail.GetAppDialog
 
 /** What the hero area shows: the focused title's art and text. */
 private data class Featured(val title: String, val meta: String, val overview: String, val imageUrl: String?)
@@ -101,6 +102,8 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Set by a long-press on a Continue watching card: (title, classic id, streaming key).
+    var removing by remember { mutableStateOf<Triple<String, String?, String?>?>(null) }
     HubBackground {
         when (val s = state) {
             HomeUiState.Loading -> Column(Modifier.padding(56.dp)) {
@@ -117,9 +120,22 @@ fun HomeScreen(
                 hasServices = s.hasServices,
                 onItemClick = onItemClick,
                 onClassicClick = onClassicClick,
+                onLongPress = { removing = it },
                 nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick),
             )
         }
+    }
+    removing?.let { (title, classicId, key) ->
+        GetAppDialog(
+            title = "Remove from Continue watching?",
+            message = "\"$title\" will be taken off your Continue watching row. You can still find it with Search.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                viewModel.removeFromContinue(classicId, key)
+                removing = null
+            },
+            onDismiss = { removing = null },
+        )
     }
 }
 
@@ -132,6 +148,7 @@ private fun HomeContent(
     hasServices: Boolean,
     onItemClick: (TmdbItem) -> Unit,
     onClassicClick: (ClassicItem, String) -> Unit,
+    onLongPress: (Triple<String, String?, String?>) -> Unit,
     nav: NavActions,
 ) {
     val firstKey = rows.firstOrNull()?.let { r ->
@@ -162,7 +179,7 @@ private fun HomeContent(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     items(rows, key = { it.title }) { row ->
-                        MediaRow(row, onItemClick, onClassicClick, onFocused = { focused = it }, focusMemory = focusMemory)
+                        MediaRow(row, onItemClick, onClassicClick, onLongPress, onFocused = { focused = it }, focusMemory = focusMemory)
                     }
                     item(key = "attribution") {
                         Text(
@@ -278,6 +295,7 @@ private fun MediaRow(
     row: HomeRow,
     onItemClick: (TmdbItem) -> Unit,
     onClassicClick: (ClassicItem, String) -> Unit,
+    onLongPress: (Triple<String, String?, String?>) -> Unit,
     onFocused: (Featured) -> Unit,
     focusMemory: FocusMemory,
 ) {
@@ -300,6 +318,8 @@ private fun MediaRow(
                         item = item,
                         onClick = { onClassicClick(item, queueAfter(item, row.classics)) },
                         progress = row.progress[item.id],
+                        // Long-press OK on a Continue watching card offers to remove it.
+                        onLongClick = if (row.title == CONTINUE) ({ onLongPress(Triple(item.title, item.id, null)) }) else null,
                         modifier = Modifier
                             .rememberFocus("${row.title}/${item.id}", focusMemory)
                             .onFocusChanged { if (it.isFocused) onFocused(item.toFeatured()) },
@@ -314,6 +334,7 @@ private fun MediaRow(
                             .onFocusChanged { if (it.isFocused) onFocused(item.toFeatured()) },
                         badge = row.badges["${item.mediaType}-${item.id}"] ?: row.badge,
                         progress = row.progress["${item.mediaType}-${item.id}"],
+                        onLongClick = if (row.title == CONTINUE) ({ onLongPress(Triple(item.displayTitle, null, "${item.mediaType}-${item.id}")) }) else null,
                     )
                 }
             }
@@ -323,3 +344,5 @@ private fun MediaRow(
 
 /** The same title can appear in two rows (e.g. Trending and Popular), so the row is part of the key. */
 private fun itemKey(row: HomeRow, item: TmdbItem) = "${row.title}/${item.mediaType}-${item.id}"
+
+private const val CONTINUE = "Continue watching"

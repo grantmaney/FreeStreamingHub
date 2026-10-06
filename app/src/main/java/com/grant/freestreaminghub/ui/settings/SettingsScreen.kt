@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,7 +93,7 @@ private fun ServicesGrid(
     val count = services.count { it.selected }
 
     LazyVerticalGrid(
-        columns = GridCells.FixedSize(112.dp),
+        columns = GridCells.Adaptive(130.dp),
         contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -159,46 +160,43 @@ private fun About() {
 /** A service logo you can switch on/off. Selected = green ring and a check badge. */
 @Composable
 private fun ServiceToggle(choice: ServiceChoice, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(112.dp)) {
-        Box {
-            Card(
-                onClick = onClick,
-                modifier = modifier
-                    .size(84.dp)
-                    .then(
-                        if (choice.selected) Modifier.border(BorderStroke(4.dp, SelectedGreen), LogoShape) else Modifier,
-                    ),
-                shape = CardDefaults.shape(LogoShape),
-                scale = CardDefaults.scale(focusedScale = 1.12f),
-                border = CardDefaults.border(
-                    focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = LogoShape),
-                ),
-                glow = CardDefaults.glow(
-                    focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 12.dp),
-                ),
-            ) {
+    // Fills its grid cell; the logo stays a fixed size in the middle.
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Card(
+            onClick = onClick,
+            modifier = modifier.size(84.dp),
+            shape = CardDefaults.shape(LogoShape),
+            scale = CardDefaults.scale(focusedScale = 1.12f),
+            // Selected = green ring, focused = white ring (green when it's also selected).
+            border = CardDefaults.border(
+                border = if (choice.selected) Border(BorderStroke(4.dp, SelectedGreen), shape = LogoShape) else Border.None,
+                focusedBorder = Border(BorderStroke(4.dp, if (choice.selected) SelectedGreen else Color.White), shape = LogoShape),
+            ),
+            glow = CardDefaults.glow(
+                focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 12.dp),
+            ),
+        ) {
+            Box(Modifier.fillMaxSize()) {
                 AsyncImage(
                     model = TmdbImages.logo(choice.provider.logoPath),
                     contentDescription = choice.provider.name,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Hub.SurfaceHigh),
+                    modifier = Modifier.fillMaxSize().background(Hub.SurfaceHigh),
                 )
-            }
-            if (choice.selected) {
-                Text(
-                    "✓",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .size(24.dp)
-                        .background(SelectedGreen, CircleShape)
-                        .padding(top = 1.dp),
-                )
+                if (choice.selected) {
+                    Text(
+                        "\u2713",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .size(22.dp)
+                            .background(SelectedGreen, CircleShape)
+                            .padding(top = 1.dp),
+                    )
+                }
             }
         }
         if (choice.installed) {

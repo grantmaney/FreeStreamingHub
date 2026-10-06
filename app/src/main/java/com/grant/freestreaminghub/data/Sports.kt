@@ -22,14 +22,14 @@ import java.time.ZonedDateTime
  * Leagues on the Sports page, with TheSportsDB league IDs and the apps that usually carry them
  * in the US (shown when the API has no US channel listing for a game).
  */
-enum class League(val id: Int, val label: String, val usuallyOn: List<String>) {
-    NFL(4391, "NFL", listOf("YouTube TV", "Prime Video", "Peacock", "Paramount+", "ESPN")),
-    NBA(4387, "NBA", listOf("ESPN", "Prime Video", "Peacock", "YouTube TV")),
-    MLB(4424, "MLB", listOf("ESPN", "Apple TV", "YouTube TV", "Peacock")),
-    NHL(4380, "NHL", listOf("ESPN", "YouTube TV", "HBO Max")),
-    CFB(4479, "College Football", listOf("ESPN", "YouTube TV", "Peacock", "Paramount+")),
-    MLS(4346, "MLS", listOf("Apple TV")),
-    EPL(4328, "Premier League", listOf("Peacock", "YouTube TV")),
+enum class League(val id: Int, val label: String, val sport: String, val usuallyOn: List<String>, val typicalMinutes: Long) {
+    NFL(4391, "NFL", "American Football", listOf("YouTube TV", "Prime Video", "Peacock", "Paramount+", "ESPN"), 210),
+    NBA(4387, "NBA", "Basketball", listOf("ESPN", "Prime Video", "Peacock", "YouTube TV"), 150),
+    MLB(4424, "MLB", "Baseball", listOf("ESPN", "Apple TV", "YouTube TV", "Peacock"), 200),
+    NHL(4380, "NHL", "Ice Hockey", listOf("ESPN", "YouTube TV", "HBO Max"), 165),
+    CFB(4479, "College Football", "American Football", listOf("ESPN", "YouTube TV", "Peacock", "Paramount+"), 225),
+    MLS(4346, "MLS", "Soccer", listOf("Apple TV"), 120),
+    EPL(4328, "Premier League", "Soccer", listOf("Peacock", "YouTube TV"), 120),
 }
 
 enum class GameState { Live, Upcoming, Final }
@@ -64,6 +64,7 @@ private data class SdbEvents(val events: List<SdbEvent>? = null)
 @Serializable
 private data class SdbEvent(
     val idEvent: String,
+    val idLeague: String? = null,
     val strHomeTeam: String? = null,
     val strAwayTeam: String? = null,
     val strHomeTeamBadge: String? = null,
@@ -113,29 +114,39 @@ object Sports {
             .create(SportsDbApi::class.java)
     }
 
-    private data class Cached(val at: Long, val games: List<Game>)
+    private data class Cached(val at: Long, val events: List<SdbEvent>)
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Cached>()
 
+    /** True when the last refresh couldn't reach TheSportsDB at all (shown as a hint on screen). */
+    @Volatile var lastFetchFailed = false
+        private set
+
     /**
-     * Games from yesterday through tomorrow (US days start in UTC "tomorrow" in the evening, so
-     * three UTC days cover everything relevant). Each league/day is cached for a minute, which
-     * keeps auto-refresh well inside the free tier's rate limit.
+     * Games for the US "today": UTC today and tomorrow (US evening games fall on the next UTC
+     * day). One request per league per day (14 at most), cached for 90 seconds, which keeps the
+     * 2-minute refresh inside the free tier's limit of about 30 requests a minute. If a request
+     * fails, the last good answer is kept instead of showing an empty page.
      */
     suspend fun games(leagues: List<League>): List<Game> = coroutineScope {
         val today = LocalDate.now(ZoneOffset.UTC)
-        val days = listOf(today.minusDays(1), today, today.plusDays(1))
-        leagues.flatMap { l -> days.map { d -> async { day(l, d) } } }.awaitAll().flatten()
+        val days = listOf(today, today.plusDays(1))
+        val results = leagues.flatMap { l -> days.map { d -> async { l to leagueDay(l, d) } } }.awaitAll()
+        lastFetchFailed = results.all { it.second == null }
+        results.flatMap { (league, events) -> events.orEmpty().filter { it.strPostponed != "yes" }.map { it.toGame(league) } }
             .distinctBy { it.id }
     }
 
-    private suspend fun day(league: League, date: LocalDate): List<Game> {
+    /** Events for one league on one UTC day, or null if it couldn't be fetched and nothing is cached. */
+    private suspend fun leagueDay(league: League, date: LocalDate): List<SdbEvent>? {
         val key = "${league.id}-$date"
-        cache[key]?.takeIf { System.currentTimeMillis() - it.at < 60_000 }?.let { return it.games }
-        val games = runCatching { api.day(date.toString(), league.id).events.orEmpty() }.getOrDefault(emptyList())
-            .filter { it.strPostponed != "yes" }
-            .map { it.toGame(league) }
-        cache[key] = Cached(System.currentTimeMillis(), games)
-        return games
+        val cached = cache[key]
+        if (cached != null && System.currentTimeMillis() - cached.at < 90_000) return cached.events
+        val fresh = runCatching { api.day(date.toString(), league.id).events.orEmpty() }.getOrNull()
+        if (fresh != null) {
+            cache[key] = Cached(System.currentTimeMillis(), fresh)
+            return fresh
+        }
+        return cached?.events
     }
 
     /** TV channels for one game, US first. Empty if TheSportsDB has none. */
@@ -153,10 +164,21 @@ object Sports {
         val start = strTimestamp?.let {
             runCatching { LocalDateTime.parse(it.removeSuffix("Z").substringBefore("+")).atZone(ZoneOffset.UTC).withZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
         }
-        val state = when {
+        val reported = when {
             status in FINAL -> GameState.Final
             status in NOT_STARTED -> GameState.Upcoming
             else -> GameState.Live
+        }
+        // The free feed often doesn't update a game's status while it's being played, so a game
+        // that has started can still say "not started". If the start time has passed and we're
+        // within the sport's usual length, treat it as live.
+        val now = ZonedDateTime.now()
+        val state = if (reported == GameState.Upcoming && start != null && now.isAfter(start) &&
+            now.isBefore(start.plusMinutes(league.typicalMinutes))
+        ) {
+            GameState.Live
+        } else {
+            reported
         }
         return Game(
             id = idEvent,

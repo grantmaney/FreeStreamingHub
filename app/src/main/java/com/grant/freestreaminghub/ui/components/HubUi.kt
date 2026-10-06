@@ -107,8 +107,10 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         modifier = modifier,
         shape = ButtonDefaults.shape(RoundedCornerShape(50)),
         colors = ButtonDefaults.colors(
-            containerColor = Hub.Text.copy(alpha = 0.9f),
-            contentColor = Hub.Ink,
+            // Unfocused: a slightly brighter glass than secondary buttons, so it still reads as
+            // the main action. Only the focused button turns white.
+            containerColor = Hub.Text.copy(alpha = 0.22f),
+            contentColor = Hub.Text,
             focusedContainerColor = Hub.Text,
             focusedContentColor = Hub.Ink,
         ),
