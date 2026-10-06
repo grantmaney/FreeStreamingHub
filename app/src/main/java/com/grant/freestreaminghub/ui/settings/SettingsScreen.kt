@@ -44,6 +44,9 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.BuildConfig
+import com.grant.freestreaminghub.ui.components.SecondaryButton
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import com.grant.freestreaminghub.data.PlaybackPrefs
 import com.grant.freestreaminghub.data.WatchProvider
 import androidx.tv.material3.MaterialTheme
@@ -70,7 +73,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 details = s.message,
                 onRetry = viewModel::loadCatalog,
             )
-            is SettingsUiState.Ready -> ServicesGrid(s.services, viewModel::toggle, playback, viewModel::updatePlayback)
+            is SettingsUiState.Ready -> ServicesGrid(s.services, viewModel::toggle, viewModel::detectInstalled, playback, viewModel::updatePlayback)
         }
     }
 }
@@ -79,6 +82,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
 private fun ServicesGrid(
     services: List<ServiceChoice>,
     onToggle: (WatchProvider, Boolean) -> Unit,
+    onDetect: () -> Unit,
     playback: PlaybackPrefs,
     onPlayback: ((PlaybackPrefs) -> PlaybackPrefs) -> Unit,
 ) {
@@ -96,15 +100,22 @@ private fun ServicesGrid(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
                 Text("Settings", style = MaterialTheme.typography.displaySmall)
-                Box(Modifier.padding(vertical = 18.dp)) { PlaybackSettings(playback, onPlayback) }
-                Text("My streaming services", style = MaterialTheme.typography.headlineSmall)
+                Text("My streaming services", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
                 Text(
-                    "Pick the services you have. Home and Browse will feature what's on them, and " +
-                        "detail pages list them first. Search still covers everything." +
-                        if (count > 0) "  ·  $count selected" else "",
+                    "Pick the services you pay for. Home will only show what you can watch: your services plus free. " +
+                        "Search still covers everything." + if (count > 0) "  ·  $count selected" else "",
                     color = Hub.TextDim,
                     fontSize = 15.sp,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    SecondaryButton("Detect from this TV", onDetect)
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        "Selects services whose apps are installed. Untick any you don't subscribe to.",
+                        color = Hub.TextFaint,
+                        fontSize = 14.sp,
+                    )
+                }
             }
         }
         itemsIndexed(services, key = { _, s -> s.provider.id }) { index, choice ->
@@ -119,6 +130,9 @@ private fun ServicesGrid(
                 onClick = { onToggle(choice.provider, !choice.selected) },
                 modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
             )
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.padding(top = 28.dp)) { PlaybackSettings(playback, onPlayback) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { About() }
     }
@@ -186,6 +200,9 @@ private fun ServiceToggle(choice: ServiceChoice, onClick: () -> Unit, modifier: 
                         .padding(top = 1.dp),
                 )
             }
+        }
+        if (choice.installed) {
+            Text("INSTALLED", color = Hub.Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
         }
         Text(
             text = choice.provider.name,

@@ -8,7 +8,11 @@ import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.Classics
 import com.grant.freestreaminghub.data.Discover
 import com.grant.freestreaminghub.data.DiscoverFilters
+import com.grant.freestreaminghub.data.Access
+import com.grant.freestreaminghub.data.MatchScores
+import com.grant.freestreaminghub.data.MediaFilter
 import com.grant.freestreaminghub.data.MyService
+import com.grant.freestreaminghub.data.SortOption
 import com.grant.freestreaminghub.data.Recommender
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbItem
@@ -104,7 +108,7 @@ class HomeViewModel : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(remoteState, continueRow, watchlistRow) { remote, cont, watch ->
         if (remote !is HomeUiState.Success) return@combine remote
         val rows = remote.rows.toMutableList()
-        watch?.let { rows.add(rows.indexOfFirst { it.title == TRENDING }.let { i -> if (i < 0) 0 else i + 1 }, it) }
+        watch?.let { rows.add(rows.indexOfFirst { it.title == TRENDING || it.title == TRENDING_MINE }.let { i -> if (i < 0) 0 else i + 1 }, it) }
         cont?.let { rows.add(0, it) }
         remote.copy(rows = rows)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState.Loading)
@@ -114,12 +118,16 @@ class HomeViewModel : ViewModel() {
     }
 
     /**
-     * Fetches all rows at the same time. Trending/Popular are required (if they fail, Home shows
-     * Retry); service and Free rows are optional and are simply left out if they fail.
+     * Fetches all rows at the same time. With services picked in Settings, every row is limited
+     * to titles you can actually watch: on one of your services, or free. Without services,
+     * Home shows everything (and a tip to pick them).
      */
     private suspend fun fetchRows(services: List<MyService>): List<HomeRow> = coroutineScope {
         val api = TmdbClient.api
-        // Personalized rows; skipped entirely until there's something to go on.
+        val mine = services.isNotEmpty()
+        val ids = services.map { it.id }
+        suspend fun watchable(items: List<TmdbItem>) = if (mine) Access.filter(items, services) else items
+
         val forYou = async {
             runCatching {
                 val history = HubApp.library.history.first()
@@ -127,10 +135,21 @@ class HomeViewModel : ViewModel() {
                 if (history.isEmpty() && watchlist.isEmpty()) null else Recommender.build(history, watchlist, services)
             }.getOrNull()
         }
-        val trending = async { api.trending().results.filter { it.mediaType != "person" } }
-        // The "popular" endpoints don't include media_type, so fill it in here.
-        val movies = async { api.popularMovies().results.map { it.copy(mediaType = "movie") } }
-        val tv = async { api.popularTv().results.map { it.copy(mediaType = "tv") } }
+        val trending = async { watchable(api.trending().results.filter { it.mediaType != "person" }) }
+        // On your services: discover filtered by your providers. Otherwise the plain popular lists.
+        val movies = async {
+            if (mine) Discover.page(DiscoverFilters(media = MediaFilter.Movies, providerIds = ids)).items
+            else api.popularMovies().results.map { it.copy(mediaType = "movie") }
+        }
+        val tv = async {
+            if (mine) Discover.page(DiscoverFilters(media = MediaFilter.Tv, providerIds = ids)).items
+            else api.popularTv().results.map { it.copy(mediaType = "tv") }
+        }
+        val newest = async {
+            if (!mine) null else runCatching {
+                HomeRow("New on your services", Discover.page(DiscoverFilters(providerIds = ids, sort = SortOption.Newest)).items)
+            }.getOrNull()
+        }
         val serviceRows = services.take(MAX_SERVICE_ROWS).map { service ->
             async {
                 runCatching {
@@ -151,30 +170,26 @@ class HomeViewModel : ViewModel() {
                 .getOrNull()
         }
         val fy = forYou.await()
+        // Match scores are shown on a title's page, not on the posters.
+        fy?.topPicks?.forEach { MatchScores.byKey["${it.item.mediaType}-${it.item.id}"] = it.match }
+        val picks = fy?.topPicks?.map { it.item }?.let { watchable(it) }.orEmpty()
+        val because = fy?.because?.let { watchable(it) }.orEmpty()
         buildList {
-            fy?.topPicks?.takeIf { it.isNotEmpty() }?.let { picks ->
-                add(
-                    HomeRow(
-                        "Top picks for you",
-                        items = picks.map { it.item },
-                        badges = picks.associate { "${it.item.mediaType}-${it.item.id}" to "${it.match}% MATCH" },
-                    ),
-                )
-            }
-            add(HomeRow(TRENDING, trending.await()))
-            fy?.let { f ->
-                if (f.because.isNotEmpty() && f.becauseTitle != null) add(HomeRow("Because you looked at ${f.becauseTitle}", f.because))
-            }
+            if (picks.isNotEmpty()) add(HomeRow("Top picks for you", items = picks))
+            add(HomeRow(if (mine) TRENDING_MINE else TRENDING, trending.await()))
+            newest.await()?.takeIf { !it.isEmpty }?.let(::add)
+            if (because.isNotEmpty() && fy?.becauseTitle != null) add(HomeRow("Because you looked at ${fy.becauseTitle}", because))
             serviceRows.awaitAll().filterNotNull().filter { !it.isEmpty }.forEach(::add)
             free.await()?.takeIf { !it.isEmpty }?.let(::add)
             classics.await()?.takeIf { !it.isEmpty }?.let(::add)
-            add(HomeRow("Popular movies", movies.await()))
-            add(HomeRow("Popular TV", tv.await()))
-        }
+            add(HomeRow(if (mine) "Movies on your services" else "Popular movies", movies.await()))
+            add(HomeRow(if (mine) "Shows on your services" else "Popular TV", tv.await()))
+        }.filter { !it.isEmpty }
     }
 
     private companion object {
         const val TRENDING = "Trending this week"
+        const val TRENDING_MINE = "Trending on your services"
         /** Keeps Home quick to load and scroll even if someone picks 15 services. */
         const val MAX_SERVICE_ROWS = 6
     }

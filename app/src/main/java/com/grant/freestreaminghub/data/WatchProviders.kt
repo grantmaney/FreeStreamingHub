@@ -1,5 +1,6 @@
 package com.grant.freestreaminghub.data
 
+import kotlinx.coroutines.async
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -61,4 +62,39 @@ fun RegionProviders.toGroups(): List<WatchGroup> {
         WatchGroup(WatchOption.Subscription, flatrate.sorted()),
         WatchGroup(WatchOption.RentOrBuy, (rent + buy).sorted()),
     ).filter { it.providers.isNotEmpty() }
+}
+
+/**
+ * "Can I watch this?" for Home rows: true if a title is free (with or without ads) or included
+ * with one of the viewer's services. Looks up TMDB's US providers once per title and remembers
+ * the answer for the session, so rebuilding Home doesn't repeat the requests.
+ */
+object Access {
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, RegionProviders>()
+
+    private suspend fun providers(item: TmdbItem): RegionProviders? {
+        val key = "${item.mediaType}-${item.id}"
+        cache[key]?.let { return it }
+        val r = runCatching {
+            val res = if (item.mediaType == "tv") TmdbClient.api.tvWatchProviders(item.id) else TmdbClient.api.movieWatchProviders(item.id)
+            res.results["US"] ?: RegionProviders()
+        }.getOrNull() ?: return null
+        cache[key] = r
+        return r
+    }
+
+    suspend fun canWatch(item: TmdbItem, mine: List<MyService>): Boolean {
+        val p = providers(item) ?: return false
+        return p.free.isNotEmpty() || p.ads.isNotEmpty() || p.flatrate.any { mine.covers(it) }
+    }
+
+    /** Keeps only the titles the viewer can watch, in order. Checks run in parallel. */
+    suspend fun filter(items: List<TmdbItem>, mine: List<MyService>): List<TmdbItem> = kotlinx.coroutines.coroutineScope {
+        items.map { async { it to canWatch(it, mine) } }.map { it.await() }.filter { it.second }.map { it.first }
+    }
+}
+
+/** Match scores from the latest "Top picks", so a title's page can show "97% match". */
+object MatchScores {
+    val byKey = java.util.concurrent.ConcurrentHashMap<String, Int>()
 }

@@ -59,6 +59,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
+import com.grant.freestreaminghub.data.MatchScores
+import androidx.tv.material3.MaterialTheme
 import java.util.Locale
 import com.grant.freestreaminghub.ui.theme.Hub
 
@@ -270,6 +272,9 @@ private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () 
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            MatchScores.byKey["$mediaType-${detail.id}"]?.let { match ->
+                Text("$match% match for you", style = MaterialTheme.typography.titleSmall, color = Hub.Mint)
+            }
             Text(
                 text = infoLine(detail, mediaType),
                 color = Hub.TextDim,

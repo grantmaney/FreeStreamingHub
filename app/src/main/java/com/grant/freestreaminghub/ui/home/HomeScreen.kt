@@ -27,6 +27,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.tv.material3.Surface
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
@@ -203,17 +211,46 @@ private fun HeroArt(url: String?) {
 @Composable
 private fun TopBar(nav: NavActions, focusMemory: FocusMemory) {
     Row(
-        modifier = Modifier.padding(start = 56.dp, end = 56.dp, top = 26.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, top = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Wordmark()
         Spacer(Modifier.width(32.dp))
         NavItem("Home", onClick = {}, selected = true, modifier = Modifier.rememberFocus("nav-home", focusMemory))
-        NavItem("Search", nav.onSearch, Modifier.rememberFocus("nav-search", focusMemory))
         NavItem("Browse", nav.onBrowse, Modifier.rememberFocus("nav-browse", focusMemory))
         NavItem("Sports", nav.onSports, Modifier.rememberFocus("nav-sports", focusMemory))
         NavItem("Classics", nav.onClassics, Modifier.rememberFocus("nav-classics", focusMemory))
         NavItem("Settings", nav.onSettings, Modifier.rememberFocus("nav-settings", focusMemory))
+        Spacer(Modifier.weight(1f))
+        SearchButton(nav.onSearch, Modifier.rememberFocus("nav-search", focusMemory))
+    }
+}
+
+/** A round magnifying-glass button for Search, top right. White when focused. */
+@Composable
+private fun SearchButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(52.dp).onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Hub.Text.copy(alpha = 0.1f),
+            focusedContainerColor = Hub.Text,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val color = if (focused) Hub.Ink else Hub.Text
+            Canvas(Modifier.size(22.dp)) {
+                val stroke = size.width * 0.12f
+                val r = size.width * 0.32f
+                val c = Offset(size.width * 0.42f, size.height * 0.42f)
+                drawCircle(color, radius = r, center = c, style = Stroke(stroke))
+                val d = r * 0.7071f
+                drawLine(color, Offset(c.x + d, c.y + d), Offset(size.width * 0.92f, size.height * 0.92f), stroke, StrokeCap.Round)
+            }
+        }
     }
 }
 

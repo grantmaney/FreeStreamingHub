@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.MyService
 import com.grant.freestreaminghub.data.PlaybackPrefs
+import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.WatchProvider
 import kotlinx.coroutines.async
@@ -16,7 +17,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class ServiceChoice(val provider: WatchProvider, val selected: Boolean)
+/** [installed]: the service's app is on this TV (a hint only; it can't tell if you're subscribed). */
+data class ServiceChoice(val provider: WatchProvider, val selected: Boolean, val installed: Boolean = false)
 
 sealed interface SettingsUiState {
     data object Loading : SettingsUiState
@@ -34,7 +36,7 @@ class SettingsViewModel : ViewModel() {
         when {
             result == null -> SettingsUiState.Loading
             result.isFailure -> SettingsUiState.Error(result.exceptionOrNull()?.message ?: "Unknown error")
-            else -> SettingsUiState.Ready(result.getOrThrow().map { ServiceChoice(it, it.id in ids) })
+            else -> SettingsUiState.Ready(result.getOrThrow().map { ServiceChoice(it, it.id in ids, isInstalled(it)) })
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState.Loading)
 
@@ -65,6 +67,25 @@ class SettingsViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    /**
+     * Selects every service whose app is installed on this TV. Android doesn't let one app see
+     * whether you're signed in to another, so this is a starting point to adjust by hand.
+     */
+    fun detectInstalled() {
+        val list = (state.value as? SettingsUiState.Ready)?.services ?: return
+        viewModelScope.launch {
+            list.filter { it.installed && !it.selected }.forEach {
+                settings.setService(MyService(it.provider.id, it.provider.name, it.provider.logoPath), true)
+            }
+        }
+    }
+
+    private fun isInstalled(p: WatchProvider): Boolean {
+        val pkg = StreamingApps.appFor(p.name)?.packageName ?: return false
+        val pm = HubApp.appContext.packageManager
+        return (pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)) != null
     }
 
     fun toggle(provider: WatchProvider, selected: Boolean) {
