@@ -47,6 +47,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.TmdbImages
+import com.grant.freestreaminghub.data.queueAfter
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.classics.ClassicCard
 import com.grant.freestreaminghub.ui.components.ErrorMessage
@@ -87,7 +88,7 @@ fun HomeScreen(
     onBrowseClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onClassicsClick: () -> Unit,
-    onClassicClick: (ClassicItem) -> Unit,
+    onClassicClick: (ClassicItem, String) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -121,7 +122,7 @@ private fun HomeContent(
     rows: List<HomeRow>,
     hasServices: Boolean,
     onItemClick: (TmdbItem) -> Unit,
-    onClassicClick: (ClassicItem) -> Unit,
+    onClassicClick: (ClassicItem, String) -> Unit,
     nav: NavActions,
 ) {
     val firstKey = rows.firstOrNull()?.let { r ->
@@ -236,7 +237,7 @@ private fun HeroText(featured: Featured?, hasServices: Boolean) {
 private fun MediaRow(
     row: HomeRow,
     onItemClick: (TmdbItem) -> Unit,
-    onClassicClick: (ClassicItem) -> Unit,
+    onClassicClick: (ClassicItem, String) -> Unit,
     onFocused: (Featured) -> Unit,
     focusMemory: FocusMemory,
 ) {
@@ -257,7 +258,7 @@ private fun MediaRow(
                 items(row.classics, key = { "c-${it.id}" }) { item ->
                     ClassicCard(
                         item = item,
-                        onClick = { onClassicClick(item) },
+                        onClick = { onClassicClick(item, queueAfter(item, row.classics)) },
                         progress = row.progress[item.id],
                         modifier = Modifier
                             .rememberFocus("${row.title}/${item.id}", focusMemory)

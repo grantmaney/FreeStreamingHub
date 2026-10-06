@@ -43,7 +43,9 @@ import androidx.tv.material3.Glow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
+import com.grant.freestreaminghub.data.PlaybackPrefs
 import com.grant.freestreaminghub.data.WatchProvider
+import androidx.tv.material3.MaterialTheme
 import com.grant.freestreaminghub.ui.components.ErrorMessage
 import com.grant.freestreaminghub.ui.theme.Hub
 
@@ -53,6 +55,7 @@ private val SelectedGreen = Hub.Mint
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val playback by viewModel.playback.collectAsStateWithLifecycle()
 
     Box(
         modifier = Modifier
@@ -66,13 +69,18 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 details = s.message,
                 onRetry = viewModel::loadCatalog,
             )
-            is SettingsUiState.Ready -> ServicesGrid(s.services, viewModel::toggle)
+            is SettingsUiState.Ready -> ServicesGrid(s.services, viewModel::toggle, playback, viewModel::updatePlayback)
         }
     }
 }
 
 @Composable
-private fun ServicesGrid(services: List<ServiceChoice>, onToggle: (WatchProvider, Boolean) -> Unit) {
+private fun ServicesGrid(
+    services: List<ServiceChoice>,
+    onToggle: (WatchProvider, Boolean) -> Unit,
+    playback: PlaybackPrefs,
+    onPlayback: ((PlaybackPrefs) -> PlaybackPrefs) -> Unit,
+) {
     val firstFocus = remember { FocusRequester() }
     // Focus the first logo once when the screen opens (not again when it scrolls back into view).
     var didAutoFocus by rememberSaveable { mutableStateOf(false) }
@@ -86,8 +94,9 @@ private fun ServicesGrid(services: List<ServiceChoice>, onToggle: (WatchProvider
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                Text("Settings", color = Color.White, fontSize = 32.sp)
-                Text("My streaming services", color = Color.White, fontSize = 22.sp)
+                Text("Settings", style = MaterialTheme.typography.displaySmall)
+                Box(Modifier.padding(vertical = 18.dp)) { PlaybackSettings(playback, onPlayback) }
+                Text("My streaming services", style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "Pick the services you have. Home and Browse will feature what's on them, and " +
                         "detail pages list them first. Search still covers everything." +

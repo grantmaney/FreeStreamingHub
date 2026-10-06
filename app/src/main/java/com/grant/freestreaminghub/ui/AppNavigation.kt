@@ -34,10 +34,11 @@ object SettingsRoute
 object ClassicsRoute
 
 @Serializable
-data class ClassicRoute(val id: String)
+/** [queue]: ids of the films to auto-play after this one, joined with "|". */
+data class ClassicRoute(val id: String, val queue: String = "")
 
 @Serializable
-data class PlayerRoute(val id: String, val title: String, val url: String, val startMs: Long)
+data class PlayerRoute(val id: String, val startMs: Long, val queue: String)
 
 @Serializable
 data class DetailRoute(val mediaType: String, val id: Int)
@@ -60,20 +61,20 @@ fun AppNavigation() {
                 onBrowseClick = { navController.navigate(BrowseRoute) },
                 onSettingsClick = { navController.navigate(SettingsRoute) },
                 onClassicsClick = { navController.navigate(ClassicsRoute) },
-                onClassicClick = { navController.navigate(ClassicRoute(it.id)) },
+                onClassicClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) },
             )
         }
         composable<ClassicsRoute> {
-            ClassicsScreen(onItemClick = { navController.navigate(ClassicRoute(it.id)) })
+            ClassicsScreen(onItemClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) })
         }
-        composable<ClassicRoute> {
+        composable<ClassicRoute> { entry ->
+            val r = entry.toRoute<ClassicRoute>()
             ClassicDetailScreen(onPlay = { detail, startMs ->
-                detail.videoUrl?.let { navController.navigate(PlayerRoute(detail.item.id, detail.item.title, it, startMs)) }
+                navController.navigate(PlayerRoute(detail.item.id, startMs, r.queue))
             })
         }
-        composable<PlayerRoute> { entry ->
-            val r = entry.toRoute<PlayerRoute>()
-            PlayerScreen(r.id, r.title, r.url, r.startMs)
+        composable<PlayerRoute> {
+            PlayerScreen(onExit = { navController.popBackStack() })
         }
         composable<BrowseRoute> {
             BrowseScreen(onItemClick = openDetail)

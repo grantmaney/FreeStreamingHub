@@ -13,18 +13,26 @@ import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
 
+/** The films after [item] in [row] (up to 10), joined for a route: what auto-play goes to next. */
+fun queueAfter(item: ClassicItem, row: List<ClassicItem>): String =
+    row.dropWhile { it.id != item.id }.drop(1).take(10).joinToString("|") { it.id }
+
 /** A public-domain film from the Internet Archive. */
 data class ClassicItem(val id: String, val title: String, val year: String?) {
     /** IA serves a thumbnail for every item; no key needed. */
     val imageUrl: String get() = "https://archive.org/services/img/$id"
 }
 
-/** Full details plus the file to stream. [videoUrl] is null if the item has no playable MP4. */
+/**
+ * Full details plus the files to stream. [videoUrl] is null if the item has no playable MP4.
+ * [captionsUrl] points to the Internet Archive's machine-made subtitles (.srt), when there are any.
+ */
 data class ClassicDetail(
     val item: ClassicItem,
     val description: String,
     val runtime: String?,
     val videoUrl: String?,
+    val captionsUrl: String? = null,
 )
 
 /** The Internet Archive's own curated, public-domain film collections. */
@@ -106,11 +114,13 @@ object Classics {
         val mp4s = m.files.filter { it.name.endsWith(".mp4", ignoreCase = true) }
         val best = mp4s.firstOrNull { it.format.equals("h.264", true) || it.format.equals("MPEG4", true) }
             ?: mp4s.firstOrNull()
+        val srt = m.files.firstOrNull { it.name.endsWith(".srt", ignoreCase = true) }
         return ClassicDetail(
             item = ClassicItem(id, meta["title"].text() ?: id, meta["year"].text() ?: meta["date"].text()?.take(4)),
             description = (meta["description"].text() ?: "").stripHtml(),
             runtime = meta["runtime"].text(),
             videoUrl = best?.let { "https://archive.org/download/$id/${android.net.Uri.encode(it.name)}" },
+            captionsUrl = srt?.let { "https://archive.org/download/$id/${android.net.Uri.encode(it.name)}" },
         )
     }
 
@@ -154,4 +164,28 @@ object ClassicPosters {
         cache[item.id] = url ?: NONE
         return url
     }
+}
+
+/**
+ * Downloads a classic's subtitles and fixes their timestamps. The Archive's machine-made .srt files
+ * write milliseconds with two digits ("00:00:09,92" meaning 920 ms); the standard (and the player)
+ * expects three, so "92" would be read as 92 ms. Returns a local file the player can load, or null.
+ */
+object Captions {
+    private val client = okhttp3.OkHttpClient()
+
+    suspend fun localFile(context: android.content.Context, id: String, url: String): java.io.File? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = java.io.File(context.cacheDir, "captions/$id.srt")
+            if (file.exists() && file.length() > 0) return@withContext file
+            runCatching {
+                val raw = client.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { it.body.string() }
+                val fixed = raw.replace(Regex("(\\d{1,2}:\\d{2}:\\d{2}),(\\d{1,3})")) { m ->
+                    "${m.groupValues[1]},${m.groupValues[2].padEnd(3, '0')}"
+                }
+                file.parentFile?.mkdirs()
+                file.writeText(fixed)
+                file
+            }.getOrNull()
+        }
 }

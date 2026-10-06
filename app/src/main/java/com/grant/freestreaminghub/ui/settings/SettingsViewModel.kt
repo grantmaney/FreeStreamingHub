@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.MyService
+import com.grant.freestreaminghub.data.PlaybackPrefs
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.WatchProvider
 import kotlinx.coroutines.async
@@ -36,6 +37,13 @@ class SettingsViewModel : ViewModel() {
             else -> SettingsUiState.Ready(result.getOrThrow().map { ServiceChoice(it, it.id in ids) })
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState.Loading)
+
+    val playback: StateFlow<PlaybackPrefs> = settings.playback
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaybackPrefs())
+
+    fun updatePlayback(change: (PlaybackPrefs) -> PlaybackPrefs) {
+        viewModelScope.launch { settings.updatePlayback(change) }
+    }
 
     init {
         loadCatalog()

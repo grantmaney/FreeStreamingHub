@@ -25,6 +25,7 @@ import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.ClassicCollection
 import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.Classics
+import com.grant.freestreaminghub.data.queueAfter
 import com.grant.freestreaminghub.ui.components.ErrorMessage
 import com.grant.freestreaminghub.ui.components.PositionFocusedItem
 import com.grant.freestreaminghub.ui.components.rememberFocus
@@ -79,7 +80,7 @@ class ClassicsViewModel : ViewModel() {
 }
 
 @Composable
-fun ClassicsScreen(onItemClick: (ClassicItem) -> Unit, viewModel: ClassicsViewModel = viewModel()) {
+fun ClassicsScreen(onItemClick: (ClassicItem, String) -> Unit, viewModel: ClassicsViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
 
@@ -113,7 +114,7 @@ fun ClassicsScreen(onItemClick: (ClassicItem) -> Unit, viewModel: ClassicsViewMo
                                         items(row.items, key = { it.id }) { item ->
                                             ClassicCard(
                                                 item = item,
-                                                onClick = { onItemClick(item) },
+                                                onClick = { onItemClick(item, queueAfter(item, row.items)) },
                                                 progress = progress[item.id],
                                                 modifier = Modifier.rememberFocus("${row.title}/${item.id}", focusMemory),
                                             )

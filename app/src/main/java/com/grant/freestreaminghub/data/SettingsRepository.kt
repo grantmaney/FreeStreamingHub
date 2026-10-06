@@ -1,11 +1,33 @@
 package com.grant.freestreaminghub.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+
+enum class CaptionSize(val label: String, val scale: Float) { Small("Small", 0.8f), Medium("Medium", 1f), Large("Large", 1.3f), Huge("Extra large", 1.65f) }
+
+enum class CaptionColor(val label: String, val argb: Long) {
+    White("White", 0xFFFFFFFF), Yellow("Yellow", 0xFFFDE047), Cyan("Cyan", 0xFF67E8F9), Green("Green", 0xFF86EFAC)
+}
+
+enum class CaptionBackground(val label: String, val argb: Long) {
+    None("None (outline)", 0x00000000), Translucent("See-through", 0x99000000), Solid("Solid black", 0xFF000000)
+}
+
+/** Player settings. Defaults: auto-play on, captions off, medium white text with a see-through box. */
+data class PlaybackPrefs(
+    val autoplayNext: Boolean = true,
+    val captionsOn: Boolean = false,
+    val captionSize: CaptionSize = CaptionSize.Medium,
+    val captionColor: CaptionColor = CaptionColor.White,
+    val captionBackground: CaptionBackground = CaptionBackground.Translucent,
+)
 
 /** One of the viewer's streaming services, as TMDB lists it. */
 data class MyService(val id: Int, val name: String, val logoPath: String?)
@@ -20,10 +42,40 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 class SettingsRepository(private val context: Context) {
 
     private val servicesKey = stringSetPreferencesKey("my_services")
+    private val autoplayKey = booleanPreferencesKey("autoplay_next")
+    private val captionsOnKey = booleanPreferencesKey("captions_on")
+    private val captionSizeKey = stringPreferencesKey("caption_size")
+    private val captionColorKey = stringPreferencesKey("caption_color")
+    private val captionBgKey = stringPreferencesKey("caption_background")
+
+    val playback: Flow<PlaybackPrefs> = context.dataStore.data.map(::readPlayback)
+
+    suspend fun updatePlayback(change: (PlaybackPrefs) -> PlaybackPrefs) {
+        context.dataStore.edit { p ->
+            val cur = readPlayback(p)
+            val n = change(cur)
+            p[autoplayKey] = n.autoplayNext
+            p[captionsOnKey] = n.captionsOn
+            p[captionSizeKey] = n.captionSize.name
+            p[captionColorKey] = n.captionColor.name
+            p[captionBgKey] = n.captionBackground.name
+        }
+    }
 
     /** The services the viewer subscribes to, as picked in Settings. */
     val myServices: Flow<List<MyService>> = context.dataStore.data.map { prefs ->
         prefs[servicesKey].orEmpty().mapNotNull(::decode).sortedBy { it.name.lowercase() }
+    }
+
+    private fun readPlayback(p: Preferences): PlaybackPrefs {
+        val d = PlaybackPrefs()
+        return PlaybackPrefs(
+            autoplayNext = p[autoplayKey] ?: d.autoplayNext,
+            captionsOn = p[captionsOnKey] ?: d.captionsOn,
+            captionSize = CaptionSize.entries.firstOrNull { it.name == p[captionSizeKey] } ?: d.captionSize,
+            captionColor = CaptionColor.entries.firstOrNull { it.name == p[captionColorKey] } ?: d.captionColor,
+            captionBackground = CaptionBackground.entries.firstOrNull { it.name == p[captionBgKey] } ?: d.captionBackground,
+        )
     }
 
     suspend fun setService(service: MyService, selected: Boolean) {
