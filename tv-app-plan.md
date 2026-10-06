@@ -81,28 +81,27 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** Phases 3–7 built and checked on the emulator (2026-10-05). Working through Grant's latest requests (below), then Phase 8 (sports) and Phase 9 (polish). Grant said: keep rolling into new phases without stopping; only stop for the CLAUDE.md stop points.
-- **Done:**
-  - Phase 2.9 smoothness (release build, pinned-focus scrolling); Grant approved on TV
-  - Phase 3 Where to Watch (26de7a0, 709155f, 1d1de2a): providers per title, open service app, Play Store fallback, seasons/episodes
-  - Phase 4 (6b0e63f): Settings (my services, DataStore), personalized Home rows, Browse with filters, FREE badges
-  - Phase 5 (ed30f61): Play button; exact movie/episode links via Streaming Availability API when STREAMING_API_KEY is set (Grant hasn't added a key yet)
-  - Phase 6 (16bbf82): Classics (Internet Archive) with TMDB posters, in-app Media3 player, resume, Continue watching row
-  - Phase 7 (a706c2e): watchlist, viewing history, Top picks / Because you looked at X. Quiz removed at Grant's request
-- **Grant's open requests (2026-10-05):**
-  - DONE: redesign (Manrope font, Hub palette, immersive Home with hero, pill buttons; ee5c64d, 948cffe)
-  - DONE, Settings verified on emulator: Playback settings (auto-play next, captions on/off, size, color, background, live preview)
-  - BUILT, NOT YET TESTED (c30d080): new Compose player (title overlay, scrubber where Left/Right always skip 10 s, buttons row, CC toggle, Next film, 5 s Up next countdown); IA machine captions with timestamps fixed; queue = rest of the row. Next: play a classic on the emulator and verify
-  - TODO: Continue watching for streaming titles (record service + episode on Play; Continue returns to that episode; remove option on detail). Only in-app classics have exact progress
-  - Decided: no in-app classic TV series (IA classic_tv is mostly copyrighted uploads); auto-play goes to the next classic film
-  - Then Phase 8 live sports (needs Grant's free sports API key), Phase 9 polish (icon/banner, About)
-- **Needs Grant (non-blocking):**
-  - STREAMING_API_KEY in local.properties for exact Play links (free tier at developers.movieofthenight.com or RapidAPI "Streaming Availability"; if from RapidAPI also set STREAMING_API_SOURCE=rapidapi)
-  - Sports API key when Phase 8 starts
-  - End-of-phase TV checks (deep links into installed apps; real performance)
+- **Current phase:** All phases (1–9) built and checked on the emulator (2026-10-06). Waiting on Grant's TV check of the finished app.
+- **Done (latest first):**
+  - Phase 9 polish: new app icon and TV banner ("hub" wordmark), About section in Settings with all credits, release build verified
+  - Phase 8 Sports (17c2e8f): TheSportsDB scores and schedules for NFL/NBA/MLB/NHL/college football/MLS/Premier League, poster-style game cards, live/final/start badges, refresh every minute, "where to watch" dialog that opens the right app, highlights
+  - Continue watching (a92dc62): classics with exact progress plus streaming titles with service and episode ("Continue S2 E4 on Hulu"), Remove button
+  - Player (872b517, c30d080): clean custom controls, Left/Right skip 10 s, customizable captions (size, color, background), Next film, 5-second Up next auto-play (toggle in Settings)
+  - Redesign (ee5c64d, 948cffe): Manrope font, Hub palette, immersive Home with hero
+  - Phases 3–7: where to watch, My Services, Browse filters, exact Play links (needs key), Classics player, watchlist and recommendations
+- **TV check list (Grant, when the TV is free):**
+  - Install the release build (`./gradlew installRelease` with ANDROID_SERIAL set to the TV)
+  - The new "hub" banner in the Google TV apps row; pin it to the front if you like
+  - Play opens your installed apps (Netflix, Hulu, ...); Continue returns there
+  - A classic film: controls, captions, smoothness on the real TV
+  - Sports: opening a game's app (ESPN, YouTube TV, ...)
+- **Optional keys (app works without them):**
+  - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
+  - SPORTSDB_KEY for a personal TheSportsDB key (the public free key is used otherwise)
 - **Open issues:**
-  - Claude's Bash commands can't name the token file (settings.json protection rules); pre-commit secret check lists staged files instead
+  - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
+  - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)
+  - Emulator clock drifts after the PC sleeps, which breaks HTTPS ("Chain validation failed"); restart the emulator
+  - Claude's Bash commands can't name the token file (settings.json protection rules); pre-commit secret check lists staged files
   - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0)
-  - adb DPAD_CENTER on the search field types a stray "q" (adb-only)
   - .idea/deploymentTargetSelector.xml intentionally uncommitted
-  - ADB: `adb mdns services` finds the TV's IP:port; emulator AVD hub_tv34 needs ANDROID_AVD_HOME

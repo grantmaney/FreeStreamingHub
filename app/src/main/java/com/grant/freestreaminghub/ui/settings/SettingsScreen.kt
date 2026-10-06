@@ -43,6 +43,7 @@ import androidx.tv.material3.Glow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
+import com.grant.freestreaminghub.BuildConfig
 import com.grant.freestreaminghub.data.PlaybackPrefs
 import com.grant.freestreaminghub.data.WatchProvider
 import androidx.tv.material3.MaterialTheme
@@ -119,6 +120,25 @@ private fun ServicesGrid(
                 modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
             )
         }
+        item(span = { GridItemSpan(maxLineSpan) }) { About() }
+    }
+}
+
+/** Credits for every data source the app uses (TMDB's terms require its notice). */
+@Composable
+private fun About() {
+    Column(Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("About", style = MaterialTheme.typography.headlineSmall)
+        Text("Free Streaming Hub · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
+        listOf(
+            "Movie and TV data from TMDB (themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.",
+            "Where-to-watch data from JustWatch, via TMDB.",
+            "Exact play links from the Streaming Availability API by Movie of the Night (when a key is set).",
+            "Classic films and captions from the Internet Archive (archive.org). Public domain.",
+            "Scores and schedules from TheSportsDB.com.",
+            "Font: Manrope (SIL Open Font License).",
+            "Streaming titles play in their own apps. This app doesn't host or stream paid content.",
+        ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint) }
     }
 }
 
