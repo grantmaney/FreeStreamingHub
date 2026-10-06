@@ -25,6 +25,10 @@ interface TmdbApi {
     @GET("tv/{id}")
     suspend fun tvDetail(@Path("id") id: Int): TmdbDetail
 
+    /** One season of a show, with its episodes. */
+    @GET("tv/{id}/season/{season}")
+    suspend fun tvSeason(@Path("id") id: Int, @Path("season") season: Int): TmdbSeason
+
     /** Where a title can be watched, per country (data from JustWatch). */
     @GET("movie/{id}/watch/providers")
     suspend fun movieWatchProviders(@Path("id") id: Int): WatchProvidersResponse

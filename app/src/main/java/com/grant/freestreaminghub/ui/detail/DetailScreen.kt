@@ -66,7 +66,7 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
                 details = s.message,
                 onRetry = viewModel::load,
             )
-            is DetailUiState.Success -> DetailContent(s, onProviderClick)
+            is DetailUiState.Success -> DetailContent(s, viewModel, onProviderClick)
         }
     }
 
@@ -95,8 +95,17 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
 }
 
 @Composable
-private fun DetailContent(state: DetailUiState.Success, onProviderClick: (WatchProvider, WatchOption) -> Unit) {
+private fun DetailContent(
+    state: DetailUiState.Success,
+    viewModel: DetailViewModel,
+    onProviderClick: (WatchProvider, WatchOption) -> Unit,
+) {
     val detail = state.detail
+    val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
+    val episodes by viewModel.episodes.collectAsStateWithLifecycle()
+    // The first option listed (cheapest) is where episodes open, until Phase 5 adds exact links.
+    val bestGroup = state.watchGroups?.firstOrNull()
+    val bestProvider = bestGroup?.providers?.firstOrNull()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -143,6 +152,24 @@ private fun DetailContent(state: DetailUiState.Success, onProviderClick: (WatchP
                         onProviderClick = onProviderClick,
                         onTopRowFocused = { scope.launch { listState.animateScrollToItem(0) } },
                     )
+                }
+                if (state.mediaType == "tv" && detail.seasons.isNotEmpty()) {
+                    item(key = "episodes") {
+                        Episodes(
+                            seasons = detail.seasons,
+                            selectedSeason = selectedSeason,
+                            episodes = episodes,
+                            playHint = if (bestProvider != null) {
+                                "OK opens ${bestProvider.name} · exact-episode links are coming"
+                            } else {
+                                "Not available to stream right now"
+                            },
+                            onSeasonClick = viewModel::selectSeason,
+                            onEpisodeClick = {
+                                if (bestProvider != null && bestGroup != null) onProviderClick(bestProvider, bestGroup.option)
+                            },
+                        )
+                    }
                 }
             }
         }

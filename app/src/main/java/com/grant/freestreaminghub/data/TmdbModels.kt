@@ -54,9 +54,39 @@ data class TmdbDetail(
     val runtime: Int? = null,
     @SerialName("number_of_seasons") val numberOfSeasons: Int? = null,
     val genres: List<TmdbGenre> = emptyList(),
+    /** TV only: one entry per season (season 0 is usually "Specials"). */
+    val seasons: List<TmdbSeasonSummary> = emptyList(),
 ) {
     val displayTitle: String get() = title ?: name ?: "Untitled"
 
     /** "2025" from "2025-07-18"; null if TMDB has no date. */
     val year: String? get() = (releaseDate ?: firstAirDate)?.take(4)?.takeIf { it.isNotBlank() }
 }
+
+/** A season as listed on a show's detail response (no episodes yet). */
+@Serializable
+data class TmdbSeasonSummary(
+    val id: Int,
+    @SerialName("season_number") val seasonNumber: Int,
+    val name: String = "",
+    @SerialName("episode_count") val episodeCount: Int = 0,
+)
+
+/** Response of tv/{id}/season/{n}. */
+@Serializable
+data class TmdbSeason(
+    @SerialName("season_number") val seasonNumber: Int,
+    val episodes: List<TmdbEpisode> = emptyList(),
+)
+
+@Serializable
+data class TmdbEpisode(
+    val id: Int,
+    @SerialName("season_number") val seasonNumber: Int,
+    @SerialName("episode_number") val episodeNumber: Int,
+    val name: String = "",
+    val overview: String = "",
+    @SerialName("still_path") val stillPath: String? = null,
+    val runtime: Int? = null,
+    @SerialName("air_date") val airDate: String? = null,
+)

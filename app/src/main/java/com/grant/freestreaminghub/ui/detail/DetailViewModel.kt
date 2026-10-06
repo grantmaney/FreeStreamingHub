@@ -6,9 +6,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbDetail
+import com.grant.freestreaminghub.data.TmdbEpisode
 import com.grant.freestreaminghub.data.WatchGroup
 import com.grant.freestreaminghub.data.toGroups
 import com.grant.freestreaminghub.ui.DetailRoute
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,13 @@ sealed interface DetailUiState {
     data class Error(val message: String) : DetailUiState
 }
 
+/** The episode list for the selected season of a TV show. */
+sealed interface EpisodesUiState {
+    data object Loading : EpisodesUiState
+    data class Loaded(val episodes: List<TmdbEpisode>) : EpisodesUiState
+    data class Error(val message: String) : EpisodesUiState
+}
+
 /**
  * Navigation puts the route's arguments into SavedStateHandle;
  * toRoute() turns them back into a DetailRoute.
@@ -40,8 +50,41 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val _state = MutableStateFlow<DetailUiState>(DetailUiState.Loading)
     val state: StateFlow<DetailUiState> = _state.asStateFlow()
 
+    /** Season currently shown (TV only), or null before details load / for movies. */
+    private val _selectedSeason = MutableStateFlow<Int?>(null)
+    val selectedSeason: StateFlow<Int?> = _selectedSeason.asStateFlow()
+
+    private val _episodes = MutableStateFlow<EpisodesUiState>(EpisodesUiState.Loading)
+    val episodes: StateFlow<EpisodesUiState> = _episodes.asStateFlow()
+
+    // Seasons already fetched, so switching back to one is instant (and saves API calls).
+    private val seasonCache = mutableMapOf<Int, List<TmdbEpisode>>()
+    private var seasonJob: Job? = null
+
     init {
         load()
+    }
+
+    /** Shows a season's episodes, fetching them the first time. */
+    fun selectSeason(seasonNumber: Int) {
+        if (_selectedSeason.value == seasonNumber && _episodes.value is EpisodesUiState.Loaded) return
+        _selectedSeason.value = seasonNumber
+        seasonCache[seasonNumber]?.let {
+            _episodes.value = EpisodesUiState.Loaded(it)
+            return
+        }
+        _episodes.value = EpisodesUiState.Loading
+        seasonJob?.cancel() // Only the latest selection matters.
+        seasonJob = viewModelScope.launch {
+            _episodes.value = try {
+                val episodes = TmdbClient.api.tvSeason(route.id, seasonNumber).episodes
+                seasonCache[seasonNumber] = episodes
+                EpisodesUiState.Loaded(episodes)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                EpisodesUiState.Error("${e::class.simpleName}: ${e.message}")
+            }
+        }
     }
 
     fun load() {
@@ -59,11 +102,23 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                             response.results[REGION]?.toGroups().orEmpty()
                         }.getOrNull()
                     }
-                    DetailUiState.Success(detail.await(), route.mediaType, providers.await())
+                    val loaded = detail.await()
+                    // Start TV shows on season 1 (or the first listed if there's no season 1).
+                    if (isTv) loaded.defaultSeason()?.let { selectSeason(it) }
+                    DetailUiState.Success(loaded, route.mediaType, providers.await())
                 }
             } catch (e: Exception) {
                 DetailUiState.Error("${e::class.simpleName}: ${e.message}")
             }
         }
+    }
+}
+
+/** Season 1 if it exists, else the first real season, else Specials (season 0). */
+private fun TmdbDetail.defaultSeason(): Int? {
+    val numbers = seasons.map { it.seasonNumber }
+    return when {
+        1 in numbers -> 1
+        else -> numbers.filter { it > 0 }.minOrNull() ?: numbers.firstOrNull()
     }
 }

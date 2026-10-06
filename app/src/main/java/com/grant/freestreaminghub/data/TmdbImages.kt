@@ -13,6 +13,9 @@ object TmdbImages {
     /** Streaming-service logos (square). w154 stays sharp at ~64dp. */
     fun logo(path: String?): String? = path?.let { "${BASE}w154$it" }
 
+    /** Episode stills (16:9). w300 suits a ~240dp-wide card. */
+    fun still(path: String?): String? = path?.let { "${BASE}w300$it" }
+
     /** w1280 for full-screen backgrounds. */
     fun backdrop(path: String?): String? = path?.let { "${BASE}w1280$it" }
 }
