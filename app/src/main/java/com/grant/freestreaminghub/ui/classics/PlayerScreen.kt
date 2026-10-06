@@ -34,6 +34,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -104,6 +118,10 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val _now = MutableStateFlow<NowPlaying?>(null)
     val now: StateFlow<NowPlaying?> = _now.asStateFlow()
 
+    /** Title of the film queued after this one (for the Up next card), once looked up. */
+    private val _nextTitle = MutableStateFlow<String?>(null)
+    val nextTitle: StateFlow<String?> = _nextTitle.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -125,6 +143,10 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 }
                 val cc = d.captionsUrl?.let { Captions.localFile(HubApp.appContext, id, it) }?.let(Uri::fromFile)
                 _now.value = NowPlaying(d, cc, startMs, queue)
+                _nextTitle.value = null
+                queue.firstOrNull()?.let { next ->
+                    launch { _nextTitle.value = runCatching { Classics.detail(next).item.title }.getOrNull() }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _error.value = "${e::class.simpleName}: ${e.message}"
@@ -150,6 +172,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
     val now by viewModel.now.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val prefs by viewModel.prefs.collectAsStateWithLifecycle()
+    val nextTitle by viewModel.nextTitle.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         val n = now
@@ -164,7 +187,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
             n == null -> Text("Loading…", style = MaterialTheme.typography.titleLarge, color = Hub.TextDim, modifier = Modifier.align(Alignment.Center))
             // Keyed on the film so a fresh ExoPlayer is built for each one in the queue.
             else -> key(n.detail.item.id) {
-                Player(n, prefs, onNext = viewModel::playNext, onToggleCaptions = { viewModel.setCaptions(!prefs.captionsOn) }, onExit = onExit)
+                Player(n, prefs, nextTitle, onNext = viewModel::playNext, onToggleCaptions = { viewModel.setCaptions(!prefs.captionsOn) }, onExit = onExit)
             }
         }
     }
@@ -175,6 +198,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
 private fun Player(
     now: NowPlaying,
     prefs: PlaybackPrefs,
+    nextTitle: String?,
     onNext: () -> Unit,
     onToggleCaptions: () -> Unit,
     onExit: () -> Unit,
@@ -271,14 +295,27 @@ private fun Player(
         }
     }
 
-    LaunchedEffect(controlsVisible, ended) {
-        if (ended) return@LaunchedEffect
+    val hasNext = now.queue.isNotEmpty()
+    // Up next appears during the end credits (last 30 s) and after the film ends.
+    val upNextVisible = hasNext && (ended || (duration > 0 && duration - position < 30_000))
+    // With nothing queued, the end of the film just brings the controls back (OK replays).
+    LaunchedEffect(ended) { if (ended && !hasNext) controlsVisible = true }
+
+    LaunchedEffect(controlsVisible) {
         if (controlsVisible) runCatching { scrubberFocus.requestFocus() } else runCatching { rootFocus.requestFocus() }
     }
 
-    // Back hides the controls first; with them hidden (or the film over), Back leaves the player.
-    BackHandler(enabled = controlsVisible && !ended) { controlsVisible = false }
-    BackHandler(enabled = !controlsVisible || ended) { onExit() }
+    fun playPause() {
+        when {
+            ended -> { player.seekTo(0); player.play() }
+            player.isPlaying -> player.pause()
+            else -> player.play()
+        }
+    }
+
+    // Back hides the controls first; with them hidden, Back leaves the player.
+    BackHandler(enabled = controlsVisible) { controlsVisible = false }
+    BackHandler(enabled = !controlsVisible) { onExit() }
 
     Box(
         Modifier
@@ -286,17 +323,20 @@ private fun Player(
             .focusRequester(rootFocus)
             .focusable()
             // Any key wakes the controls. With them hidden, arrows seek and OK pauses right away.
+            // With the controls hidden: OK pauses (or plays Up next), Left/Right skip, any key shows the controls.
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || ended) return@onPreviewKeyEvent false
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val wasHidden = !controlsVisible
-                if (e.key != Key.Back) poke()
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter
                 when {
-                    e.key == Key.MediaPlayPause -> { if (player.isPlaying) player.pause() else player.play(); true }
-                    wasHidden && (e.key == Key.DirectionCenter || e.key == Key.Enter) -> { if (player.isPlaying) player.pause() else player.play(); true }
-                    wasHidden && e.key == Key.DirectionLeft -> { player.seekBack(); true }
-                    wasHidden && e.key == Key.DirectionRight -> { player.seekForward(); true }
-                    wasHidden && (e.key == Key.DirectionUp || e.key == Key.DirectionDown) -> true
-                    else -> false
+                    e.key == Key.Back -> false
+                    e.key == Key.MediaPlayPause -> { playPause(); poke(); true }
+                    wasHidden && ok && upNextVisible -> { onNext(); true }
+                    wasHidden && ok -> { playPause(); poke(); true }
+                    wasHidden && e.key == Key.DirectionLeft -> { player.seekBack(); poke(); true }
+                    wasHidden && e.key == Key.DirectionRight -> { player.seekForward(); poke(); true }
+                    wasHidden -> { poke(); true }
+                    else -> { poke(); false }
                 }
             },
     ) {
@@ -314,33 +354,30 @@ private fun Player(
             update = { view -> view.subtitleView?.let { styleCaptions(it, prefs, context, raised = controlsVisible && !ended) } },
         )
 
-        AnimatedVisibility(visible = controlsVisible && !ended, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = controlsVisible, enter = fadeIn(), exit = fadeOut()) {
             Controls(
+                eyebrow = listOfNotNull("Classic", item.year).joinToString("  \u00B7  "),
                 title = item.title,
-                subtitle = listOfNotNull(item.year, "Classic film", if (now.captions != null) "CC" else null).joinToString("  ·  "),
                 position = position,
                 duration = duration,
-                playing = playing,
+                playing = playing && !ended,
                 captionsOn = prefs.captionsOn,
                 hasCaptions = now.captions != null,
-                hasNext = now.queue.isNotEmpty(),
-                scrubberFocus = scrubberFocus,
-                onPlayPause = { if (player.isPlaying) player.pause() else player.play() },
+                timelineFocus = scrubberFocus,
+                onPlayPause = ::playPause,
                 onSeek = { delta -> if (delta < 0) player.seekBack() else player.seekForward(); poke() },
                 onToggleCaptions = onToggleCaptions,
-                onNext = onNext,
                 onInteract = ::poke,
             )
         }
 
-        if (ended) {
-            EndCard(
-                hasNext = now.queue.isNotEmpty(),
-                autoplay = prefs.autoplayNext,
-                onNext = onNext,
-                onReplay = { player.seekTo(0); player.play() },
-                onExit = onExit,
-            )
+        AnimatedVisibility(
+            visible = upNextVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = if (controlsVisible) 200.dp else 48.dp),
+        ) {
+            UpNext(nextTitle, ended, prefs.autoplayNext, onNext)
         }
     }
 }
@@ -368,168 +405,217 @@ private fun styleCaptions(view: SubtitleView, prefs: PlaybackPrefs, context: and
     view.setBottomPaddingFraction(if (raised) 0.32f else 0.09f)
 }
 
+/**
+ * The on-screen controls, in the spirit of the Apple TV player: no buttons or bubbles, just a
+ * small title and a thin timeline over a soft shade at the bottom. The timeline has focus:
+ * OK plays/pauses, Left/Right skip 10 s. Down reaches the one text option, Subtitles.
+ */
 @Composable
 private fun Controls(
+    eyebrow: String,
     title: String,
-    subtitle: String,
     position: Long,
     duration: Long,
     playing: Boolean,
     captionsOn: Boolean,
     hasCaptions: Boolean,
-    hasNext: Boolean,
-    scrubberFocus: FocusRequester,
+    timelineFocus: FocusRequester,
     onPlayPause: () -> Unit,
     onSeek: (Int) -> Unit,
     onToggleCaptions: () -> Unit,
-    onNext: () -> Unit,
     onInteract: () -> Unit,
 ) {
-    val pauseFocus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
-        // Top: title on a soft shade.
         Column(
-            Modifier.fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Transparent)))
-                .padding(start = 56.dp, end = 56.dp, top = 36.dp, bottom = 60.dp),
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f)))
+                .padding(start = 64.dp, end = 64.dp, top = 120.dp, bottom = 34.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.titleSmall, color = Hub.Cyan)
-        }
-        // Bottom: timeline and buttons.
-        Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-                .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Scrubber(position, duration, scrubberFocus, onSeek, downTo = pauseFocus)
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                ControlButton("− 10", onClick = { onSeek(-1) }, onFocus = onInteract)
-                ControlButton(if (playing) "❚❚  Pause" else "▶  Play", onClick = onPlayPause, onFocus = onInteract, wide = true, modifier = Modifier.focusRequester(pauseFocus))
-                ControlButton("+ 10", onClick = { onSeek(1) }, onFocus = onInteract)
-                Spacer(Modifier.width(24.dp))
-                if (hasCaptions) ControlButton(if (captionsOn) "CC  On" else "CC  Off", onClick = onToggleCaptions, onFocus = onInteract, active = captionsOn)
-                if (hasNext) ControlButton("Next film  ▸", onClick = onNext, onFocus = onInteract)
+            Text(eyebrow.uppercase(), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp, bottom = 14.dp),
+            )
+            Timeline(position, duration, playing, timelineFocus, onPlayPause, onSeek, onInteract)
+            if (hasCaptions) {
+                Row(Modifier.padding(top = 14.dp)) {
+                    TextOption("Subtitles", if (captionsOn) "On" else "Off", onToggleCaptions, onInteract)
+                }
             }
         }
     }
 }
 
 /**
- * The timeline. While it has focus, Left/Right skip 10 s (hold to keep skipping); Down goes to
- * the buttons. The knob grows and gets a violet ring when selected.
+ * A thin white line on a translucent track. No knob until the timeline is focused; then a small
+ * dot marks the playhead and the track thickens slightly. Times sit in small type underneath.
  */
 @Composable
-private fun Scrubber(position: Long, duration: Long, focus: FocusRequester, onSeek: (Int) -> Unit, downTo: FocusRequester) {
+private fun Timeline(
+    position: Long,
+    duration: Long,
+    playing: Boolean,
+    focus: FocusRequester,
+    onPlayPause: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onInteract: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val track = if (focused) 7.dp else 5.dp
-    val knob = if (focused) 20.dp else 14.dp
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
+    val track by animateDpAsState(if (focused) 6.dp else 4.dp, label = "track")
+    val dot by animateDpAsState(if (focused) 14.dp else 0.dp, label = "dot")
+    Column {
+        BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(16.dp)
                 .focusRequester(focus)
-                .focusProperties { down = downTo }
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    focused = it.isFocused
+                    if (it.isFocused) onInteract()
+                }
                 .onKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                     when (e.key) {
                         Key.DirectionLeft -> { onSeek(-1); true }
                         Key.DirectionRight -> { onSeek(1); true }
+                        Key.DirectionCenter, Key.Enter -> { onPlayPause(); onInteract(); true }
                         else -> false
                     }
                 }
                 .focusable(),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(track).background(Color.White.copy(alpha = 0.25f), CircleShape))
-            Box(Modifier.fillMaxWidth(fraction).height(track).background(Hub.Accent, CircleShape))
-            Box(Modifier.fillMaxWidth(fraction).height(22.dp), contentAlignment = Alignment.CenterEnd) {
+            val head = maxWidth * fraction
+            Box(Modifier.fillMaxWidth().height(track).clip(CircleShape).background(Color.White.copy(alpha = 0.28f)))
+            Box(Modifier.width(head).height(track).clip(CircleShape).background(Color.White))
+            if (dot > 0.dp) {
                 Box(
-                    Modifier.size(knob)
-                        .background(Color.White, CircleShape)
-                        .then(if (focused) Modifier.border(3.dp, Hub.Violet, CircleShape) else Modifier),
+                    Modifier
+                        .offset(x = (head - dot / 2).coerceAtLeast(0.dp))
+                        .size(dot)
+                        .shadow(6.dp, CircleShape)
+                        .background(Color.White, CircleShape),
                 )
             }
         }
-        Row {
-            Text(formatTime(position), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PlayStateIcon(playing, Modifier.padding(end = 10.dp))
+            Text(formatTime(position), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f))
             Spacer(Modifier.weight(1f))
-            Text(
-                if (duration > 0) "−" + formatTime((duration - position).coerceAtLeast(0)) else "",
-                style = MaterialTheme.typography.titleSmall,
-                color = Hub.TextDim,
-            )
+            if (duration > 0) {
+                Text(
+                    "−" + formatTime((duration - position).coerceAtLeast(0)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.6f),
+                )
+            }
         }
     }
 }
 
+/** A text-only option ("Subtitles  On"). Focus brightens the text and draws a thin underline. */
 @Composable
-private fun ControlButton(label: String, onClick: () -> Unit, onFocus: () -> Unit, wide: Boolean = false, active: Boolean = false, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (active) Hub.Violet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.14f),
-            contentColor = Hub.Text,
-            focusedContainerColor = Hub.Text,
-            focusedContentColor = Hub.Ink,
-        ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+private fun TextOption(label: String, value: String, onClick: () -> Unit, onInteract: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val alpha by animateFloatAsState(if (focused) 1f else 0.55f, label = "opt")
+    val underline by animateDpAsState(if (focused) 28.dp else 0.dp, label = "underline")
+    Column(
+        Modifier
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) onInteract()
+            }
+            .onKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionCenter || e.key == Key.Enter)) {
+                    onClick()
+                    onInteract()
+                    true
+                } else {
+                    false
+                }
+            }
+            .focusable(),
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = if (wide) 28.dp else 20.dp, vertical = 11.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = alpha))
+            Spacer(Modifier.width(8.dp))
+            Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = Color.White.copy(alpha = alpha))
+        }
+        Box(Modifier.padding(top = 4.dp).height(2.dp).width(underline).background(Color.White, CircleShape))
     }
 }
 
 /**
- * Shown when a film ends. With auto-play on and something queued, it counts down from 5 and
- * plays the next film; Cancel stops that.
+ * "Up next", shown only during the end credits (the last 30 s) and after the film ends.
+ * A small dark card in the corner, text only. When the film ends with auto-play on, it counts
+ * down 5 s and starts the next film; OK plays it right away.
  */
 @Composable
-private fun EndCard(hasNext: Boolean, autoplay: Boolean, onNext: () -> Unit, onReplay: () -> Unit, onExit: () -> Unit) {
+private fun UpNext(nextTitle: String?, ended: Boolean, autoplay: Boolean, onNext: () -> Unit, modifier: Modifier = Modifier) {
     var seconds by remember { mutableIntStateOf(5) }
-    var cancelled by remember { mutableStateOf(!autoplay || !hasNext) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(cancelled) { runCatching { focus.requestFocus() } }
-    LaunchedEffect(cancelled) {
-        while (!cancelled && seconds > 0) {
+    LaunchedEffect(ended, autoplay) {
+        if (!ended || !autoplay) return@LaunchedEffect
+        while (seconds > 0) {
             delay(1_000)
             seconds--
         }
-        if (!cancelled && seconds == 0) onNext()
+        onNext()
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))) {
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(56.dp).width(460.dp)
-                .background(Hub.Surface.copy(alpha = 0.95f), RoundedCornerShape(24.dp))
-                .padding(28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (hasNext && !cancelled) {
-                Text("UP NEXT", style = MaterialTheme.typography.labelMedium, color = Hub.Cyan)
-                Text("Next film starts in $seconds", style = MaterialTheme.typography.headlineSmall)
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.2f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(seconds / 5f).height(4.dp).background(Hub.Accent, CircleShape))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PrimaryButton("Play now", onNext, Modifier.focusRequester(focus))
-                    SecondaryButton("Cancel", { cancelled = true })
-                }
-            } else {
-                Text("Finished", style = MaterialTheme.typography.headlineSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (hasNext) {
-                        PrimaryButton("Next film", onNext, Modifier.focusRequester(focus))
-                    } else {
-                        PrimaryButton("Watch again", onReplay, Modifier.focusRequester(focus))
-                    }
-                    SecondaryButton("Back to browsing", onExit)
-                }
+    Column(
+        modifier
+            .width(340.dp)
+            .background(Color(0xE60B0C12), RoundedCornerShape(14.dp))
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Text("UP NEXT", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+        Text(
+            nextTitle ?: "Next classic",
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Text(
+            if (ended && autoplay) "Starts in $seconds · OK to play now" else "Press OK to play now",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.6f),
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (ended && autoplay) {
+            val progress by animateFloatAsState(seconds / 5f, label = "count")
+            Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = 0.2f), CircleShape)) {
+                Box(Modifier.fillMaxWidth(progress).height(2.dp).background(Color.White, CircleShape))
             }
+        }
+    }
+}
+
+/** A small drawn play/pause mark next to the time: two rounded bars, or a soft triangle. */
+@Composable
+private fun PlayStateIcon(playing: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(12.dp)) {
+        val c = Color.White.copy(alpha = 0.9f)
+        if (playing) {
+            val w = size.width * 0.3f
+            val r = CornerRadius(w / 2, w / 2)
+            drawRoundRect(c, topLeft = Offset(size.width * 0.08f, 0f), size = Size(w, size.height), cornerRadius = r)
+            drawRoundRect(c, topLeft = Offset(size.width * 0.62f, 0f), size = Size(w, size.height), cornerRadius = r)
+        } else {
+            val path = Path().apply {
+                moveTo(size.width * 0.12f, 0f)
+                lineTo(size.width, size.height / 2)
+                lineTo(size.width * 0.12f, size.height)
+                close()
+            }
+            drawPath(path, c)
         }
     }
 }
