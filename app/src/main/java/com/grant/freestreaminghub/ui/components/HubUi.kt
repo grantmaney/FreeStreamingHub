@@ -1,0 +1,165 @@
+package com.grant.freestreaminghub.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Button
+import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Glow
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.grant.freestreaminghub.ui.theme.Hub
+
+/** Full-screen background: ink with a faint violet glow top-left and cyan glow bottom-right. */
+@Composable
+fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Hub.Ink)
+            .drawBehind {
+                drawCircle(
+                    Brush.radialGradient(listOf(Hub.Violet.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = size.width * 0.55f),
+                    radius = size.width * 0.55f, center = Offset(0f, 0f),
+                )
+                drawCircle(
+                    Brush.radialGradient(listOf(Hub.Cyan.copy(alpha = 0.08f), Color.Transparent), center = Offset(size.width, size.height), radius = size.width * 0.5f),
+                    radius = size.width * 0.5f, center = Offset(size.width, size.height),
+                )
+            },
+        content = content,
+    )
+}
+
+/** The "hub" wordmark: bold, with a gradient dot. */
+@Composable
+fun Wordmark(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Text("hub", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp), color = Hub.Text)
+        Box(Modifier.padding(start = 3.dp, bottom = 9.dp).width(9.dp).height(9.dp).background(Hub.Accent, CircleShape))
+    }
+}
+
+/**
+ * A text-only nav item for the top bar. Focus shows a soft pill and a gradient underline,
+ * so the bar stays quiet until you're on it.
+ */
+@Composable
+fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            focusedContainerColor = Hub.Text,
+            contentColor = if (selected) Hub.Text else Hub.TextDim,
+            focusedContentColor = Hub.Ink,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+    ) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Box(
+                Modifier.padding(top = 3.dp).width(18.dp).height(3.dp)
+                    .background(if (selected && !focused) Hub.Accent else SolidColor(Color.Transparent), CircleShape),
+            )
+        }
+    }
+}
+
+/** Primary action ("Play"): white pill, grows a little when focused. */
+@Composable
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+        colors = ButtonDefaults.colors(
+            containerColor = Hub.Text.copy(alpha = 0.9f),
+            contentColor = Hub.Ink,
+            focusedContainerColor = Hub.Text,
+            focusedContentColor = Hub.Ink,
+        ),
+        scale = ButtonDefaults.scale(focusedScale = 1.06f),
+        glow = ButtonDefaults.glow(focusedGlow = Glow(Hub.Violet.copy(alpha = 0.5f), 18.dp)),
+        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+    ) { Text(text, style = MaterialTheme.typography.titleMedium) }
+}
+
+/** Secondary action: dark glass pill that turns white when focused. */
+@Composable
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ButtonDefaults.shape(RoundedCornerShape(50)),
+        colors = ButtonDefaults.colors(
+            containerColor = Hub.Text.copy(alpha = 0.12f),
+            contentColor = Hub.Text,
+            focusedContainerColor = Hub.Text,
+            focusedContentColor = Hub.Ink,
+        ),
+        scale = ButtonDefaults.scale(focusedScale = 1.06f),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+    ) { Text(text, style = MaterialTheme.typography.titleMedium) }
+}
+
+/** Row/section heading. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, subtitle: String? = null) {
+    Column(modifier) {
+        Text(text, style = MaterialTheme.typography.headlineSmall, color = Hub.Text)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint) }
+    }
+}
+
+/** Small rounded label used on posters ("FREE", "97% MATCH"). */
+@Composable
+fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Hub.Gold, textColor: Color = Hub.Ink) {
+    Text(
+        text,
+        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
+        color = textColor,
+        modifier = modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
+    )
+}
+
+/** Thin progress bar with the accent gradient. [fraction] is 0..1 (a small sliver always shows). */
+@Composable
+fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+    Box(modifier.height(5.dp).background(Color.White.copy(alpha = 0.25f), CircleShape)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.04f, 1f)).background(Hub.Accent, CircleShape))
+    }
+}

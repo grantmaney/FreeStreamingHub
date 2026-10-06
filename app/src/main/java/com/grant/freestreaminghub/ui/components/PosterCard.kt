@@ -1,73 +1,67 @@
 package com.grant.freestreaminghub.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Glow
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.theme.Hub
 
-private val CardShape = RoundedCornerShape(8.dp)
+val CardShape = RoundedCornerShape(12.dp)
+
+/** How every focusable card in the app looks when the remote lands on it. */
+@Composable
+fun hubCardBorder() = CardDefaults.border(focusedBorder = Border(BorderStroke(2.5.dp, Hub.Text), shape = CardShape))
+
+@Composable
+fun hubCardGlow() = CardDefaults.glow(focusedGlow = Glow(elevationColor = Hub.Violet.copy(alpha = 0.55f), elevation = 20.dp))
 
 /**
- * A focusable poster. The TV Card handles D-pad focus for us:
- * it zooms slightly, gets a white border, and glows when the remote's cursor lands on it.
+ * A focusable poster. When focused it zooms, gets a crisp white edge, and glows violet.
+ * [badge] adds a label (e.g. "FREE"); [progress] (0..1) adds a progress bar along the bottom.
  */
 @Composable
 fun PosterCard(
     item: TmdbItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Optional label in the top-left corner, e.g. "FREE". */
     badge: String? = null,
+    progress: Float? = null,
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.size(width = 140.dp, height = 210.dp),
-        // Focus look: a gentle zoom, a crisp white outline, and a soft glow behind the poster.
-        scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = CardDefaults.border(
-            focusedBorder = Border(
-                border = BorderStroke(3.dp, Color.White),
-                shape = CardShape,
-            ),
-        ),
-        glow = CardDefaults.glow(
-            focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 16.dp),
-        ),
+        modifier = modifier.size(width = 136.dp, height = 204.dp),
         shape = CardDefaults.shape(shape = CardShape),
+        scale = CardDefaults.scale(focusedScale = 1.1f),
+        border = hubCardBorder(),
+        glow = hubCardGlow(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF222222)),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Shown underneath the image, so it's visible while loading or if there's no poster.
+        Box(Modifier.fillMaxSize().background(Hub.Surface), contentAlignment = Alignment.Center) {
+            // Under the image, so it shows while loading or when there's no poster.
             Text(
-                text = item.displayTitle,
-                color = Color.LightGray,
-                fontSize = 14.sp,
+                item.displayTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = Hub.TextDim,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(8.dp),
+                modifier = Modifier.padding(10.dp),
             )
             AsyncImage(
                 model = TmdbImages.poster(item.posterPath),
@@ -75,18 +69,9 @@ fun PosterCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (badge != null) {
-                Text(
-                    text = badge,
-                    color = Color.Black,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .background(Color(0xFFFFD60A), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+            if (badge != null) Badge(badge, Modifier.align(Alignment.TopStart).padding(7.dp))
+            if (progress != null) {
+                ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
             }
         }
     }

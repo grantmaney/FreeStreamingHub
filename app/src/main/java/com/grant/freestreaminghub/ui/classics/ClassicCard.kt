@@ -33,8 +33,12 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.ClassicPosters
-
-private val Shape = RoundedCornerShape(8.dp)
+import com.grant.freestreaminghub.ui.components.Badge
+import com.grant.freestreaminghub.ui.components.CardShape
+import com.grant.freestreaminghub.ui.components.ProgressBar
+import com.grant.freestreaminghub.ui.components.hubCardBorder
+import com.grant.freestreaminghub.ui.components.hubCardGlow
+import com.grant.freestreaminghub.ui.theme.Hub
 
 /**
  * A classic film card. Internet Archive thumbnails are often movie stills rather than posters,
@@ -44,16 +48,16 @@ private val Shape = RoundedCornerShape(8.dp)
 fun ClassicCard(item: ClassicItem, onClick: () -> Unit, modifier: Modifier = Modifier, progress: Float? = null) {
     Card(
         onClick = onClick,
-        modifier = modifier.size(width = 140.dp, height = 210.dp),
-        shape = CardDefaults.shape(Shape),
-        scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = Shape)),
-        glow = CardDefaults.glow(focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 16.dp)),
+        modifier = modifier.size(width = 136.dp, height = 204.dp),
+        shape = CardDefaults.shape(CardShape),
+        scale = CardDefaults.scale(focusedScale = 1.1f),
+        border = hubCardBorder(),
+        glow = hubCardGlow(),
     ) {
         // Start with the Internet Archive thumbnail, switch to the TMDB poster if one is found.
         var image by remember(item.id) { mutableStateOf(item.imageUrl) }
         LaunchedEffect(item.id) { ClassicPosters.posterFor(item)?.let { image = it } }
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF222222))) {
+        Box(modifier = Modifier.fillMaxSize().background(Hub.Surface)) {
             AsyncImage(
                 model = image,
                 contentDescription = item.title,
@@ -70,21 +74,9 @@ fun ClassicCard(item: ClassicItem, onClick: () -> Unit, modifier: Modifier = Mod
                 Text(item.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
                 item.year?.let { Text(it, color = Color(0xFFBBBBBB), fontSize = 11.sp) }
             }
-            Text(
-                "PLAY HERE",
-                color = Color.Black,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .background(Color(0xFF64D2FF), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+            Badge("PLAY HERE", Modifier.align(Alignment.TopStart).padding(7.dp), color = Hub.Cyan)
             if (progress != null && progress > 0f) {
-                // At least a small sliver, so "just started" is still visible.
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = 0.35f)))
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress.coerceAtLeast(0.06f)).height(6.dp).background(Color(0xFFE50914)))
+                ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
             }
         }
     }

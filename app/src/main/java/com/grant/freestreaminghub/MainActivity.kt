@@ -11,7 +11,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             // Always dark: every screen has a black background, and TV apps are viewed in dim rooms.
-            FreeStreamingHubTheme(isInDarkTheme = true) {
+            FreeStreamingHubTheme {
                 AppNavigation()
             }
         }
