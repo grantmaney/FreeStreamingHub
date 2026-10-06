@@ -8,7 +8,11 @@ import kotlinx.serialization.Serializable
 data class TmdbPage(
     val page: Int = 1,
     val results: List<TmdbItem> = emptyList(),
+    @SerialName("total_pages") val totalPages: Int = 1,
 )
+
+@Serializable
+data class ProviderList(val results: List<WatchProvider> = emptyList())
 
 /**
  * A movie or TV show from a TMDB list.

@@ -3,6 +3,7 @@ package com.grant.freestreaminghub.data
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.QueryMap
 
 /**
  * TMDB endpoints. Retrofit generates the implementation from these annotations.
@@ -42,4 +43,21 @@ interface TmdbApi {
         @Query("query") query: String,
         @Query("include_adult") includeAdult: Boolean = false,
     ): TmdbPage
+
+    /** Every streaming service TMDB knows in a country, with logos (used by Settings). */
+    @GET("watch/providers/movie")
+    suspend fun movieProviderList(@Query("watch_region") region: String = "US"): ProviderList
+
+    @GET("watch/providers/tv")
+    suspend fun tvProviderList(@Query("watch_region") region: String = "US"): ProviderList
+
+    /**
+     * Filtered browsing ("discover"). Filters go in as query parameters, e.g.
+     * with_watch_providers=8, with_genres=35, sort_by=popularity.desc. See DiscoverFilters.
+     */
+    @GET("discover/movie")
+    suspend fun discoverMovies(@QueryMap params: Map<String, String>): TmdbPage
+
+    @GET("discover/tv")
+    suspend fun discoverTv(@QueryMap params: Map<String, String>): TmdbPage
 }

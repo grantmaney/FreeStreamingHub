@@ -2,6 +2,7 @@ package com.grant.freestreaminghub.ui.detail
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,7 +34,9 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.grant.freestreaminghub.data.MyService
 import com.grant.freestreaminghub.data.TmdbImages
+import com.grant.freestreaminghub.data.covers
 import com.grant.freestreaminghub.data.WatchGroup
 import com.grant.freestreaminghub.data.WatchOption
 import com.grant.freestreaminghub.data.WatchProvider
@@ -48,6 +51,7 @@ private val LogoShape = RoundedCornerShape(14.dp)
 @Composable
 fun WhereToWatch(
     groups: List<WatchGroup>?,
+    myServices: List<MyService>,
     onProviderClick: (WatchProvider, WatchOption) -> Unit,
     onTopRowFocused: () -> Unit,
     modifier: Modifier = Modifier,
@@ -79,7 +83,9 @@ fun WhereToWatch(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        itemsIndexed(group.providers, key = { _, p -> p.id }) { index, provider ->
+                        // The viewer's own services go first in each group.
+                        val ordered = group.providers.sortedByDescending { myServices.covers(it) }
+                        itemsIndexed(ordered, key = { _, p -> p.id }) { index, provider ->
                             val isFirst = groupIndex == 0 && index == 0
                             val firstFocus = remember { FocusRequester() }
                             if (isFirst) {
@@ -88,6 +94,7 @@ fun WhereToWatch(
                             }
                             ProviderCard(
                                 provider = provider,
+                                isMine = myServices.covers(provider),
                                 onClick = { onProviderClick(provider, group.option) },
                                 modifier = if (isFirst) Modifier.focusRequester(firstFocus) else Modifier,
                             )
@@ -108,11 +115,14 @@ fun WhereToWatch(
 
 /** A focusable app logo with the service's name underneath. */
 @Composable
-private fun ProviderCard(provider: WatchProvider, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ProviderCard(provider: WatchProvider, isMine: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(88.dp)) {
         Card(
             onClick = onClick,
-            modifier = modifier.size(72.dp),
+            modifier = modifier
+                .size(72.dp)
+                // Green ring = a service you have (picked in Settings).
+                .then(if (isMine) Modifier.border(BorderStroke(3.dp, Color(0xFF34C759)), LogoShape) else Modifier),
             shape = CardDefaults.shape(LogoShape),
             scale = CardDefaults.scale(focusedScale = 1.12f),
             border = CardDefaults.border(
@@ -132,8 +142,8 @@ private fun ProviderCard(provider: WatchProvider, onClick: () -> Unit, modifier:
             )
         }
         Text(
-            text = provider.name,
-            color = Color(0xFFDDDDDD),
+            text = if (isMine) "✓ ${provider.name}" else provider.name,
+            color = if (isMine) Color(0xFF34C759) else Color(0xFFDDDDDD),
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

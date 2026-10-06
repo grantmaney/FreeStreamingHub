@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -29,12 +31,13 @@ import com.grant.freestreaminghub.ui.components.PosterCard
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 
-private const val SEARCH_BUTTON_KEY = "search-button"
 
 @Composable
 fun HomeScreen(
     onItemClick: (TmdbItem) -> Unit,
     onSearchClick: () -> Unit,
+    onBrowseClick: () -> Unit,
+    onSettingsClick: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     // Re-composes this function whenever the ViewModel publishes a new state.
@@ -57,7 +60,12 @@ fun HomeScreen(
                 details = s.message,
                 onRetry = viewModel::load,
             )
-            is HomeUiState.Success -> HomeContent(s.rows, onItemClick, onSearchClick)
+            is HomeUiState.Success -> HomeContent(
+                rows = s.rows,
+                hasServices = s.hasServices,
+                onItemClick = onItemClick,
+                topBar = TopBarActions(onSearchClick, onBrowseClick, onSettingsClick),
+            )
         }
     }
 }
@@ -65,8 +73,9 @@ fun HomeScreen(
 @Composable
 private fun HomeContent(
     rows: List<HomeRow>,
+    hasServices: Boolean,
     onItemClick: (TmdbItem) -> Unit,
-    onSearchClick: () -> Unit,
+    topBar: TopBarActions,
 ) {
     // At launch, focus the first Trending poster so the first D-pad press moves right away.
     val firstKey = rows.firstOrNull()?.items?.firstOrNull()?.let { itemKey(rows.first(), it) }
@@ -80,23 +89,7 @@ private fun HomeContent(
             contentPadding = PaddingValues(vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            item(key = "search") {
-                Button(
-                    onClick = onSearchClick,
-                    // White when selected, dark when not, so it's obvious where the remote is.
-                    colors = ButtonDefaults.colors(
-                        containerColor = Color(0xFF2A2A2A),
-                        contentColor = Color.White,
-                        focusedContainerColor = Color.White,
-                        focusedContentColor = Color.Black,
-                    ),
-                    modifier = Modifier
-                        .padding(start = 48.dp)
-                        .rememberFocus(SEARCH_BUTTON_KEY, focusMemory),
-                ) {
-                    Text("Search", fontSize = 18.sp)
-                }
-            }
+            item(key = "topbar") { TopBar(topBar, hasServices, focusMemory) }
             items(rows, key = { it.title }) { row ->
                 MediaRow(row, onItemClick, focusMemory)
             }
@@ -135,6 +128,7 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory:
                         item = item,
                         onClick = { onItemClick(item) },
                         modifier = Modifier.rememberFocus(itemKey(row, item), focusMemory),
+                        badge = row.badge,
                     )
                 }
             }
@@ -144,3 +138,48 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory:
 
 /** The same title can appear in two rows (e.g. Trending and Popular), so the row is part of the key. */
 private fun itemKey(row: HomeRow, item: TmdbItem) = "${row.title}/${item.mediaType}-${item.id}"
+
+/** What the buttons at the top of Home do. */
+data class TopBarActions(val onSearch: () -> Unit, val onBrowse: () -> Unit, val onSettings: () -> Unit)
+
+/**
+ * Search, Browse, and Settings buttons. Until the viewer picks their services, a hint next to
+ * the buttons points them to Settings.
+ */
+@Composable
+private fun TopBar(actions: TopBarActions, hasServices: Boolean, focusMemory: FocusMemory) {
+    Row(
+        modifier = Modifier.padding(start = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TopBarButton("Search", "top-search", actions.onSearch, focusMemory)
+        TopBarButton("Browse", "top-browse", actions.onBrowse, focusMemory)
+        TopBarButton("Settings", "top-settings", actions.onSettings, focusMemory)
+        if (!hasServices) {
+            Text(
+                "Tip: pick your streaming services in Settings to personalize Home",
+                color = Color(0xFFBBBBBB),
+                fontSize = 15.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopBarButton(label: String, key: String, onClick: () -> Unit, focusMemory: FocusMemory) {
+    Button(
+        onClick = onClick,
+        // White when selected, dark when not, so it's obvious where the remote is.
+        colors = ButtonDefaults.colors(
+            containerColor = Color(0xFF2A2A2A),
+            contentColor = Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+        modifier = Modifier.rememberFocus(key, focusMemory),
+    ) {
+        Text(label, fontSize = 18.sp)
+    }
+}

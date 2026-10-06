@@ -34,7 +34,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.data.MyService
 import com.grant.freestreaminghub.data.TmdbDetail
+import com.grant.freestreaminghub.data.WatchGroup
+import com.grant.freestreaminghub.data.covers
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.WatchOption
 import com.grant.freestreaminghub.data.WatchProvider
@@ -103,9 +107,11 @@ private fun DetailContent(
     val detail = state.detail
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
-    // The first option listed (cheapest) is where episodes open, until Phase 5 adds exact links.
-    val bestGroup = state.watchGroups?.firstOrNull()
-    val bestProvider = bestGroup?.providers?.firstOrNull()
+    val myServices by HubApp.settings.myServices.collectAsStateWithLifecycle(initialValue = emptyList())
+    // Where episodes open: free first, then a service you have, then whatever is listed first.
+    val best = remember(state.watchGroups, myServices) { pickBest(state.watchGroups, myServices) }
+    val bestGroup = best?.first
+    val bestProvider = best?.second
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -149,6 +155,7 @@ private fun DetailContent(
                 item(key = "where") {
                     WhereToWatch(
                         groups = state.watchGroups,
+                        myServices = myServices,
                         onProviderClick = onProviderClick,
                         onTopRowFocused = { scope.launch { listState.animateScrollToItem(0) } },
                     )
@@ -223,6 +230,15 @@ private fun Hero(detail: TmdbDetail, mediaType: String) {
             )
         }
     }
+}
+
+/** The best way to watch: a free option, else one of the viewer's services, else the first listed. */
+private fun pickBest(groups: List<WatchGroup>?, mine: List<MyService>): Pair<WatchGroup, WatchProvider>? {
+    if (groups.isNullOrEmpty()) return null
+    val free = groups.firstOrNull { it.option == WatchOption.Free || it.option == WatchOption.FreeWithAds }
+    free?.providers?.firstOrNull()?.let { return free to it }
+    for (g in groups) g.providers.firstOrNull { mine.covers(it) }?.let { return g to it }
+    return groups.first() to groups.first().providers.first()
 }
 
 /** e.g. "2025  ·  ★ 7.8  ·  2h 5m  ·  Action, Comedy". Missing parts are skipped. */

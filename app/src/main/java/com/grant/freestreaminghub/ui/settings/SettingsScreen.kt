@@ -1,0 +1,170 @@
+package com.grant.freestreaminghub.ui.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.Glow
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import com.grant.freestreaminghub.data.TmdbImages
+import com.grant.freestreaminghub.data.WatchProvider
+import com.grant.freestreaminghub.ui.components.ErrorMessage
+
+private val LogoShape = RoundedCornerShape(14.dp)
+private val SelectedGreen = Color(0xFF34C759)
+
+@Composable
+fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        when (val s = state) {
+            SettingsUiState.Loading -> Text("Loading services…", color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
+            is SettingsUiState.Error -> ErrorMessage(
+                message = "Couldn't load the list of streaming services.",
+                details = s.message,
+                onRetry = viewModel::loadCatalog,
+            )
+            is SettingsUiState.Ready -> ServicesGrid(s.services, viewModel::toggle)
+        }
+    }
+}
+
+@Composable
+private fun ServicesGrid(services: List<ServiceChoice>, onToggle: (WatchProvider, Boolean) -> Unit) {
+    val firstFocus = remember { FocusRequester() }
+    // Focus the first logo once when the screen opens (not again when it scrolls back into view).
+    var didAutoFocus by rememberSaveable { mutableStateOf(false) }
+    val count = services.count { it.selected }
+
+    LazyVerticalGrid(
+        columns = GridCells.FixedSize(112.dp),
+        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                Text("Settings", color = Color.White, fontSize = 32.sp)
+                Text("My streaming services", color = Color.White, fontSize = 22.sp)
+                Text(
+                    "Pick the services you have. Home and Browse will feature what's on them, and " +
+                        "detail pages list them first. Search still covers everything." +
+                        if (count > 0) "  ·  $count selected" else "",
+                    color = Color(0xFFBBBBBB),
+                    fontSize = 15.sp,
+                )
+            }
+        }
+        itemsIndexed(services, key = { _, s -> s.provider.id }) { index, choice ->
+            if (index == 0 && !didAutoFocus) {
+                LaunchedEffect(Unit) {
+                    firstFocus.requestFocus()
+                    didAutoFocus = true
+                }
+            }
+            ServiceToggle(
+                choice = choice,
+                onClick = { onToggle(choice.provider, !choice.selected) },
+                modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
+            )
+        }
+    }
+}
+
+/** A service logo you can switch on/off. Selected = green ring and a check badge. */
+@Composable
+private fun ServiceToggle(choice: ServiceChoice, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(112.dp)) {
+        Box {
+            Card(
+                onClick = onClick,
+                modifier = modifier
+                    .size(84.dp)
+                    .then(
+                        if (choice.selected) Modifier.border(BorderStroke(4.dp, SelectedGreen), LogoShape) else Modifier,
+                    ),
+                shape = CardDefaults.shape(LogoShape),
+                scale = CardDefaults.scale(focusedScale = 1.12f),
+                border = CardDefaults.border(
+                    focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = LogoShape),
+                ),
+                glow = CardDefaults.glow(
+                    focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 12.dp),
+                ),
+            ) {
+                AsyncImage(
+                    model = TmdbImages.logo(choice.provider.logoPath),
+                    contentDescription = choice.provider.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF333333)),
+                )
+            }
+            if (choice.selected) {
+                Text(
+                    "✓",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .size(24.dp)
+                        .background(SelectedGreen, CircleShape)
+                        .padding(top = 1.dp),
+                )
+            }
+        }
+        Text(
+            text = choice.provider.name,
+            color = if (choice.selected) Color.White else Color(0xFFBBBBBB),
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+}
