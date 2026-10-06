@@ -17,6 +17,8 @@ val tmdbReadToken: String = localProps.getProperty("TMDB_READ_TOKEN", "").trim()
 val streamingApiKey: String = localProps.getProperty("STREAMING_API_KEY", "").trim()
 // "direct" = key from developers.movieofthenight.com; "rapidapi" = key from rapidapi.com.
 val streamingApiSource: String = localProps.getProperty("STREAMING_API_SOURCE", "direct").trim()
+// Optional: personal TheSportsDB key. Blank = TheSportsDB's public free key (Sports.kt).
+val sportsDbKey: String = localProps.getProperty("SPORTSDB_KEY", "").trim()
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -36,6 +38,7 @@ android {
         buildConfigField("String", "TMDB_READ_TOKEN", "\"$tmdbReadToken\"")
         buildConfigField("String", "STREAMING_API_KEY", "\"$streamingApiKey\"")
         buildConfigField("String", "STREAMING_API_SOURCE", "\"$streamingApiSource\"")
+        buildConfigField("String", "SPORTSDB_KEY", "\"$sportsDbKey\"")
     }
 
     buildTypes {

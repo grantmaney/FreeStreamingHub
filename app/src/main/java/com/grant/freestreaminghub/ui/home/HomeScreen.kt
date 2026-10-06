@@ -88,6 +88,7 @@ fun HomeScreen(
     onBrowseClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onClassicsClick: () -> Unit,
+    onSportsClick: () -> Unit,
     onClassicClick: (ClassicItem, String) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
@@ -108,14 +109,14 @@ fun HomeScreen(
                 hasServices = s.hasServices,
                 onItemClick = onItemClick,
                 onClassicClick = onClassicClick,
-                nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSettingsClick),
+                nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick),
             )
         }
     }
 }
 
 /** What the top-bar items do. */
-data class NavActions(val onSearch: () -> Unit, val onBrowse: () -> Unit, val onClassics: () -> Unit, val onSettings: () -> Unit)
+data class NavActions(val onSearch: () -> Unit, val onBrowse: () -> Unit, val onClassics: () -> Unit, val onSports: () -> Unit, val onSettings: () -> Unit)
 
 @Composable
 private fun HomeContent(
@@ -210,6 +211,7 @@ private fun TopBar(nav: NavActions, focusMemory: FocusMemory) {
         NavItem("Home", onClick = {}, selected = true, modifier = Modifier.rememberFocus("nav-home", focusMemory))
         NavItem("Search", nav.onSearch, Modifier.rememberFocus("nav-search", focusMemory))
         NavItem("Browse", nav.onBrowse, Modifier.rememberFocus("nav-browse", focusMemory))
+        NavItem("Sports", nav.onSports, Modifier.rememberFocus("nav-sports", focusMemory))
         NavItem("Classics", nav.onClassics, Modifier.rememberFocus("nav-classics", focusMemory))
         NavItem("Settings", nav.onSettings, Modifier.rememberFocus("nav-settings", focusMemory))
     }

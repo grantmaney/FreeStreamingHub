@@ -14,6 +14,7 @@ import com.grant.freestreaminghub.ui.detail.DetailScreen
 import com.grant.freestreaminghub.ui.home.HomeScreen
 import com.grant.freestreaminghub.ui.search.SearchScreen
 import com.grant.freestreaminghub.ui.settings.SettingsScreen
+import com.grant.freestreaminghub.ui.sports.SportsScreen
 import kotlinx.serialization.Serializable
 
 // Type-safe routes: each screen's address is a @Serializable type,
@@ -29,6 +30,9 @@ object BrowseRoute
 
 @Serializable
 object SettingsRoute
+
+@Serializable
+object SportsRoute
 
 @Serializable
 object ClassicsRoute
@@ -61,8 +65,12 @@ fun AppNavigation() {
                 onBrowseClick = { navController.navigate(BrowseRoute) },
                 onSettingsClick = { navController.navigate(SettingsRoute) },
                 onClassicsClick = { navController.navigate(ClassicsRoute) },
+                onSportsClick = { navController.navigate(SportsRoute) },
                 onClassicClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) },
             )
+        }
+        composable<SportsRoute> {
+            SportsScreen()
         }
         composable<ClassicsRoute> {
             ClassicsScreen(onItemClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) })

@@ -52,6 +52,12 @@ object StreamingApps {
         App("com.acorntv.androidtv", "Acorn TV", has("acorn")),
         App("com.xumo.xumo.tv", "Xumo Play", has("xumo")),
         App("com.espn.score_center", "ESPN", has("espn")),
+        // League and sports-network apps (for the Sports page). Checked on Google Play 2026-10-06.
+        App("com.bamnetworks.mobile.android.gameday.atbat", "MLB", has("mlb")),
+        App("com.nbaimd.gametime.nba2011", "NBA", { it == "nba" || it.startsWith("nba league pass") || it == "nba app" }),
+        App("com.nhl.gc1112.free", "NHL", { it == "nhl" || it.startsWith("nhl.tv") || it == "nhl app" }),
+        App("com.gotv.nflgamecenter.us.lite", "NFL", { it == "nfl" || it.startsWith("nfl+") || it == "nfl app" }),
+        App("com.foxsports.android", "FOX Sports", has("fox sports", "fox one")),
     )
 
     /** The Android TV app that plays a provider, or null if we don't know it. */
