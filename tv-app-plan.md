@@ -81,26 +81,25 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** Phase 2, step 2.9 (smoothness) built and measured on the emulator; waiting on Grant's end-of-phase TV check (2026-10-05).
+- **Current phase:** Phase 3 (Where to Watch) built and checked on the emulator (2026-10-05). Next: Phase 4 (My Services, Settings, Filters) after Grant's go-ahead.
 - **Last completed:**
-  - Phase 1 complete: dev data under C:\Dev; TV paired over wireless ADB; private GitHub repo
-  - Phase 2.1–2.8 confirmed by Grant on the TV: home rows, detail, search, focus restore, Search button colors, Retry
-  - Plan expanded (2026-10-05): every service, Play deep links, My Services + filters, exact links via an availability API, classics player, free "For you", live sports, polish. Grant's decisions: no paid AI; free-tier availability API (Phase 5); official free-tier sports API (Phase 8)
-  - Emulator: AEHD driver (installed by Grant), AVD `hub_tv34` (Google TV API 34, 1080p); runs windowed so Grant can watch, or headless
-  - Phase 2.9 so far:
-    - Removed unused tv-foundation (bad8e94)
-    - Release builds signed with the debug key so the optimized build installs anywhere (77fef6d). Measured on the emulator, home-screen D-pad scroll: debug 99th pct 89–97 ms with ~20 slow UI-thread frames; release 30–36 ms with 0–1. Most of the lag Grant felt was the debug build
-    - Pinned-focus scrolling (PositionFocusedItem) and a new focus look on posters: 1.08x zoom, white border, glow (0dd06c4). Release: 99th pct 27–29 ms, 0.85% janky
-- **Next step:**
-  - TV check (Grant): install the release build on the TV (`./gradlew installRelease` with ANDROID_SERIAL set to the TV), then Grant judges up/down and left/right feel
-  - If still laggy on the TV: profile on the TV (gfxinfo), consider a Baseline Profile, then smaller image decode sizes
-  - Then Phase 3: Where to Watch
+  - Phases 1–2 complete. Phase 2.9: debug-vs-release measurement (most lag was the debug build), release builds signed with the debug key, pinned-focus scrolling, new poster focus look, no page jump when moving up to Search (Grant approved on the TV)
+  - Phase 3.1–3.2 (26de7a0): "Where to watch" on detail pages (Free, Free with ads, Stream, Rent or buy) with service logos and JustWatch credit; selecting a service opens its Android TV app (33 package names checked on Google Play; Amazon/Roku/Apple channels open their host app); a "Get the app" dialog opens the Play Store when an app is missing, or a Play Store search for unknown services
+  - Phase 3.3 (709155f): seasons and episodes for TV shows (season chips, episode cards, focused episode description); OK on an episode opens the cheapest listed service
+  - Phase 3.4: TMDB/JustWatch attribution footer on home; release build re-verified on the emulator
+  - Emulator: AVD `hub_tv34`; runs windowed so Grant can watch. Grant's TV is in use, so no TV installs until he says
+- **TV check list for Phase 3 (when the TV is free):**
+  - Open a title on a service you have installed (e.g. Netflix, Hulu, Prime Video): does Play open that app?
+  - Open a title on a service you don't have: does "Get it on Google Play" go to that app's page?
+  - On a TV show, does moving between Where to watch, seasons, and episodes feel smooth?
+- **Next step:** Phase 4: Settings screen (pick my services, saved with DataStore), "On your services" rows on home, filters (my services only, free only, movie/TV, genre, decade, rating), badges on posters
 - **Open issues / questions:**
-  - Claude's Bash commands can't mention the token file by name (the settings.json protection rules block them, even a git "is it staged" check). The secret check before commits is done by listing staged files (`git diff --cached --name-only`). Earlier commit denials were this, not a block on editing Claude's own instructions as first assumed
+  - Play opens the service's app home for now; exact title/episode deep links come in Phase 5 (needs a free availability-API key from Grant)
+  - TNT, TBS, truTV and a few others (Philo, fubo, MGM+, BritBox) have no verified TV package yet, so they fall back to a Play Store search
+  - Claude's Bash commands can't mention the token file by name (settings.json protection rules block them); the pre-commit secret check lists staged files instead
   - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0). Upgrading Kotlin is a later decision for Grant
-  - adb `input keyevent DPAD_CENTER` on the search field also types a "q" into the keyboard; adb-only (the real remote is fine). Test scripts delete it first
+  - adb `input keyevent DPAD_CENTER` on the search field also types a "q" into the keyboard; adb-only (the real remote is fine)
   - .idea/deploymentTargetSelector.xml has local IDE changes; intentionally left uncommitted
   - ADB: if `adb devices` is empty, `adb mdns services` often shows the TV's current IP:port (2026-10-05: 192.168.1.66:44539)
   - Optional: DHCP reservation for the TV's IP on the router
-  - "New minor Gradle version available" notice: deferred
   - Turn off USB debugging on the TV during long breaks from the project

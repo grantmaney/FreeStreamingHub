@@ -100,6 +100,16 @@ private fun HomeContent(
             items(rows, key = { it.title }) { row ->
                 MediaRow(row, onItemClick, focusMemory)
             }
+            item(key = "attribution") {
+                // Required by TMDB's API terms. A full About screen with logos comes later.
+                Text(
+                    "Movie and TV data from TMDB. This product uses the TMDB API but is not " +
+                        "endorsed or certified by TMDB. Streaming availability from JustWatch.",
+                    color = Color.Gray,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 48.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }
