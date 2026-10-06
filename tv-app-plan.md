@@ -89,12 +89,13 @@ Each phase ends with something that works, checked on the emulator during develo
   - Phase 5 (ed30f61): Play button; exact movie/episode links via Streaming Availability API when STREAMING_API_KEY is set (Grant hasn't added a key yet)
   - Phase 6 (16bbf82): Classics (Internet Archive) with TMDB posters, in-app Media3 player, resume, Continue watching row
   - Phase 7 (a706c2e): watchlist, viewing history, Top picks / Because you looked at X. Quiz removed at Grant's request
-- **Grant's open requests (2026-10-05, in priority order):**
-  1. Continue watching row at the very top: every movie/show not finished, with progress; Continue resumes where left off. (Progress can only be tracked for in-app playback; streaming-app titles are tracked as "last started / last episode")
-  2. Auto-play next episode after a 5 s countdown, toggle in Settings
-  3. Player: clean, concise, good-looking; closed captions with customizable style (text color, background, size) in Settings
-  4. Redesign: less "stock Android", more unique and sleek (custom theme, typography, nav, hero banner)
-  5. Then Phase 8 live sports, Phase 9 polish
+- **Grant's open requests (2026-10-05):**
+  - DONE: redesign (Manrope font, Hub palette, immersive Home with hero, pill buttons; ee5c64d, 948cffe)
+  - DONE, Settings verified on emulator: Playback settings (auto-play next, captions on/off, size, color, background, live preview)
+  - BUILT, NOT YET TESTED (c30d080): new Compose player (title overlay, scrubber where Left/Right always skip 10 s, buttons row, CC toggle, Next film, 5 s Up next countdown); IA machine captions with timestamps fixed; queue = rest of the row. Next: play a classic on the emulator and verify
+  - TODO: Continue watching for streaming titles (record service + episode on Play; Continue returns to that episode; remove option on detail). Only in-app classics have exact progress
+  - Decided: no in-app classic TV series (IA classic_tv is mostly copyrighted uploads); auto-play goes to the next classic film
+  - Then Phase 8 live sports (needs Grant's free sports API key), Phase 9 polish (icon/banner, About)
 - **Needs Grant (non-blocking):**
   - STREAMING_API_KEY in local.properties for exact Play links (free tier at developers.movieofthenight.com or RapidAPI "Streaming Availability"; if from RapidAPI also set STREAMING_API_SOURCE=rapidapi)
   - Sports API key when Phase 8 starts
