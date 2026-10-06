@@ -72,9 +72,10 @@ private fun HomeContent(
     val firstKey = rows.firstOrNull()?.items?.firstOrNull()?.let { itemKey(rows.first(), it) }
     val focusMemory = rememberFocusMemory(initialKey = firstKey)
 
-    // Keep the focused poster's top edge ~110dp from the top, so the row's title stays visible
-    // above it and up/down moves glide the rows under a fixed focus position.
-    PositionFocusedItem(parentFraction = 0f, offset = 110.dp) {
+    // Keep the focused poster's top edge 150dp from the top: just below where the first row sits
+    // naturally, so nothing scrolls at launch or when moving up to Search, and every row
+    // below glides into the same spot with its title visible above it.
+    PositionFocusedItem(parentFraction = 0f, offset = 150.dp) {
         LazyColumn(
             contentPadding = PaddingValues(vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
