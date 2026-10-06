@@ -34,6 +34,9 @@ android {
 
     buildTypes {
         release {
+            // Personal app, never published: sign release builds with the debug key so the
+            // optimized build installs on the emulator/TV without a separate release keystore.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
