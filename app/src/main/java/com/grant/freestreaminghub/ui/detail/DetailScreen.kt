@@ -70,13 +70,18 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
     var problem by remember { mutableStateOf<LaunchResult?>(null) }
     val links by viewModel.links.collectAsStateWithLifecycle()
     // Opens the exact movie/episode when we have its link, otherwise the service's app.
-    val play: (WatchProvider, SaOption?) -> Unit = { provider, option ->
+    // [episode] = (season, episode) when a specific episode was chosen; it's remembered for Continue watching.
+    val play: (WatchProvider, SaOption?, Pair<Int, Int>?) -> Unit = { provider, option, episode ->
         val result = if (option != null) {
             AppLauncher.openLink(context, provider, option.playLink)
         } else {
             AppLauncher.open(context, provider)
         }
-        if (result != LaunchResult.Opened) problem = result
+        if (result == LaunchResult.Opened) {
+            viewModel.recordStarted(provider.name, episode?.first, episode?.second)
+        } else {
+            problem = result
+        }
     }
 
     Box(
@@ -124,7 +129,7 @@ private fun DetailContent(
     state: DetailUiState.Success,
     viewModel: DetailViewModel,
     links: TitleLinks?,
-    play: (WatchProvider, SaOption?) -> Unit,
+    play: (WatchProvider, SaOption?, Pair<Int, Int>?) -> Unit,
 ) {
     val detail = state.detail
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
@@ -137,6 +142,13 @@ private fun DetailContent(
     val bestProvider = best?.second
     fun pkg(p: WatchProvider) = StreamingApps.appFor(p.name)?.packageName
     val bestLink = bestProvider?.let { p -> pkg(p)?.let { links?.forApp(it) } }
+    // If this title was started before, Play becomes "Continue" with the same service and episode.
+    val started by viewModel.started.collectAsStateWithLifecycle()
+    val resume = remember(started, state.watchGroups) {
+        started?.let { s ->
+            state.watchGroups?.firstNotNullOfOrNull { g -> g.providers.firstOrNull { it.name == s.provider }?.let { g to it } }?.let { s to it }
+        }
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Box(modifier = Modifier.fillMaxSize()) {
@@ -178,13 +190,21 @@ private fun DetailContent(
             ) {
                 item(key = "hero") {
                     Hero(detail, state.mediaType) {
-                        if (bestProvider != null && bestGroup != null) {
+                        if (resume != null) {
+                            val (s, gp) = resume
+                            val ep = if (s.season != null && s.episode != null) s.season to s.episode else null
+                            val link = pkg(gp.second)?.let { p -> if (ep != null) links?.forEpisode(p, ep.first, ep.second) else links?.forApp(p) }
+                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
+                                play(gp.second, link, ep)
+                            }
+                        } else if (bestProvider != null && bestGroup != null) {
                             PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null) {
-                                play(bestProvider, bestLink)
+                                play(bestProvider, bestLink, null)
                             }
                         }
                         // Takes focus itself only when there's no Play button.
-                        WatchlistButton(onWatchlist, focusFirst = bestProvider == null, onClick = viewModel::toggleWatchlist)
+                        WatchlistButton(onWatchlist, focusFirst = bestProvider == null && resume == null, onClick = viewModel::toggleWatchlist)
+                        if (started != null) SecondaryButton("✕  Remove", viewModel::removeStarted)
                     }
                 }
                 item(key = "where") {
@@ -192,7 +212,7 @@ private fun DetailContent(
                         groups = state.watchGroups,
                         myServices = myServices,
                         autoFocusFirst = false,
-                        onProviderClick = { p, _ -> play(p, pkg(p)?.let { links?.forApp(it) }) },
+                        onProviderClick = { p, _ -> play(p, pkg(p)?.let { links?.forApp(it) }, null) },
                         onTopRowFocused = { scope.launch { listState.animateScrollToItem(0) } },
                     )
                 }
@@ -211,7 +231,7 @@ private fun DetailContent(
                             onEpisodeClick = { ep ->
                                 if (bestProvider != null) {
                                     val link = pkg(bestProvider)?.let { links?.forEpisode(it, ep.seasonNumber, ep.episodeNumber) }
-                                    play(bestProvider, link)
+                                    play(bestProvider, link, ep.seasonNumber to ep.episodeNumber)
                                 }
                             },
                         )
@@ -281,11 +301,18 @@ private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () 
  * Next to it: price for rentals, and a warning when the title is leaving the service soon.
  */
 @Composable
-private fun PlayButton(provider: WatchProvider, option: WatchOption, link: SaOption?, exactLinks: Boolean, onClick: () -> Unit) {
+private fun PlayButton(
+    provider: WatchProvider,
+    option: WatchOption,
+    link: SaOption?,
+    exactLinks: Boolean,
+    verbOverride: String? = null,
+    onClick: () -> Unit,
+) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val appName = StreamingApps.appFor(provider.name)?.appName ?: provider.name
-    val verb = if (option == WatchOption.RentOrBuy) "Rent or buy" else "Play"
+    val verb = verbOverride ?: if (option == WatchOption.RentOrBuy) "Rent or buy" else "Play"
     PrimaryButton("\u25B6  $verb on $appName", onClick, Modifier.focusRequester(focus))
     val notes = buildList {
         link?.price?.formatted?.let { add("from $it") }

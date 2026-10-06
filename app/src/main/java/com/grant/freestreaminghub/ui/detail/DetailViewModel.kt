@@ -8,6 +8,7 @@ import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.Availability
 import com.grant.freestreaminghub.data.TitleLinks
 import com.grant.freestreaminghub.data.SavedTitle
+import com.grant.freestreaminghub.data.Started
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbDetail
 import com.grant.freestreaminghub.data.TmdbEpisode
@@ -74,6 +75,21 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
     init {
         load()
+    }
+
+    /** Where this title was last started in a streaming app, or null. */
+    val started: StateFlow<Started?> = HubApp.library.started
+        .map { list -> list.firstOrNull { it.title.mediaType == route.mediaType && it.title.id == route.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Remembers that Play sent the viewer to [provider] (and which episode), for Continue watching. */
+    fun recordStarted(provider: String, season: Int?, episode: Int?) {
+        val detail = (state.value as? DetailUiState.Success)?.detail ?: return
+        HubApp.appScope.launch { HubApp.library.recordStarted(Started(detail.toSaved(route.mediaType), provider, season, episode)) }
+    }
+
+    fun removeStarted() {
+        HubApp.appScope.launch { HubApp.library.removeStarted("${route.mediaType}-${route.id}") }
     }
 
     /** Whether this title is on the watchlist. */

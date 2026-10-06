@@ -115,7 +115,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         scale = ButtonDefaults.scale(focusedScale = 1.06f),
         glow = ButtonDefaults.glow(focusedGlow = Glow(Hub.Violet.copy(alpha = 0.5f), 18.dp)),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-    ) { Text(text, style = MaterialTheme.typography.titleMedium) }
+    ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
 }
 
 /** Secondary action: dark glass pill that turns white when focused. */
@@ -133,7 +133,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.06f),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-    ) { Text(text, style = MaterialTheme.typography.titleMedium) }
+    ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
 }
 
 /** Row/section heading. */

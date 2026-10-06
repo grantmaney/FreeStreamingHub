@@ -76,13 +76,19 @@ class HomeViewModel : ViewModel() {
                 )
             }
 
-    /** Films started in the in-app player and not finished, newest first. */
-    private val continueRow: Flow<HomeRow?> = HubApp.library.progress.map { list ->
-        val open = list.filter { it.isResumable }.take(20)
-        if (open.isEmpty()) null else HomeRow(
+    /**
+     * Everything started and not finished, newest first: classics from the in-app player (with
+     * exact progress) and shows/movies opened in a streaming app (with the episode as a badge).
+     */
+    private val continueRow: Flow<HomeRow?> = combine(HubApp.library.progress, HubApp.library.started) { progress, started ->
+        val open = progress.filter { it.isResumable }.take(20)
+        if (open.isEmpty() && started.isEmpty()) return@combine null
+        HomeRow(
             title = "Continue watching",
-            classics = open.map { ClassicItem(it.id, it.title, null) },
+            classics = open.map { ClassicItem(it.id, it.title, it.year) },
             progress = open.associate { it.id to it.fraction },
+            items = started.map { it.title.toItem() },
+            badges = started.associate { "${it.title.mediaType}-${it.title.id}" to (it.episodeLabel ?: "CONTINUE") },
         )
     }
 

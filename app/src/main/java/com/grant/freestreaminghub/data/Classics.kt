@@ -153,6 +153,8 @@ object ClassicPosters {
 
     suspend fun posterFor(item: ClassicItem): String? {
         cache[item.id]?.let { return it.ifEmpty { null } }
+        // Without a year, a title-only search is too risky ("The Stranger" matches a Pirates film).
+        if (item.year == null) return null
         val title = item.title
             .replace(Regex("\\(.*?\\)"), "") // "(1946)" or "( The Cabinet of Dr. Caligari )"
             .replace(Regex("(?i)\\b(full movie|colorized|restored|hd)\\b"), "")

@@ -222,7 +222,7 @@ private fun Player(
         // Read the player here, on the main thread (ExoPlayer requires it); only the numbers go to the background save.
         val pos = player.currentPosition
         val dur = player.duration.coerceAtLeast(0)
-        if (pos > 0) HubApp.appScope.launch { HubApp.library.saveProgress(item.id, item.title, pos, dur) }
+        if (pos > 0) HubApp.appScope.launch { HubApp.library.saveProgress(item.id, item.title, pos, dur, item.year) }
     }
 
     fun poke() {

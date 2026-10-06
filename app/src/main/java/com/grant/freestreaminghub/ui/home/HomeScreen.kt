@@ -126,12 +126,13 @@ private fun HomeContent(
     nav: NavActions,
 ) {
     val firstKey = rows.firstOrNull()?.let { r ->
-        r.items.firstOrNull()?.let { itemKey(r, it) } ?: r.classics.firstOrNull()?.let { "${r.title}/${it.id}" }
+        // Classics are drawn first in a row, so they come first here too.
+        r.classics.firstOrNull()?.let { "${r.title}/${it.id}" } ?: r.items.firstOrNull()?.let { itemKey(r, it) }
     }
     val focusMemory = rememberFocusMemory(initialKey = firstKey)
 
     // The hero follows focus, but waits a moment so fast scrolling doesn't flicker images.
-    val initial = rows.firstOrNull()?.let { r -> r.items.firstOrNull()?.toFeatured() ?: r.classics.firstOrNull()?.toFeatured() }
+    val initial = rows.firstOrNull()?.let { r -> r.classics.firstOrNull()?.toFeatured() ?: r.items.firstOrNull()?.toFeatured() }
     var focused by remember { mutableStateOf(initial) }
     var featured by remember { mutableStateOf(initial) }
     LaunchedEffect(focused) {
