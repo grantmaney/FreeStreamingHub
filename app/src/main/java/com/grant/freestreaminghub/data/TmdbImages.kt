@@ -10,6 +10,9 @@ object TmdbImages {
     /** w342 is sharp enough for a ~150dp-wide poster on a 1080p TV. */
     fun poster(path: String?): String? = path?.let { "${BASE}w342$it" }
 
+    /** Streaming-service logos (square). w154 stays sharp at ~64dp. */
+    fun logo(path: String?): String? = path?.let { "${BASE}w154$it" }
+
     /** w1280 for full-screen backgrounds. */
     fun backdrop(path: String?): String? = path?.let { "${BASE}w1280$it" }
 }

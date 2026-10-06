@@ -39,3 +39,31 @@ fun PositionFocusedItem(
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
 }
+
+/**
+ * Makes lazy lists inside [content] scroll only as far as needed to show the focused item,
+ * and not at all if it's already fully visible. Compose on Android TV defaults to "pivot"
+ * scrolling everywhere, which suits poster rows but makes pages like the detail screen
+ * jump when focus moves between items that are already on screen.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ScrollOnlyWhenNeeded(edgeMargin: Dp = 56.dp, content: @Composable () -> Unit) {
+    // Items count as "visible" only if they're at least edgeMargin away from the top/bottom
+    // edge, which leaves room for the focus zoom and for what comes next (e.g. a caption).
+    val marginPx = with(LocalDensity.current) { edgeMargin.toPx() }
+    val spec = remember(marginPx) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val start = offset - marginPx
+                val end = offset + size + marginPx
+                return when {
+                    start >= 0f && end <= containerSize -> 0f // Already comfortably visible.
+                    start < 0f || end - start > containerSize -> start // Too high (or too big): align its top.
+                    else -> end - containerSize // Too low: scroll just enough.
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}

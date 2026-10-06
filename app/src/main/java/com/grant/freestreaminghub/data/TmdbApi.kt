@@ -25,6 +25,13 @@ interface TmdbApi {
     @GET("tv/{id}")
     suspend fun tvDetail(@Path("id") id: Int): TmdbDetail
 
+    /** Where a title can be watched, per country (data from JustWatch). */
+    @GET("movie/{id}/watch/providers")
+    suspend fun movieWatchProviders(@Path("id") id: Int): WatchProvidersResponse
+
+    @GET("tv/{id}/watch/providers")
+    suspend fun tvWatchProviders(@Path("id") id: Int): WatchProvidersResponse
+
     /** Searches movies, TV, and people at once. Retrofit URL-encodes the query text. */
     @GET("search/multi")
     suspend fun searchMulti(
