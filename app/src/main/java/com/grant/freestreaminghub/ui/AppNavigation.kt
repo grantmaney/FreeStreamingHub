@@ -4,6 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.grant.freestreaminghub.ui.classics.ClassicDetailScreen
+import com.grant.freestreaminghub.ui.classics.ClassicsScreen
+import com.grant.freestreaminghub.ui.classics.PlayerScreen
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.browse.BrowseScreen
 import com.grant.freestreaminghub.ui.detail.DetailScreen
@@ -27,6 +31,15 @@ object BrowseRoute
 object SettingsRoute
 
 @Serializable
+object ClassicsRoute
+
+@Serializable
+data class ClassicRoute(val id: String)
+
+@Serializable
+data class PlayerRoute(val id: String, val title: String, val url: String, val startMs: Long)
+
+@Serializable
 data class DetailRoute(val mediaType: String, val id: Int)
 
 @Composable
@@ -46,7 +59,21 @@ fun AppNavigation() {
                 onSearchClick = { navController.navigate(SearchRoute) },
                 onBrowseClick = { navController.navigate(BrowseRoute) },
                 onSettingsClick = { navController.navigate(SettingsRoute) },
+                onClassicsClick = { navController.navigate(ClassicsRoute) },
+                onClassicClick = { navController.navigate(ClassicRoute(it.id)) },
             )
+        }
+        composable<ClassicsRoute> {
+            ClassicsScreen(onItemClick = { navController.navigate(ClassicRoute(it.id)) })
+        }
+        composable<ClassicRoute> {
+            ClassicDetailScreen(onPlay = { detail, startMs ->
+                detail.videoUrl?.let { navController.navigate(PlayerRoute(detail.item.id, detail.item.title, it, startMs)) }
+            })
+        }
+        composable<PlayerRoute> { entry ->
+            val r = entry.toRoute<PlayerRoute>()
+            PlayerScreen(r.id, r.title, r.url, r.startMs)
         }
         composable<BrowseRoute> {
             BrowseScreen(onItemClick = openDetail)

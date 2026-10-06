@@ -37,6 +37,10 @@ interface TmdbApi {
     @GET("tv/{id}/watch/providers")
     suspend fun tvWatchProviders(@Path("id") id: Int): WatchProvidersResponse
 
+    /** Movie-only search; [year] narrows it (used to find posters for classic films). */
+    @GET("search/movie")
+    suspend fun searchMovie(@Query("query") query: String, @Query("year") year: String? = null): TmdbPage
+
     /** Searches movies, TV, and people at once. Retrofit URL-encodes the query text. */
     @GET("search/multi")
     suspend fun searchMulti(

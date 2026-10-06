@@ -23,7 +23,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
+import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.classics.ClassicCard
 import com.grant.freestreaminghub.ui.components.ErrorMessage
 import com.grant.freestreaminghub.ui.components.FocusMemory
 import com.grant.freestreaminghub.ui.components.PositionFocusedItem
@@ -38,6 +40,8 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onBrowseClick: () -> Unit,
     onSettingsClick: () -> Unit,
+    onClassicsClick: () -> Unit,
+    onClassicClick: (ClassicItem) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     // Re-composes this function whenever the ViewModel publishes a new state.
@@ -64,7 +68,8 @@ fun HomeScreen(
                 rows = s.rows,
                 hasServices = s.hasServices,
                 onItemClick = onItemClick,
-                topBar = TopBarActions(onSearchClick, onBrowseClick, onSettingsClick),
+                onClassicClick = onClassicClick,
+                topBar = TopBarActions(onSearchClick, onBrowseClick, onClassicsClick, onSettingsClick),
             )
         }
     }
@@ -75,10 +80,13 @@ private fun HomeContent(
     rows: List<HomeRow>,
     hasServices: Boolean,
     onItemClick: (TmdbItem) -> Unit,
+    onClassicClick: (ClassicItem) -> Unit,
     topBar: TopBarActions,
 ) {
-    // At launch, focus the first Trending poster so the first D-pad press moves right away.
-    val firstKey = rows.firstOrNull()?.items?.firstOrNull()?.let { itemKey(rows.first(), it) }
+    // At launch, focus the first poster of the first row so the first D-pad press moves right away.
+    val firstKey = rows.firstOrNull()?.let { r ->
+        r.items.firstOrNull()?.let { itemKey(r, it) } ?: r.classics.firstOrNull()?.let { "${r.title}/${it.id}" }
+    }
     val focusMemory = rememberFocusMemory(initialKey = firstKey)
 
     // Keep the focused poster's top edge 150dp from the top: just below where the first row sits
@@ -91,7 +99,7 @@ private fun HomeContent(
         ) {
             item(key = "topbar") { TopBar(topBar, hasServices, focusMemory) }
             items(rows, key = { it.title }) { row ->
-                MediaRow(row, onItemClick, focusMemory)
+                MediaRow(row, onItemClick, onClassicClick, focusMemory)
             }
             item(key = "attribution") {
                 // Required by TMDB's API terms. A full About screen with logos comes later.
@@ -108,7 +116,7 @@ private fun HomeContent(
 }
 
 @Composable
-private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory: FocusMemory) {
+private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, onClassicClick: (ClassicItem) -> Unit, focusMemory: FocusMemory) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = row.title,
@@ -123,6 +131,14 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory:
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                items(row.classics, key = { "c-${it.id}" }) { item ->
+                    ClassicCard(
+                        item = item,
+                        onClick = { onClassicClick(item) },
+                        progress = row.progress[item.id],
+                        modifier = Modifier.rememberFocus("${row.title}/${item.id}", focusMemory),
+                    )
+                }
                 items(row.items, key = { "${it.mediaType}-${it.id}" }) { item ->
                     PosterCard(
                         item = item,
@@ -140,7 +156,7 @@ private fun MediaRow(row: HomeRow, onItemClick: (TmdbItem) -> Unit, focusMemory:
 private fun itemKey(row: HomeRow, item: TmdbItem) = "${row.title}/${item.mediaType}-${item.id}"
 
 /** What the buttons at the top of Home do. */
-data class TopBarActions(val onSearch: () -> Unit, val onBrowse: () -> Unit, val onSettings: () -> Unit)
+data class TopBarActions(val onSearch: () -> Unit, val onBrowse: () -> Unit, val onClassics: () -> Unit, val onSettings: () -> Unit)
 
 /**
  * Search, Browse, and Settings buttons. Until the viewer picks their services, a hint next to
@@ -155,6 +171,7 @@ private fun TopBar(actions: TopBarActions, hasServices: Boolean, focusMemory: Fo
     ) {
         TopBarButton("Search", "top-search", actions.onSearch, focusMemory)
         TopBarButton("Browse", "top-browse", actions.onBrowse, focusMemory)
+        TopBarButton("Classics", "top-classics", actions.onClassics, focusMemory)
         TopBarButton("Settings", "top-settings", actions.onSettings, focusMemory)
         if (!hasServices) {
             Text(

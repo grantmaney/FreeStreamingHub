@@ -1,6 +1,10 @@
 package com.grant.freestreaminghub
 
 import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import com.grant.freestreaminghub.data.LibraryRepository
 import com.grant.freestreaminghub.data.SettingsRepository
 
 /**
@@ -12,15 +16,26 @@ class HubApp : Application() {
         super.onCreate()
         appContext = this
         settings = SettingsRepository(this)
+        library = LibraryRepository(this)
     }
 
     companion object {
+        /**
+         * For small writes that must finish even if the screen that started them closes
+         * (e.g. saving the player position on exit). Runs on a background thread.
+         */
+        val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         /** The application Context (safe to keep; it lives as long as the app). */
         lateinit var appContext: Application
             private set
 
         /** App-wide settings (my services, quiz answers, ...). Ready before any screen opens. */
         lateinit var settings: SettingsRepository
+            private set
+
+        /** Watchlist, recently opened titles, and resume points. Stays on this TV. */
+        lateinit var library: LibraryRepository
             private set
     }
 }
