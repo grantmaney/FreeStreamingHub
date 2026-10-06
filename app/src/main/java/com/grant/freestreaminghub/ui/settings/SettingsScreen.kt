@@ -45,9 +45,10 @@ import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.WatchProvider
 import com.grant.freestreaminghub.ui.components.ErrorMessage
+import com.grant.freestreaminghub.ui.theme.Hub
 
 private val LogoShape = RoundedCornerShape(14.dp)
-private val SelectedGreen = Color(0xFF34C759)
+private val SelectedGreen = Hub.Mint
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
@@ -56,10 +57,10 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Hub.Ink),
     ) {
         when (val s = state) {
-            SettingsUiState.Loading -> Text("Loading services…", color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
+            SettingsUiState.Loading -> Text("Loading services…", color = Hub.TextDim, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
             is SettingsUiState.Error -> ErrorMessage(
                 message = "Couldn't load the list of streaming services.",
                 details = s.message,
@@ -91,7 +92,7 @@ private fun ServicesGrid(services: List<ServiceChoice>, onToggle: (WatchProvider
                     "Pick the services you have. Home and Browse will feature what's on them, and " +
                         "detail pages list them first. Search still covers everything." +
                         if (count > 0) "  ·  $count selected" else "",
-                    color = Color(0xFFBBBBBB),
+                    color = Hub.TextDim,
                     fontSize = 15.sp,
                 )
             }
@@ -139,7 +140,7 @@ private fun ServiceToggle(choice: ServiceChoice, onClick: () -> Unit, modifier: 
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF333333)),
+                        .background(Hub.SurfaceHigh),
                 )
             }
             if (choice.selected) {
@@ -159,7 +160,7 @@ private fun ServiceToggle(choice: ServiceChoice, onClick: () -> Unit, modifier: 
         }
         Text(
             text = choice.provider.name,
-            color = if (choice.selected) Color.White else Color(0xFFBBBBBB),
+            color = if (choice.selected) Color.White else Hub.TextDim,
             fontSize = 12.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

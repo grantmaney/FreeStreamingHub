@@ -40,6 +40,7 @@ import com.grant.freestreaminghub.data.covers
 import com.grant.freestreaminghub.data.WatchGroup
 import com.grant.freestreaminghub.data.WatchOption
 import com.grant.freestreaminghub.data.WatchProvider
+import com.grant.freestreaminghub.ui.theme.Hub
 
 private val LogoShape = RoundedCornerShape(14.dp)
 
@@ -75,7 +76,7 @@ fun WhereToWatch(
                 ) {
                     Text(
                         text = group.option.label,
-                        color = Color(0xFFBBBBBB),
+                        color = Hub.TextDim,
                         fontSize = 16.sp,
                         modifier = Modifier
                             .padding(start = 48.dp, top = 30.dp)
@@ -108,7 +109,7 @@ fun WhereToWatch(
         // TMDB's provider data comes from JustWatch, and their terms ask for this credit.
         Text(
             "Streaming availability data from JustWatch",
-            color = Color.Gray,
+            color = Hub.TextFaint,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 48.dp),
         )
@@ -124,7 +125,7 @@ private fun ProviderCard(provider: WatchProvider, isMine: Boolean, onClick: () -
             modifier = modifier
                 .size(72.dp)
                 // Green ring = a service you have (picked in Settings).
-                .then(if (isMine) Modifier.border(BorderStroke(3.dp, Color(0xFF34C759)), LogoShape) else Modifier),
+                .then(if (isMine) Modifier.border(BorderStroke(3.dp, Hub.Mint), LogoShape) else Modifier),
             shape = CardDefaults.shape(LogoShape),
             scale = CardDefaults.scale(focusedScale = 1.12f),
             border = CardDefaults.border(
@@ -140,12 +141,12 @@ private fun ProviderCard(provider: WatchProvider, isMine: Boolean, onClick: () -
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF333333)),
+                    .background(Hub.SurfaceHigh),
             )
         }
         Text(
             text = if (isMine) "✓ ${provider.name}" else provider.name,
-            color = if (isMine) Color(0xFF34C759) else Color(0xFFDDDDDD),
+            color = if (isMine) Hub.Mint else Hub.TextDim,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -157,5 +158,5 @@ private fun ProviderCard(provider: WatchProvider, isMine: Boolean, onClick: () -
 
 @Composable
 private fun Note(text: String) {
-    Text(text, color = Color(0xFFBBBBBB), fontSize = 16.sp, modifier = Modifier.padding(start = 48.dp))
+    Text(text, color = Hub.TextDim, fontSize = 16.sp, modifier = Modifier.padding(start = 48.dp))
 }

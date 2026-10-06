@@ -57,7 +57,10 @@ import com.grant.freestreaminghub.data.TitleLinks
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.grant.freestreaminghub.ui.components.PrimaryButton
+import com.grant.freestreaminghub.ui.components.SecondaryButton
 import java.util.Locale
+import com.grant.freestreaminghub.ui.theme.Hub
 
 @Composable
 fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
@@ -79,7 +82,7 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Hub.Ink),
     ) {
         when (val s = state) {
             DetailUiState.Loading -> Message("Loading…")
@@ -233,7 +236,7 @@ private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () 
             modifier = Modifier
                 .size(width = 150.dp, height = 225.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF222222)),
+                .background(Hub.Surface),
         )
         Column(
             modifier = Modifier.fillMaxWidth(0.75f),
@@ -249,12 +252,12 @@ private fun Hero(detail: TmdbDetail, mediaType: String, actions: @Composable () 
             )
             Text(
                 text = infoLine(detail, mediaType),
-                color = Color(0xFFDDDDDD),
+                color = Hub.TextDim,
                 fontSize = 17.sp,
                 lineHeight = 24.sp,
             )
             detail.tagline?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = Color(0xFFBBBBBB), fontSize = 17.sp, fontStyle = FontStyle.Italic)
+                Text(it, color = Hub.TextDim, fontSize = 17.sp, fontStyle = FontStyle.Italic)
             }
             Text(
                 text = detail.overview.ifBlank { "No description available." },
@@ -283,18 +286,7 @@ private fun PlayButton(provider: WatchProvider, option: WatchOption, link: SaOpt
     LaunchedEffect(Unit) { focus.requestFocus() }
     val appName = StreamingApps.appFor(provider.name)?.appName ?: provider.name
     val verb = if (option == WatchOption.RentOrBuy) "Rent or buy" else "Play"
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.85f),
-            contentColor = Color.Black,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color.Black,
-        ),
-        modifier = Modifier.focusRequester(focus),
-    ) {
-        Text("\u25B6  $verb on $appName", fontSize = 18.sp)
-    }
+    PrimaryButton("\u25B6  $verb on $appName", onClick, Modifier.focusRequester(focus))
     val notes = buildList {
         link?.price?.formatted?.let { add("from $it") }
         if (link?.expiresSoon == true) {
@@ -307,7 +299,7 @@ private fun PlayButton(provider: WatchProvider, option: WatchOption, link: SaOpt
         if (exactLinks && link == null) add("Opens the app")
     }
     if (notes.isNotEmpty()) {
-        Text(notes.joinToString("  \u00B7  "), color = Color(0xFFFFD60A), fontSize = 15.sp)
+        Text(notes.joinToString("  \u00B7  "), color = Hub.Gold, fontSize = 15.sp)
     }
 }
 
@@ -316,9 +308,7 @@ private fun PlayButton(provider: WatchProvider, option: WatchOption, link: SaOpt
 private fun WatchlistButton(on: Boolean, focusFirst: Boolean, onClick: () -> Unit) {
     val focus = remember { FocusRequester() }
     if (focusFirst) LaunchedEffect(Unit) { focus.requestFocus() }
-    OutlinedButton(onClick = onClick, modifier = Modifier.focusRequester(focus)) {
-        Text(if (on) "\u2713  On watchlist" else "+  Watchlist", fontSize = 18.sp)
-    }
+    SecondaryButton(if (on) "\u2713  On watchlist" else "+  Watchlist", onClick, Modifier.focusRequester(focus))
 }
 
 /** The best way to watch: a free option, else one of the viewer's services, else the first listed. */
@@ -353,5 +343,5 @@ private fun formatRuntime(minutes: Int): String {
 
 @Composable
 private fun Message(text: String) {
-    Text(text, color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
+    Text(text, color = Hub.TextDim, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
 }

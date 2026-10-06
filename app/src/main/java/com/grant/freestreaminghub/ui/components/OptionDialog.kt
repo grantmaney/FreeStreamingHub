@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.Text
+import com.grant.freestreaminghub.ui.theme.Hub
 
 /**
  * A pop-up list for picking one option with the remote (e.g. a genre). Focus starts on the
@@ -44,7 +45,7 @@ fun <T> OptionDialog(
         Column(
             modifier = Modifier
                 .width(380.dp)
-                .background(Color(0xFF1E1E1E), RoundedCornerShape(16.dp))
+                .background(Hub.Surface, RoundedCornerShape(16.dp))
                 .padding(vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

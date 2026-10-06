@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.grant.freestreaminghub.ui.theme.Hub
 
 data class ClassicRow(val title: String, val items: List<ClassicItem>)
 
@@ -82,9 +83,9 @@ fun ClassicsScreen(onItemClick: (ClassicItem) -> Unit, viewModel: ClassicsViewMo
     val state by viewModel.state.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Hub.Ink)) {
         when (val s = state) {
-            ClassicsUiState.Loading -> Text("Loading classics…", color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
+            ClassicsUiState.Loading -> Text("Loading classics…", color = Hub.TextDim, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
             is ClassicsUiState.Error -> ErrorMessage("Couldn't reach the Internet Archive.", s.message, viewModel::load)
             is ClassicsUiState.Ready -> {
                 val first = s.rows.firstOrNull()?.items?.firstOrNull()?.let { "${s.rows.first().title}/${it.id}" }
@@ -96,7 +97,7 @@ fun ClassicsScreen(onItemClick: (ClassicItem) -> Unit, viewModel: ClassicsViewMo
                                 Text("Classics", color = Color.White, fontSize = 32.sp)
                                 Text(
                                     "Public-domain films from the Internet Archive. They play right here, free, no app needed.",
-                                    color = Color(0xFFBBBBBB),
+                                    color = Hub.TextDim,
                                     fontSize = 15.sp,
                                 )
                             }
@@ -124,7 +125,7 @@ fun ClassicsScreen(onItemClick: (ClassicItem) -> Unit, viewModel: ClassicsViewMo
                         item(key = "credit") {
                             Text(
                                 "Films courtesy of the Internet Archive (archive.org).",
-                                color = Color.Gray,
+                                color = Hub.TextFaint,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 48.dp),
                             )

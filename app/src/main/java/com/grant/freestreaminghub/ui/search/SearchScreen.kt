@@ -41,6 +41,7 @@ import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.components.PosterCard
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
+import com.grant.freestreaminghub.ui.theme.Hub
 
 @Composable
 fun SearchScreen(
@@ -59,7 +60,7 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Hub.Ink)
             .padding(horizontal = 48.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
@@ -141,16 +142,16 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSubmit
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF222222), RoundedCornerShape(8.dp))
+                    .background(Hub.Surface, RoundedCornerShape(8.dp))
                     .border(
                         width = 2.dp,
-                        color = if (focused) Color.White else Color(0xFF444444),
+                        color = if (focused) Color.White else Hub.Line,
                         shape = RoundedCornerShape(8.dp),
                     )
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
                 if (query.isEmpty()) {
-                    Text("Search movies and TV", color = Color.Gray, fontSize = 24.sp)
+                    Text("Search movies and TV", color = Hub.TextFaint, fontSize = 24.sp)
                 }
                 innerTextField()
             }
@@ -160,5 +161,5 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onSubmit
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, color = Color.LightGray, fontSize = 20.sp)
+    Text(text, color = Hub.TextDim, fontSize = 20.sp)
 }

@@ -51,6 +51,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.components.PrimaryButton
+import com.grant.freestreaminghub.ui.components.SecondaryButton
 
 sealed interface ClassicDetailUiState {
     data object Loading : ClassicDetailUiState
@@ -90,9 +93,9 @@ fun ClassicDetailScreen(onPlay: (ClassicDetail, Long) -> Unit, viewModel: Classi
     val state by viewModel.state.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Hub.Ink)) {
         when (val s = state) {
-            ClassicDetailUiState.Loading -> Text("Loading…", color = Color.LightGray, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
+            ClassicDetailUiState.Loading -> Text("Loading…", color = Hub.TextDim, fontSize = 22.sp, modifier = Modifier.padding(48.dp))
             is ClassicDetailUiState.Error -> ErrorMessage("Couldn't load this film.", s.message, viewModel::load)
             is ClassicDetailUiState.Ready -> Content(s.detail, progress, onPlay)
         }
@@ -116,13 +119,13 @@ private fun Content(detail: ClassicDetail, progress: WatchProgress?, onPlay: (Cl
             model = image,
             contentDescription = detail.item.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.size(width = 240.dp, height = 340.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF222222)),
+            modifier = Modifier.size(width = 240.dp, height = 340.dp).clip(RoundedCornerShape(8.dp)).background(Hub.Surface),
         )
         Column(Modifier.fillMaxWidth(0.8f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(detail.item.title, color = Color.White, fontSize = 34.sp, lineHeight = 42.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 listOfNotNull(detail.item.year, detail.runtime, "Public domain", "Plays in this app").joinToString("  ·  "),
-                color = Color(0xFFDDDDDD),
+                color = Hub.TextDim,
                 fontSize = 17.sp,
             )
             Text(
@@ -134,27 +137,20 @@ private fun Content(detail: ClassicDetail, progress: WatchProgress?, onPlay: (Cl
                 overflow = TextOverflow.Ellipsis,
             )
             if (detail.videoUrl == null) {
-                Text("Sorry, this film has no playable video file.", color = Color(0xFFFF8A80), fontSize = 16.sp)
+                Text("Sorry, this film has no playable video file.", color = Hub.Red, fontSize = 16.sp)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    Button(
-                        onClick = { onPlay(detail, if (resumable) progress!!.positionMs else 0L) },
-                        colors = ButtonDefaults.colors(
-                            containerColor = Color.White.copy(alpha = 0.85f),
-                            contentColor = Color.Black,
-                            focusedContainerColor = Color.White,
-                            focusedContentColor = Color.Black,
-                        ),
-                        modifier = Modifier.focusRequester(playFocus),
-                    ) {
-                        Text(if (resumable) "▶  Resume at ${formatTime(progress!!.positionMs)}" else "▶  Play", fontSize = 18.sp)
-                    }
+                    PrimaryButton(
+                        if (resumable) "▶  Resume at ${formatTime(progress!!.positionMs)}" else "▶  Play",
+                        { onPlay(detail, if (resumable) progress!!.positionMs else 0L) },
+                        Modifier.focusRequester(playFocus),
+                    )
                     if (resumable) {
-                        OutlinedButton(onClick = { onPlay(detail, 0L) }) { Text("Start over", fontSize = 18.sp) }
+                        SecondaryButton("Start over", { onPlay(detail, 0L) })
                     }
                 }
             }
-            Text("From the Internet Archive (archive.org)", color = Color.Gray, fontSize = 12.sp)
+            Text("From the Internet Archive (archive.org)", color = Hub.TextFaint, fontSize = 12.sp)
         }
     }
 }

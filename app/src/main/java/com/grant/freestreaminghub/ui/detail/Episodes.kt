@@ -42,6 +42,7 @@ import com.grant.freestreaminghub.data.TmdbEpisode
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.TmdbSeasonSummary
 import kotlinx.coroutines.launch
+import com.grant.freestreaminghub.ui.theme.Hub
 
 private val StillShape = RoundedCornerShape(8.dp)
 
@@ -66,7 +67,7 @@ fun Episodes(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(modifier = Modifier.padding(start = 48.dp)) {
             Text("Episodes", color = Color.White, fontSize = 24.sp)
-            Text(playHint, color = Color.Gray, fontSize = 13.sp)
+            Text(playHint, color = Hub.TextFaint, fontSize = 13.sp)
         }
 
         if (seasons.size > 1) {
@@ -97,7 +98,7 @@ fun Episodes(
                 val about = ep.overview.ifBlank { "No description for this episode." }
                 "S${ep.seasonNumber} E${ep.episodeNumber} · ${ep.name}\n$about"
             } ?: "Select an episode to see what it's about.",
-            color = Color(0xFFDDDDDD),
+            color = Hub.TextDim,
             fontSize = 16.sp,
             lineHeight = 22.sp,
             maxLines = 3,
@@ -169,7 +170,7 @@ private fun EpisodeCard(episode: TmdbEpisode, onClick: () -> Unit, onFocused: ()
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF2A2A2A)),
+                    .background(Hub.Surface),
             )
         }
         Text(
@@ -180,7 +181,7 @@ private fun EpisodeCard(episode: TmdbEpisode, onClick: () -> Unit, onFocused: ()
             overflow = TextOverflow.Ellipsis,
         )
         episode.runtime?.takeIf { it > 0 }?.let {
-            Text("$it min", color = Color.Gray, fontSize = 13.sp)
+            Text("$it min", color = Hub.TextFaint, fontSize = 13.sp)
         }
     }
 }
@@ -193,7 +194,7 @@ private fun EpisodeCard(episode: TmdbEpisode, onClick: () -> Unit, onFocused: ()
 private fun RowPlaceholder(text: String) {
     Text(
         text,
-        color = Color(0xFFBBBBBB),
+        color = Hub.TextDim,
         fontSize = 16.sp,
         modifier = Modifier
             .padding(start = 48.dp, top = 10.dp)

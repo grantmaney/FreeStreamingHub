@@ -38,6 +38,7 @@ import com.grant.freestreaminghub.ui.components.OptionDialog
 import com.grant.freestreaminghub.ui.components.PosterCard
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
+import com.grant.freestreaminghub.ui.theme.Hub
 
 /** Which picker dialog is open, if any. */
 private enum class Picker { Media, Genre, Decade, Rating, Sort }
@@ -55,7 +56,7 @@ fun BrowseScreen(onItemClick: (TmdbItem) -> Unit, viewModel: BrowseViewModel = v
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Hub.Ink),
     ) {
         LazyVerticalGrid(
             columns = GridCells.FixedSize(140.dp),
@@ -150,5 +151,5 @@ private fun StatusLine(state: BrowseUiState) {
         state.items.isEmpty() -> "Nothing matches these filters. Try loosening one."
         else -> if (state.myServicesOnly) "On your services" else "Everything (all services)"
     }
-    Text(text, color = Color(0xFFBBBBBB), fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
+    Text(text, color = Hub.TextDim, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
 }

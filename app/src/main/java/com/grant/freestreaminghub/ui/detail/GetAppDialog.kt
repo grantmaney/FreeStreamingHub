@@ -17,9 +17,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Button
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
+import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.components.PrimaryButton
+import com.grant.freestreaminghub.ui.components.SecondaryButton
 
 /**
  * Shown when a service's app isn't on this TV. The confirm button has focus,
@@ -40,17 +41,15 @@ fun GetAppDialog(
         Column(
             modifier = Modifier
                 .width(460.dp)
-                .background(Color(0xFF1E1E1E), RoundedCornerShape(16.dp))
+                .background(Hub.Surface, RoundedCornerShape(24.dp))
                 .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(title, color = Color.White, fontSize = 22.sp)
-            Text(message, color = Color(0xFFCCCCCC), fontSize = 16.sp)
+            Text(message, color = Hub.TextDim, fontSize = 16.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Button(onClick = onConfirm, modifier = Modifier.focusRequester(confirmFocus)) {
-                    Text(confirmLabel)
-                }
-                OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+                PrimaryButton(confirmLabel, onConfirm, Modifier.focusRequester(confirmFocus))
+                SecondaryButton("Cancel", onDismiss)
             }
         }
     }

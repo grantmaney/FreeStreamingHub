@@ -12,8 +12,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Button
 import androidx.tv.material3.Text
+import com.grant.freestreaminghub.ui.theme.Hub
 
 /**
  * A friendly error with a Retry button. The button takes focus right away,
@@ -35,9 +35,7 @@ fun ErrorMessage(
     ) {
         Text(message, color = Color.White, fontSize = 24.sp)
         // The technical reason, small and dim, to help with debugging. Never includes request headers.
-        Text(details, color = Color.Gray, fontSize = 14.sp)
-        Button(onClick = onRetry, modifier = Modifier.focusRequester(retryFocus)) {
-            Text("Retry", fontSize = 18.sp)
-        }
+        Text(details, color = Hub.TextFaint, fontSize = 14.sp)
+        PrimaryButton("Retry", onRetry, Modifier.focusRequester(retryFocus))
     }
 }

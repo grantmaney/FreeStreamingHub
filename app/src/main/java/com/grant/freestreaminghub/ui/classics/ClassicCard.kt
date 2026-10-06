@@ -72,7 +72,7 @@ fun ClassicCard(item: ClassicItem, onClick: () -> Unit, modifier: Modifier = Mod
                     .padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp),
             ) {
                 Text(item.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
-                item.year?.let { Text(it, color = Color(0xFFBBBBBB), fontSize = 11.sp) }
+                item.year?.let { Text(it, color = Hub.TextDim, fontSize = 11.sp) }
             }
             Badge("PLAY HERE", Modifier.align(Alignment.TopStart).padding(7.dp), color = Hub.Cyan)
             if (progress != null && progress > 0f) {
