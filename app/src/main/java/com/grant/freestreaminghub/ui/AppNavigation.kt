@@ -1,7 +1,6 @@
 package com.grant.freestreaminghub.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -47,7 +46,7 @@ object ClassicsRoute
 /** [queue]: ids of the films to auto-play after this one, joined with "|". */
 data class ClassicRoute(val id: String, val queue: String = "")
 
-/** [streamUrl]: when set (Developer Sandbox Mode), plays this stream instead of looking up classic [id]. */
+/** [streamUrl]: when set, plays this stream (via MediaDataSources) instead of looking up classic [id]. */
 @Serializable
 data class PlayerRoute(
     val id: String,
@@ -60,12 +59,10 @@ data class PlayerRoute(
 @Serializable
 data class DetailRoute(val mediaType: String, val id: Int)
 
-/** [sandboxStream]: debug builds only, from the adb launch hook in MainActivity; opens the player on it. */
 @Composable
-fun AppNavigation(sandboxStream: PlayerRoute? = null) {
+fun AppNavigation() {
     // Remembers the back stack. The remote's Back button pops it automatically.
     val navController = rememberNavController()
-    LaunchedEffect(sandboxStream) { sandboxStream?.let { navController.navigate(it) } }
 
     NavHost(
         navController = navController,
