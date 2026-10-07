@@ -1,5 +1,7 @@
 package com.grant.freestreaminghub.ui.detail
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -76,6 +78,9 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     init {
         load()
     }
+
+    /** When Play last sent the viewer to another app (Compose state, so the page updates). */
+    var playedAt by androidx.compose.runtime.mutableLongStateOf(0L)
 
     /** Where this title was last started in a streaming app, or null. */
     val started: StateFlow<Started?> = HubApp.library.started

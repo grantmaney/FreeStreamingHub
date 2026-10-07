@@ -83,6 +83,7 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
         }
         if (result == LaunchResult.Opened) {
             viewModel.recordStarted(provider.name, episode?.first, episode?.second)
+            viewModel.playedAt = System.currentTimeMillis()
         } else {
             problem = result
         }
@@ -223,11 +224,11 @@ private fun DetailContent(
                             val (s, gp) = resume
                             val ep = if (s.season != null && s.episode != null) s.season to s.episode else null
                             val link = pkg(gp.second)?.let { p -> if (ep != null) links?.forEpisode(p, ep.first, ep.second) else links?.forApp(p) }
-                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
+                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
                                 play(gp.second, link, ep)
                             }
                         } else if (bestProvider != null && bestGroup != null) {
-                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null, playFocus) {
+                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt) {
                                 play(bestProvider, bestLink, null)
                             }
                         }
@@ -340,6 +341,7 @@ private fun PlayButton(
     exactLinks: Boolean,
     focus: FocusRequester,
     verbOverride: String? = null,
+    lastPlayAt: Long = 0L,
     onClick: () -> Unit,
 ) {
     val appName = StreamingApps.appFor(provider.name)?.appName ?: provider.name
@@ -355,6 +357,11 @@ private fun PlayButton(
             add(if (date != null) "Leaving $appName $date" else "Leaving $appName soon")
         }
         if (exactLinks && link == null) add("Opens the app")
+        // Apple TV and others show "who's watching" first and can drop the link. Coming back
+        // soon after pressing Play usually means that happened.
+        if (link != null && System.currentTimeMillis() - lastPlayAt < 3 * 60_000) {
+            add("Didn't land on it? Press Play again — the app may have asked who's watching first.")
+        }
     }
     if (notes.isNotEmpty()) {
         Text(notes.joinToString("  \u00B7  "), color = Hub.Gold, fontSize = 15.sp)
