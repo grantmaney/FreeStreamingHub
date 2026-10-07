@@ -39,6 +39,8 @@ import com.grant.freestreaminghub.ui.components.ProgressBar
 import com.grant.freestreaminghub.ui.components.hubCardBorder
 import com.grant.freestreaminghub.ui.components.hubCardGlow
 import com.grant.freestreaminghub.ui.theme.Hub
+import androidx.compose.ui.focus.onFocusChanged
+import com.grant.freestreaminghub.ui.components.SoundFx
 
 /**
  * A classic film card. Internet Archive thumbnails are often movie stills rather than posters,
@@ -53,9 +55,9 @@ fun ClassicCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     Card(
-        onClick = onClick,
+        onClick = { SoundFx.select(); onClick() },
         onLongClick = onLongClick,
-        modifier = modifier.size(width = 136.dp, height = 204.dp),
+        modifier = modifier.size(width = 136.dp, height = 204.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(CardShape),
         scale = CardDefaults.scale(focusedScale = 1.1f),
         border = hubCardBorder(),

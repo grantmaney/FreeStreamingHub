@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import com.grant.freestreaminghub.data.LibraryRepository
 import com.grant.freestreaminghub.data.SettingsRepository
+import com.grant.freestreaminghub.ui.components.SoundFx
+import kotlinx.coroutines.launch
 
 /**
  * Runs once when the app process starts, before any screen. It's the natural home for
@@ -17,6 +19,8 @@ class HubApp : Application() {
         appContext = this
         settings = SettingsRepository(this)
         library = LibraryRepository(this)
+        SoundFx.init(this)
+        appScope.launch { settings.playback.collect { SoundFx.enabled = it.uiSounds } }
     }
 
     companion object {

@@ -24,6 +24,7 @@ import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.theme.Hub
+import androidx.compose.ui.focus.onFocusChanged
 
 val CardShape = RoundedCornerShape(12.dp)
 
@@ -48,9 +49,9 @@ fun PosterCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     Card(
-        onClick = onClick,
+        onClick = { SoundFx.select(); onClick() },
         onLongClick = onLongClick,
-        modifier = modifier.size(width = 136.dp, height = 204.dp),
+        modifier = modifier.size(width = 136.dp, height = 204.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape = CardShape),
         scale = CardDefaults.scale(focusedScale = 1.1f),
         border = hubCardBorder(),

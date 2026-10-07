@@ -78,8 +78,11 @@ fun Wordmark(modifier: Modifier = Modifier) {
 fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     Surface(
-        onClick = onClick,
-        modifier = modifier.onFocusChanged { focused = it.isFocused },
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier.onFocusChanged {
+            focused = it.isFocused
+            if (it.isFocused) SoundFx.move()
+        },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
@@ -103,8 +106,8 @@ fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
-        onClick = onClick,
-        modifier = modifier,
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = ButtonDefaults.shape(RoundedCornerShape(50)),
         colors = ButtonDefaults.colors(
             // Unfocused: a slightly brighter glass than secondary buttons, so it still reads as
@@ -124,8 +127,8 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
-        onClick = onClick,
-        modifier = modifier,
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = ButtonDefaults.shape(RoundedCornerShape(50)),
         colors = ButtonDefaults.colors(
             containerColor = Hub.Text.copy(alpha = 0.12f),

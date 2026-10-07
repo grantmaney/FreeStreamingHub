@@ -27,6 +27,8 @@ data class PlaybackPrefs(
     val captionSize: CaptionSize = CaptionSize.Medium,
     val captionColor: CaptionColor = CaptionColor.White,
     val captionBackground: CaptionBackground = CaptionBackground.Translucent,
+    /** Soft clicks when moving around and selecting. */
+    val uiSounds: Boolean = true,
 )
 
 /** One of the viewer's streaming services, as TMDB lists it. */
@@ -47,6 +49,7 @@ class SettingsRepository(private val context: Context) {
     private val captionSizeKey = stringPreferencesKey("caption_size")
     private val captionColorKey = stringPreferencesKey("caption_color")
     private val captionBgKey = stringPreferencesKey("caption_background")
+    private val uiSoundsKey = booleanPreferencesKey("ui_sounds")
 
     val playback: Flow<PlaybackPrefs> = context.dataStore.data.map(::readPlayback)
 
@@ -59,6 +62,7 @@ class SettingsRepository(private val context: Context) {
             p[captionSizeKey] = n.captionSize.name
             p[captionColorKey] = n.captionColor.name
             p[captionBgKey] = n.captionBackground.name
+            p[uiSoundsKey] = n.uiSounds
         }
     }
 
@@ -75,6 +79,7 @@ class SettingsRepository(private val context: Context) {
             captionSize = CaptionSize.entries.firstOrNull { it.name == p[captionSizeKey] } ?: d.captionSize,
             captionColor = CaptionColor.entries.firstOrNull { it.name == p[captionColorKey] } ?: d.captionColor,
             captionBackground = CaptionBackground.entries.firstOrNull { it.name == p[captionBgKey] } ?: d.captionBackground,
+            uiSounds = p[uiSoundsKey] ?: d.uiSounds,
         )
     }
 

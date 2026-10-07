@@ -38,6 +38,7 @@ fun PlaybackSettings(prefs: PlaybackPrefs, onChange: ((PlaybackPrefs) -> Playbac
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Playback", style = MaterialTheme.typography.headlineSmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { SettingPill("UI sounds", if (prefs.uiSounds) "On" else "Off", prefs.uiSounds) { onChange { it.copy(uiSounds = !it.uiSounds) } } }
             item { SettingPill("Auto-play next", if (prefs.autoplayNext) "On" else "Off", prefs.autoplayNext) { onChange { it.copy(autoplayNext = !it.autoplayNext) } } }
             item { SettingPill("Captions", if (prefs.captionsOn) "On" else "Off", prefs.captionsOn) { onChange { it.copy(captionsOn = !it.captionsOn) } } }
             item { SettingPill("Size", prefs.captionSize.label) { onChange { it.copy(captionSize = it.captionSize.next()) } } }
