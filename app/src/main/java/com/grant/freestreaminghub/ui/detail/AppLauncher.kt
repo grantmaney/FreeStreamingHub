@@ -41,7 +41,7 @@ object AppLauncher {
     fun openLink(context: Context, provider: WatchProvider, url: String): LaunchResult {
         val app = StreamingApps.appFor(provider.name) ?: return LaunchResult.UnknownApp(provider)
         if (!isInstalled(context, app.packageName)) return LaunchResult.NotInstalled(provider, app)
-        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).setPackage(app.packageName)
+        val intent = Intent(Intent.ACTION_VIEW, tvLink(url).toUri()).setPackage(app.packageName)
         if (intent.resolveActivity(context.packageManager) != null && start(context, intent)) return LaunchResult.Opened
         return open(context, provider)
     }
@@ -81,5 +81,22 @@ object AppLauncher {
         true
     } catch (e: ActivityNotFoundException) {
         false
+    }
+
+    /**
+     * Some TV apps only accept their own link formats (checked on Grant's TV):
+     * - Prime Video ignores amazon.com links but opens watch.amazon.com/detail?asin=<id>.
+     * - Peacock only opens www.peacocktv.com/deeplink?deeplinkData={...} with the title's id.
+     * Every other app takes the web link as-is.
+     */
+    private fun tvLink(url: String): String {
+        val amazon = Regex("amazon\\.com/gp/video/detail/([A-Z0-9]+)").find(url)
+        if (amazon != null) return "https://watch.amazon.com/detail?asin=${amazon.groupValues[1]}"
+        if ("peacocktv.com" in url && "/deeplink" !in url) {
+            val id = url.substringBefore('?').trimEnd('/').substringAfterLast('/')
+            val data = """{"pvid":"$id","type":"PROGRAMME","action":"PLAY"}"""
+            return "https://www.peacocktv.com/deeplink?deeplinkData=${android.net.Uri.encode(data)}"
+        }
+        return url
     }
 }
