@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import com.grant.freestreaminghub.data.GameState
+import com.grant.freestreaminghub.data.League
+import com.grant.freestreaminghub.data.Sports
 
 /**
  * One horizontal row on the home screen: TMDB posters, or (for classics) Internet Archive films.
@@ -117,6 +120,30 @@ class HomeViewModel : ViewModel() {
     fun load() {
         retries.value++
     }
+
+    /** How many games in our leagues are live right now (for the top-bar chip). Checked every 2 minutes. */
+    val liveCount: StateFlow<Int> = kotlinx.coroutines.flow.flow {
+        while (true) {
+            emit(runCatching { Sports.games(League.entries).count { it.state == GameState.Live } }.getOrDefault(0))
+            kotlinx.coroutines.delay(120_000)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /**
+     * "Surprise me": a random well-rated title from what Home is showing (so it's on your
+     * services when you've picked them), avoiding the last few surprises.
+     */
+    fun surprise(): TmdbItem? {
+        val rows = (state.value as? HomeUiState.Success)?.rows.orEmpty().filter { it.title != "Continue watching" }
+        val pool = rows.flatMap { it.items }.distinctBy { "${it.mediaType}-${it.id}" }
+        val good = pool.filter { it.voteAverage >= 7.0 && "${it.mediaType}-${it.id}" !in recentSurprises }.ifEmpty { pool }
+        return good.randomOrNull()?.also {
+            recentSurprises.add("${it.mediaType}-${it.id}")
+            if (recentSurprises.size > 10) recentSurprises.removeAt(0)
+        }
+    }
+
+    private val recentSurprises = mutableListOf<String>()
 
     /** Takes a title off Continue watching: a classic ([classicId]) or a streaming title ("tv-1234"). */
     fun removeFromContinue(classicId: String?, titleKey: String?) {

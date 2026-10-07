@@ -72,6 +72,14 @@ import com.grant.freestreaminghub.ui.theme.Hub
 import kotlinx.coroutines.delay
 import java.util.Locale
 import com.grant.freestreaminghub.ui.detail.GetAppDialog
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
+import com.grant.freestreaminghub.ui.components.SoundFx
 
 /** What the hero area shows: the focused title's art and text. */
 private data class Featured(val title: String, val meta: String, val overview: String, val imageUrl: String?)
@@ -102,6 +110,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val liveCount by viewModel.liveCount.collectAsStateWithLifecycle()
     // Set by a long-press on a Continue watching card: (title, classic id, streaming key).
     var removing by remember { mutableStateOf<Triple<String, String?, String?>?>(null) }
     HubBackground {
@@ -121,7 +130,8 @@ fun HomeScreen(
                 onItemClick = onItemClick,
                 onClassicClick = onClassicClick,
                 onLongPress = { removing = it },
-                nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick),
+                nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick, onSurprise = { viewModel.surprise()?.let(onItemClick) }),
+                liveCount = liveCount,
             )
         }
     }
@@ -140,7 +150,14 @@ fun HomeScreen(
 }
 
 /** What the top-bar items do. */
-data class NavActions(val onSearch: () -> Unit, val onBrowse: () -> Unit, val onClassics: () -> Unit, val onSports: () -> Unit, val onSettings: () -> Unit)
+data class NavActions(
+    val onSearch: () -> Unit,
+    val onBrowse: () -> Unit,
+    val onClassics: () -> Unit,
+    val onSports: () -> Unit,
+    val onSettings: () -> Unit,
+    val onSurprise: () -> Unit = {},
+)
 
 @Composable
 private fun HomeContent(
@@ -150,6 +167,7 @@ private fun HomeContent(
     onClassicClick: (ClassicItem, String) -> Unit,
     onLongPress: (Triple<String, String?, String?>) -> Unit,
     nav: NavActions,
+    liveCount: Int = 0,
 ) {
     val firstKey = rows.firstOrNull()?.let { r ->
         // Classics are drawn first in a row, so they come first here too.
@@ -169,7 +187,7 @@ private fun HomeContent(
     Box(Modifier.fillMaxSize()) {
         HeroArt(featured?.imageUrl)
         Column(Modifier.fillMaxSize()) {
-            TopBar(nav, focusMemory)
+            TopBar(nav, focusMemory, liveCount)
             HeroText(featured, hasServices)
             // Rows live in the lower part of the screen; the focused row glides to the top of it.
             PositionFocusedItem(parentFraction = 0f, offset = 46.dp) {
@@ -226,20 +244,75 @@ private fun HeroArt(url: String?) {
 }
 
 @Composable
-private fun TopBar(nav: NavActions, focusMemory: FocusMemory) {
+private fun TopBar(nav: NavActions, focusMemory: FocusMemory, liveCount: Int) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 56.dp, top = 26.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Wordmark()
-        Spacer(Modifier.width(32.dp))
+        Spacer(Modifier.width(20.dp))
         NavItem("Home", onClick = {}, selected = true, modifier = Modifier.rememberFocus("nav-home", focusMemory))
         NavItem("Browse", nav.onBrowse, Modifier.rememberFocus("nav-browse", focusMemory))
         NavItem("Sports", nav.onSports, Modifier.rememberFocus("nav-sports", focusMemory))
         NavItem("Classics", nav.onClassics, Modifier.rememberFocus("nav-classics", focusMemory))
         NavItem("Settings", nav.onSettings, Modifier.rememberFocus("nav-settings", focusMemory))
         Spacer(Modifier.weight(1f))
+        if (liveCount > 0) {
+            LiveChip(liveCount, nav.onSports, Modifier.rememberFocus("nav-live", focusMemory))
+            Spacer(Modifier.width(18.dp))
+        }
+        Clock()
+        Spacer(Modifier.width(18.dp))
+        RoundIconButton("\uD83C\uDFB2", nav.onSurprise, Modifier.rememberFocus("nav-surprise", focusMemory))
+        Spacer(Modifier.width(14.dp))
         SearchButton(nav.onSearch, Modifier.rememberFocus("nav-search", focusMemory))
+    }
+}
+
+/** "● 3 LIVE": games on now. Opens Sports. The dot pulses. */
+@Composable
+private fun LiveChip(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "live")
+    val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+    Surface(
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Hub.Red.copy(alpha = 0.18f), focusedContainerColor = Hub.Red),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).background(Hub.Red.copy(alpha = a), CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text("$count LIVE", style = MaterialTheme.typography.labelMedium, color = Color.White)
+        }
+    }
+}
+
+/** Time of day, updated each minute. */
+@Composable
+private fun Clock() {
+    var now by remember { mutableStateOf(java.time.LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            now = java.time.LocalTime.now()
+        }
+    }
+    Text(now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm")), style = MaterialTheme.typography.titleMedium, color = Hub.TextFaint)
+}
+
+/** A round button with a single glyph (e.g. the dice for Surprise me). */
+@Composable
+private fun RoundIconButton(glyph: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier.size(52.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Hub.Text.copy(alpha = 0.1f), focusedContainerColor = Hub.Text),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(glyph, fontSize = 24.sp) }
     }
 }
 
@@ -248,8 +321,11 @@ private fun TopBar(nav: NavActions, focusMemory: FocusMemory) {
 private fun SearchButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Surface(
-        onClick = onClick,
-        modifier = modifier.size(52.dp).onFocusChanged { focused = it.isFocused },
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier.size(52.dp).onFocusChanged {
+            focused = it.isFocused
+            if (it.isFocused) SoundFx.move()
+        },
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Hub.Text.copy(alpha = 0.1f),

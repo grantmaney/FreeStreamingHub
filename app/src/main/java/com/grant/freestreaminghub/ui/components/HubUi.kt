@@ -92,7 +92,7 @@ fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(label, style = MaterialTheme.typography.titleMedium)
             Box(
                 Modifier.padding(top = 3.dp).width(18.dp).height(3.dp)

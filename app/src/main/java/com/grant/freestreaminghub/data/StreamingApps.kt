@@ -52,6 +52,17 @@ object StreamingApps {
         App("com.acorntv.androidtv", "Acorn TV", has("acorn")),
         App("com.xumo.xumo.tv", "Xumo Play", has("xumo")),
         App("com.espn.score_center", "ESPN", has("espn")),
+        // Broadcast and cable network apps (checked on Google Play 2026-10-06).
+        App("com.nbcuni.nbc.androidtv", "NBC", { it == "nbc" || it.startsWith("nbc ") }),
+        App("com.cbs.app", "CBS", { it == "cbs" }),
+        App("com.cw.fullepisodes.android", "The CW", has("the cw")),
+        App("com.aetn.history.watch", "HISTORY", { it == "history" || it.startsWith("history ") }),
+        App("com.aetn.aetv.watch", "A&E", has("a&e")),
+        App("com.discovery.tlcgo", "TLC", { it == "tlc" || it.startsWith("tlc ") }),
+        App("com.philo.philo.google", "Philo", has("philo")),
+        App("com.fubo.firetv.screen", "Fubo", has("fubo")),
+        App("com.britbox.us", "BritBox", has("britbox")),
+        App("com.xfinity.cloudtvr", "Xfinity Stream", has("xfinity")),
         // League and sports-network apps (for the Sports page). Checked on Google Play 2026-10-06.
         App("com.bamnetworks.mobile.android.gameday.atbat", "MLB", has("mlb")),
         App("com.nbaimd.gametime.nba2011", "NBA", { it == "nba" || it.startsWith("nba league pass") || it == "nba app" }),
