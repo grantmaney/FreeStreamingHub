@@ -81,8 +81,15 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** All phases (1–9) built and checked on the emulator (2026-10-06). Waiting on Grant's TV check of the finished app.
+- **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
 - **Done (latest first):**
+  - Overnight 2026-10-06/07 (f654596 … 085ab1a):
+    - Sports: live scores every 30 s, big scoreboards (54sp scores, gold flash on change), "Updated Xs ago"; favorite teams ("Your teams" row, stars, Follow in the game dialog); schedule cached on disk; fixed missing US evening games (UTC date bug) and games stuck "live" after they ended
+    - Player v3: Apple-TV-style timeline with scrub preview and "Ends at", accelerating skip, skip bubble that adds up, Down = info/subtitles/speed panel, captions drawn on top and lifted above controls, Back steps out one level, Up next countdown, auto-play resumes started films
+    - UI sounds (toggle in Settings), page transitions, shimmer loading, Home clock, LIVE chip, Surprise me
+    - Title pages: trailer (YouTube app), cast, More like this; season/episode focus fixes; backdrop dims when scrolling
+    - Settings redesigned: side menu (My services / Playback & sounds / About), switches
+    - Home: Continue watching and watchlist titles show full details in the hero
   - Phase 9 polish: new app icon and TV banner ("hub" wordmark), About section in Settings with all credits, release build verified
   - Phase 8 Sports (17c2e8f): TheSportsDB scores and schedules for NFL/NBA/MLB/NHL/college football/MLS/Premier League, poster-style game cards, live/final/start badges, refresh every minute, "where to watch" dialog that opens the right app, highlights
   - Continue watching (a92dc62): classics with exact progress plus streaming titles with service and episode ("Continue S2 E4 on Hulu"), Remove button
@@ -94,13 +101,17 @@ Each phase ends with something that works, checked on the emulator during develo
   - The new "hub" banner in the Google TV apps row; pin it to the front if you like
   - Play opens your installed apps (Netflix, Hulu, ...); Continue returns there
   - A classic film: controls, captions, smoothness on the real TV
-  - Sports: opening a game's app (ESPN, YouTube TV, ...)
+  - Sports: opening a game's app (ESPN, YouTube TV, ...); scores updating during a live game; follow a team
+  - UI sounds: volume/feel on the TV speakers (Settings → Playback & sounds to turn off)
+  - Settings → My services → Detect from this TV (services were reset by the earlier reinstall)
 - **Optional keys (app works without them):**
   - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
   - SPORTSDB_KEY for a personal TheSportsDB key (the public free key is used otherwise)
 - **Open issues:**
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
   - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)
+  - TheSportsDB free key allows ~30 requests/min; rapid app restarts (testing) can hit it. The disk cache covers the gap
+  - Prime Video lands on its profile picker (no deep link on TV); Peacock deep link untested
   - Emulator clock drifts after the PC sleeps, which breaks HTTPS ("Chain validation failed"); restart the emulator
   - Claude's Bash commands can't name the token file (settings.json protection rules); pre-commit secret check lists staged files
   - Kotlin 2.2.10 caps library versions (Coil 3.3.0, serialization 1.9.0)
