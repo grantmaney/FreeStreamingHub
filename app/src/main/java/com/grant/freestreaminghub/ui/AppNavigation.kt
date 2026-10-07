@@ -82,6 +82,13 @@ fun AppNavigation() {
         popEnterTransition = { fadeIn(tween(260)) + scaleIn(tween(320), initialScale = 1.03f) },
         popExitTransition = { fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.97f) },
     ) {
+        // A file on the WebDAV drive, in the app's player with the drive's auth headers.
+        val playFromDrive: (String, String) -> Unit = { url, title ->
+            navController.navigate(
+                PlayerRoute(id = url, startMs = 0, queue = "", streamUrl = url, streamTitle = title, streamSource = StreamSource.WebDav),
+            )
+        }
+
         // Home and Search both open the same detail screen.
         val openDetail: (TmdbItem) -> Unit = { item ->
             navController.navigate(DetailRoute(item.mediaType ?: "movie", item.id))
@@ -102,18 +109,7 @@ fun AppNavigation() {
         composable<DriveRoute> {
             DriveScreen(
                 onOpenFolder = { folder -> navController.navigate(DriveRoute(folder.url)) },
-                onPlay = { file ->
-                    navController.navigate(
-                        PlayerRoute(
-                            id = file.url,
-                            startMs = 0,
-                            queue = "",
-                            streamUrl = file.url,
-                            streamTitle = file.name.substringBeforeLast('.'),
-                            streamSource = StreamSource.WebDav,
-                        ),
-                    )
-                },
+                onPlay = { file -> playFromDrive(file.url, file.name.substringBeforeLast('.')) },
             )
         }
         composable<SportsRoute> {
@@ -141,7 +137,7 @@ fun AppNavigation() {
             SearchScreen(onItemClick = openDetail)
         }
         composable<DetailRoute> {
-            DetailScreen(onItemClick = openDetail)
+            DetailScreen(onItemClick = openDetail, onPlayFromDrive = { file, title -> playFromDrive(file.url, title) })
         }
     }
 }

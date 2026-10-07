@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.Availability
+import com.grant.freestreaminghub.data.IndexedVideo
+import com.grant.freestreaminghub.data.WebDavIndex
 import com.grant.freestreaminghub.data.TitleLinks
 import com.grant.freestreaminghub.data.SavedTitle
 import com.grant.freestreaminghub.data.Started
@@ -67,6 +69,10 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     /** Exact play links from the availability API; null until loaded, or if there's no key. */
     private val _links = MutableStateFlow<TitleLinks?>(null)
     val links: StateFlow<TitleLinks?> = _links.asStateFlow()
+
+    /** This movie's file on the WebDAV drive, once found; null if there's no drive or no match. */
+    private val _driveMatch = MutableStateFlow<IndexedVideo?>(null)
+    val driveMatch: StateFlow<IndexedVideo?> = _driveMatch.asStateFlow()
 
     private val _episodes = MutableStateFlow<EpisodesUiState>(EpisodesUiState.Loading)
     val episodes: StateFlow<EpisodesUiState> = _episodes.asStateFlow()
@@ -134,6 +140,20 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         }
     }
 
+    /** Sets [driveMatch] if the drive has this movie. Quiet on failure: no drive, no button. */
+    private fun findOnDrive(detail: TmdbDetail) {
+        val index = WebDavIndex.shared ?: return
+        viewModelScope.launch {
+            val titles = listOfNotNull(detail.title, detail.originalTitle).distinct()
+            _driveMatch.value = try {
+                index.findMovie(titles, detail.year?.toIntOrNull())
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                null
+            }
+        }
+    }
+
     fun load() {
         _state.value = DetailUiState.Loading
         viewModelScope.launch {
@@ -156,6 +176,8 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                     if (_links.value == null) {
                         viewModelScope.launch { _links.value = Availability.links(HubApp.appContext, route.mediaType, route.id) }
                     }
+                    // Look for the movie on the drive in the background; the page never waits for it.
+                    if (!isTv) findOnDrive(loaded)
                     // Start TV shows on season 1 (or the first listed if there's no season 1).
                     if (isTv) loaded.defaultSeason()?.let { selectSeason(it) }
                     DetailUiState.Success(loaded, route.mediaType, providers.await())

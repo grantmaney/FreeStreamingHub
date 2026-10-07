@@ -60,6 +60,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import com.grant.freestreaminghub.ui.components.PrimaryButton
+import com.grant.freestreaminghub.data.IndexedVideo
+import com.grant.freestreaminghub.data.formatFileSize
+import androidx.compose.runtime.withFrameNanos
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.data.MatchScores
 import androidx.tv.material3.MaterialTheme
@@ -83,7 +86,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 
 @Composable
-fun DetailScreen(onItemClick: (TmdbItem) -> Unit = {}, viewModel: DetailViewModel = viewModel()) {
+fun DetailScreen(
+    onItemClick: (TmdbItem) -> Unit = {},
+    /** Plays a file from the WebDAV drive in the app's player: (file, title to show). */
+    onPlayFromDrive: (IndexedVideo, String) -> Unit = { _, _ -> },
+    viewModel: DetailViewModel = viewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Set when a service can't be opened, which shows the "get the app" dialog.
@@ -118,7 +126,7 @@ fun DetailScreen(onItemClick: (TmdbItem) -> Unit = {}, viewModel: DetailViewMode
                 details = s.message,
                 onRetry = viewModel::load,
             )
-            is DetailUiState.Success -> DetailContent(s, viewModel, links, play, onItemClick)
+            is DetailUiState.Success -> DetailContent(s, viewModel, links, play, onItemClick, onPlayFromDrive)
         }
     }
 
@@ -153,6 +161,7 @@ private fun DetailContent(
     links: TitleLinks?,
     play: (WatchProvider, SaOption?, Pair<Int, Int>?) -> Unit,
     onItemClick: (TmdbItem) -> Unit,
+    onPlayFromDrive: (IndexedVideo, String) -> Unit,
 ) {
     val detail = state.detail
     val context = LocalContext.current
@@ -177,6 +186,12 @@ private fun DetailContent(
     val playFocus = remember { FocusRequester() }
     var playNotes by remember { mutableStateOf(emptyList<String>()) }
     var didFocusPlay by rememberSaveable { mutableStateOf(false) }
+    // The movie's file on the drive. Its button goes first and takes focus, but only if the match
+    // arrives right as the page opens; a late match appears without pulling focus from where you are.
+    val driveMatch by viewModel.driveMatch.collectAsStateWithLifecycle()
+    val driveFocus = remember { FocusRequester() }
+    val openedAt = rememberSaveable { System.currentTimeMillis() }
+    var didFocusDrive by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // The backdrop fades back once you scroll past the top, so lower sections read cleanly.
@@ -222,7 +237,7 @@ private fun DetailContent(
                 item(key = "hero") {
                     val hasPlay = resume != null || bestProvider != null
                     LaunchedEffect(hasPlay) {
-                        if (hasPlay && !didFocusPlay) {
+                        if (hasPlay && !didFocusPlay && driveMatch == null) {
                             runCatching { playFocus.requestFocus() }
                             didFocusPlay = true
                         }
@@ -231,6 +246,16 @@ private fun DetailContent(
                         detail,
                         state.mediaType,
                         below = {
+                            driveMatch?.let { v ->
+                                Text(
+                                    listOfNotNull("On your drive", v.name, v.size?.let(::formatFileSize)).joinToString("  ·  "),
+                                    color = Hub.Mint,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                             if (playNotes.isNotEmpty()) {
                                 Text(playNotes.joinToString("  \u00B7  "), color = Hub.Gold, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
                             }
@@ -246,6 +271,16 @@ private fun DetailContent(
                             }
                         },
                     ) {
+                        driveMatch?.let { v ->
+                            LaunchedEffect(v.url) {
+                                if (!didFocusDrive && System.currentTimeMillis() - openedAt < 2_500) {
+                                    withFrameNanos { } // Wait one frame so the button is laid out.
+                                    runCatching { driveFocus.requestFocus() }
+                                }
+                                didFocusDrive = true
+                            }
+                            PrimaryButton("▶  Play in hub", { onPlayFromDrive(v, detail.displayTitle) }, Modifier.focusRequester(driveFocus))
+                        }
                         if (resume != null) {
                             val (s, gp) = resume
                             val ep = if (s.season != null && s.episode != null) s.season to s.episode else null
