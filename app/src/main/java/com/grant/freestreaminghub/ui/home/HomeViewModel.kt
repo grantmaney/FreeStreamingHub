@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.data.SavedTitle
 
 /**
  * One horizontal row on the home screen: TMDB posters, or (for classics) Internet Archive films.
@@ -95,14 +96,33 @@ class HomeViewModel : ViewModel() {
             title = "Continue watching",
             classics = open.map { ClassicItem(it.id, it.title, it.year) },
             progress = open.associate { it.id to it.fraction },
-            items = started.map { it.title.toItem() },
+            items = full(started.map { it.title }),
             badges = started.associate { "${it.title.mediaType}-${it.title.id}" to (it.episodeLabel ?: "CONTINUE") },
         )
     }
 
+    // Saved titles only keep a name and poster. Fill in the rest (backdrop, year, rating,
+    // description) for the hero, once per title per session, all at the same time.
+    private val details = java.util.concurrent.ConcurrentHashMap<String, TmdbItem>()
+
+    private suspend fun full(titles: List<SavedTitle>): List<TmdbItem> = coroutineScope {
+        titles.map { t ->
+            async {
+                details[t.key] ?: runCatching {
+                    val d = if (t.mediaType == "tv") TmdbClient.api.tvDetail(t.id, "") else TmdbClient.api.movieDetail(t.id, "")
+                    TmdbItem(
+                        id = t.id, mediaType = t.mediaType, title = t.title,
+                        posterPath = t.posterPath ?: d.posterPath, backdropPath = d.backdropPath, overview = d.overview,
+                        releaseDate = d.releaseDate, firstAirDate = d.firstAirDate, voteAverage = d.voteAverage,
+                    )
+                }.getOrNull()?.also { details[t.key] = it } ?: t.toItem()
+            }
+        }.awaitAll()
+    }
+
     /** Saved titles, newest first. */
     private val watchlistRow: Flow<HomeRow?> = HubApp.library.watchlist.map { list ->
-        if (list.isEmpty()) null else HomeRow("My watchlist", items = list.map { it.toItem() })
+        if (list.isEmpty()) null else HomeRow("My watchlist", items = full(list))
     }
 
     /**

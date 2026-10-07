@@ -238,7 +238,7 @@ private fun HeroArt(url: String?) {
             AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         // Light shade at the top keeps the nav readable over bright images.
-        Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(Hub.Ink.copy(alpha = 0.7f), Color.Transparent))))
+        Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Hub.Ink.copy(alpha = 0.88f), Color.Transparent))))
     }
 }
 
