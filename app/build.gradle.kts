@@ -38,27 +38,28 @@ val webDavPassword: String = localProps.getProperty("WEBDAV_PASSWORD", "")
 /** Escapes a value for a BuildConfig string literal, so a password with " or \ doesn't break the build. */
 fun String.escapeForBuildConfig(): String = replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
 
-// Android 9+ blocks plain http:// by default. If the media server is http://, allow it for that one host only.
+// Android 9+ blocks plain http:// by default. If a server is http://, allow it for that one host only.
 // (Bare hosts count as http.) The host must look like a host name or IPv4 address to be written into the XML.
-val mediaServerCleartextHost: String = mediaServerHost
+fun cleartextHostOf(address: String): String? = address
     .takeUnless { it.isBlank() || it.startsWith("https://", ignoreCase = true) }
     ?.substringAfter("://")?.substringBefore('/')?.substringBefore(':')
     ?.takeIf { Regex("^[A-Za-z0-9.-]+$").matches(it) }
-    ?: ""
+val cleartextHostList: List<String> =
+    listOfNotNull(cleartextHostOf(mediaServerHost), cleartextHostOf(webDavServerUrl)).distinct()
 
-/** Writes res/xml/network_security_config.xml: cleartext allowed only for [cleartextHost] (none if blank). */
+/** Writes res/xml/network_security_config.xml: cleartext allowed only for [cleartextHosts] (none if empty). */
 abstract class NetworkSecurityConfigTask : DefaultTask() {
-    @get:Input abstract val cleartextHost: Property<String>
+    @get:Input abstract val cleartextHosts: ListProperty<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun generate() {
-        val host = cleartextHost.get()
-        val domainConfig = if (host.isBlank()) "" else """
-            |    <domain-config cleartextTrafficPermitted="true">
-            |        <domain includeSubdomains="false">$host</domain>
-            |    </domain-config>
-            |""".trimMargin()
+        val hosts = cleartextHosts.get()
+        val domainConfig = if (hosts.isEmpty()) "" else buildString {
+            append("    <domain-config cleartextTrafficPermitted=\"true\">\n")
+            hosts.forEach { append("        <domain includeSubdomains=\"false\">$it</domain>\n") }
+            append("    </domain-config>\n")
+        }
         val file = outputDir.file("xml/network_security_config.xml").get().asFile
         file.parentFile.mkdirs()
         file.writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<network-security-config>\n$domainConfig</network-security-config>\n")
@@ -66,10 +67,9 @@ abstract class NetworkSecurityConfigTask : DefaultTask() {
 }
 
 val networkSecurityConfig = tasks.register<NetworkSecurityConfigTask>("generateNetworkSecurityConfig") {
-    cleartextHost.set(mediaServerCleartextHost)
+    cleartextHosts.set(cleartextHostList)
     outputDir.set(layout.buildDirectory.dir("generated/networkSecurityConfig"))
 }
-
 android {
     namespace = "com.grant.freestreaminghub"
     compileSdk {
