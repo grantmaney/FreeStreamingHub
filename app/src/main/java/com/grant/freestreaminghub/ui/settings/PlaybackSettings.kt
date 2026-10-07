@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,30 +26,48 @@ import com.grant.freestreaminghub.data.CaptionBackground
 import com.grant.freestreaminghub.data.PlaybackPrefs
 import com.grant.freestreaminghub.ui.theme.Hub
 import com.grant.freestreaminghub.ui.theme.Manrope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.onFocusChanged
+import com.grant.freestreaminghub.ui.components.SoundFx
 
 /**
- * Player settings. Each pill shows its current value; OK steps to the next option
+ * Playback & sounds: a list of rows. OK flips a switch or steps to the next option
  * (e.g. Size: Medium -> Large). The preview shows exactly how captions will look.
  */
 @Composable
-fun PlaybackSettings(prefs: PlaybackPrefs, onChange: ((PlaybackPrefs) -> PlaybackPrefs) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Playback", style = MaterialTheme.typography.headlineSmall)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SettingPill("UI sounds", if (prefs.uiSounds) "On" else "Off", prefs.uiSounds) { onChange { it.copy(uiSounds = !it.uiSounds) } } }
-            item { SettingPill("Auto-play next", if (prefs.autoplayNext) "On" else "Off", prefs.autoplayNext) { onChange { it.copy(autoplayNext = !it.autoplayNext) } } }
-            item { SettingPill("Captions", if (prefs.captionsOn) "On" else "Off", prefs.captionsOn) { onChange { it.copy(captionsOn = !it.captionsOn) } } }
-            item { SettingPill("Size", prefs.captionSize.label) { onChange { it.copy(captionSize = it.captionSize.next()) } } }
-            item { SettingPill("Text color", prefs.captionColor.label) { onChange { it.copy(captionColor = it.captionColor.next()) } } }
-            item { SettingPill("Background", prefs.captionBackground.label) { onChange { it.copy(captionBackground = it.captionBackground.next()) } } }
-        }
+fun PlaybackSettings(prefs: PlaybackPrefs, onChange: ((PlaybackPrefs) -> PlaybackPrefs) -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(top = 40.dp, bottom = 40.dp, end = 48.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Playback & sounds", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
+        GroupLabel("GENERAL")
+        SettingRow("UI sounds", "Soft clicks as you move and select", on = prefs.uiSounds) { onChange { it.copy(uiSounds = !it.uiSounds) } }
+        SettingRow("Auto-play next classic", "Counts down 5 seconds after a film ends", on = prefs.autoplayNext) { onChange { it.copy(autoplayNext = !it.autoplayNext) } }
+        GroupLabel("CAPTIONS (CLASSICS)")
         CaptionPreview(prefs)
-        Text(
-            "Auto-play counts down 5 seconds, then starts the next classic. Captions apply to classics that play in this app.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Hub.TextFaint,
-        )
+        SettingRow("Captions", on = prefs.captionsOn) { onChange { it.copy(captionsOn = !it.captionsOn) } }
+        SettingRow("Size", value = prefs.captionSize.label) { onChange { it.copy(captionSize = it.captionSize.next()) } }
+        SettingRow("Text color", value = prefs.captionColor.label) { onChange { it.copy(captionColor = it.captionColor.next()) } }
+        SettingRow("Background", value = prefs.captionBackground.label) { onChange { it.copy(captionBackground = it.captionBackground.next()) } }
     }
+}
+
+@Composable
+private fun GroupLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
 }
 
 private inline fun <reified T : Enum<T>> T.next(): T {
@@ -59,23 +75,47 @@ private inline fun <reified T : Enum<T>> T.next(): T {
     return all[(ordinal + 1) % all.size]
 }
 
+/** One setting: label (and an optional hint) on the left; a switch or the current value on the right. */
 @Composable
-private fun SettingPill(label: String, value: String, on: Boolean = false, onClick: () -> Unit) {
+private fun SettingRow(label: String, hint: String? = null, on: Boolean? = null, value: String? = null, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        onClick = { SoundFx.select(); onClick() },
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) SoundFx.move()
+            },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Hub.SurfaceHigh,
+            containerColor = Hub.Surface,
             contentColor = Hub.Text,
             focusedContainerColor = Hub.Text,
             focusedContentColor = Hub.Ink,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$label  ", style = MaterialTheme.typography.titleSmall)
-            Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = if (on) Hub.Mint else Color.Unspecified)
+        Row(Modifier.padding(horizontal = 22.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (focused) Hub.Ink.copy(alpha = 0.6f) else Hub.TextFaint) }
+            }
+            when {
+                on != null -> Switch(on)
+                value != null -> Text("$value  ›", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold))
+            }
         }
+    }
+}
+
+/** A small drawn on/off switch; the knob slides and the track turns mint when on. */
+@Composable
+private fun Switch(on: Boolean) {
+    val x by animateDpAsState(if (on) 20.dp else 0.dp, tween(180), label = "knob")
+    val track by animateColorAsState(if (on) Hub.Mint else Hub.TextFaint.copy(alpha = 0.5f), tween(180), label = "track")
+    Box(Modifier.size(width = 46.dp, height = 26.dp).background(track, RoundedCornerShape(50)).padding(3.dp)) {
+        Box(Modifier.offset(x = x).size(20.dp).background(Color.White, CircleShape))
     }
 }
 
@@ -84,7 +124,7 @@ private fun SettingPill(label: String, value: String, on: Boolean = false, onCli
 private fun CaptionPreview(prefs: PlaybackPrefs) {
     Box(
         Modifier
-            .width(560.dp)
+            .fillMaxWidth()
             .height(120.dp)
             .background(Brush.linearGradient(listOf(Color(0xFF3A3F55), Color(0xFF1B1E2A), Color(0xFF4B3B2F))), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.BottomCenter,
