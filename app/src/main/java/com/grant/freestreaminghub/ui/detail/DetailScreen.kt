@@ -38,10 +38,8 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.HubApp
-import com.grant.freestreaminghub.data.MyService
 import com.grant.freestreaminghub.data.TmdbDetail
-import com.grant.freestreaminghub.data.WatchGroup
-import com.grant.freestreaminghub.data.covers
+import com.grant.freestreaminghub.data.rankChoices
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.WatchOption
 import com.grant.freestreaminghub.data.WatchProvider
@@ -160,11 +158,17 @@ private fun DetailContent(
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
     val myServices by HubApp.settings.myServices.collectAsStateWithLifecycle(initialValue = emptyList())
     val onWatchlist by viewModel.onWatchlist.collectAsStateWithLifecycle()
-    // Where episodes open: free first, then a service you have, then whatever is listed first.
-    val best = remember(state.watchGroups, myServices) { pickBest(state.watchGroups, myServices) }
-    val bestGroup = best?.first
-    val bestProvider = best?.second
     fun pkg(p: WatchProvider) = StreamingApps.appFor(p.name)?.packageName
+    // Rent/buy prices for movies (a show's prices are per season or episode, so they're left out).
+    val priceLinks = links?.takeIf { state.mediaType == "movie" }
+    fun rentPrice(p: WatchProvider) = pkg(p)?.let { priceLinks?.price(it, "rent") }
+    fun buyPrice(p: WatchProvider) = pkg(p)?.let { priceLinks?.price(it, "buy") }
+    // Every way to watch, best first. The top one is what Play (and episodes) open.
+    val choices = remember(state.watchGroups, myServices, priceLinks) {
+        rankChoices(state.watchGroups, myServices) { p -> (rentPrice(p) ?: buyPrice(p))?.value }
+    }
+    val bestChoice = choices.firstOrNull()
+    val bestProvider = bestChoice?.provider
     val bestLink = bestProvider?.let { p -> pkg(p)?.let { links?.forApp(it) } }
     // If this title was started before, Play becomes "Continue" with the same service and episode.
     val started by viewModel.started.collectAsStateWithLifecycle()
@@ -253,8 +257,8 @@ private fun DetailContent(
                             PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
                                 play(gp.second, link, ep)
                             }
-                        } else if (bestProvider != null && bestGroup != null) {
-                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }) {
+                        } else if (bestProvider != null && bestChoice != null) {
+                            PlayButton(bestProvider, bestChoice.option, bestLink, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }) {
                                 play(bestProvider, bestLink, null)
                             }
                         }
@@ -265,10 +269,14 @@ private fun DetailContent(
                 }
                 item(key = "where") {
                     WhereToWatch(
-                        groups = state.watchGroups,
-                        myServices = myServices,
-                        autoFocusFirst = false,
-                        onProviderClick = { p, _ -> play(p, pkg(p)?.let { links?.forApp(it) }, null) },
+                        choices = if (state.watchGroups == null) null else choices,
+                        priceText = { c ->
+                            listOfNotNull(
+                                rentPrice(c.provider)?.label?.let { "Rent $it" },
+                                buyPrice(c.provider)?.label?.let { "Buy $it" },
+                            ).joinToString(" · ").ifEmpty { null }
+                        },
+                        onChoiceClick = { c -> play(c.provider, pkg(c.provider)?.let { links?.forApp(it) }, null) },
                         onTopRowFocused = { scope.launch { listState.animateScrollToItem(0) } },
                     )
                 }
@@ -421,7 +429,7 @@ private fun PlayButton(
     val verb = verbOverride ?: if (option == WatchOption.RentOrBuy) "Rent or buy" else "Play"
     PrimaryButton("\u25B6  $verb on $appName", onClick, Modifier.focusRequester(focus))
     val notes = buildList {
-        link?.price?.formatted?.let { add("from $it") }
+        link?.price?.label?.let { add("from $it") }
         if (link?.expiresSoon == true) {
             val date = link.expiresOn?.let {
                 Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -446,15 +454,6 @@ private fun WatchlistButton(on: Boolean, focusFirst: Boolean, onClick: () -> Uni
     val focus = remember { FocusRequester() }
     if (focusFirst) LaunchedEffect(Unit) { focus.requestFocus() }
     SecondaryButton(if (on) "\u2713  On watchlist" else "+  Watchlist", onClick, Modifier.focusRequester(focus))
-}
-
-/** The best way to watch: a free option, else one of the viewer's services, else the first listed. */
-private fun pickBest(groups: List<WatchGroup>?, mine: List<MyService>): Pair<WatchGroup, WatchProvider>? {
-    if (groups.isNullOrEmpty()) return null
-    val free = groups.firstOrNull { it.option == WatchOption.Free || it.option == WatchOption.FreeWithAds }
-    free?.providers?.firstOrNull()?.let { return free to it }
-    for (g in groups) g.providers.firstOrNull { mine.covers(it) }?.let { return g to it }
-    return groups.first() to groups.first().providers.first()
 }
 
 /** e.g. "2025  ·  ★ 7.8  ·  2h 5m  ·  Action, Comedy". Missing parts are skipped. */

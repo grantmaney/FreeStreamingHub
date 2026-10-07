@@ -1,162 +1,171 @@
 package com.grant.freestreaminghub.ui.detail
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.Glow
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import com.grant.freestreaminghub.data.MyService
 import com.grant.freestreaminghub.data.TmdbImages
-import com.grant.freestreaminghub.data.covers
-import com.grant.freestreaminghub.data.WatchGroup
+import com.grant.freestreaminghub.data.WatchChoice
 import com.grant.freestreaminghub.data.WatchOption
-import com.grant.freestreaminghub.data.WatchProvider
+import com.grant.freestreaminghub.ui.components.Badge
+import com.grant.freestreaminghub.ui.components.SecondaryButton
+import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
 
-private val LogoShape = RoundedCornerShape(14.dp)
+/** Rows shown before "More options"; most titles fit, long rent/buy lists fold away. */
+private const val SHOWN_AT_FIRST = 5
+
+private val RowShape = RoundedCornerShape(14.dp)
 
 /**
- * "Where to watch": one row per way of watching (Free, Free with ads, Stream, Rent or buy),
- * each with the services' app logos. The first logo takes focus when it appears, so OK on the
- * remote immediately picks the cheapest option (groups are ordered Free first).
+ * "Where to watch": every way to watch, one line each, best first (the same choice as the Play
+ * button), e.g. "✓ Included with Hulu", "Free with ads on Tubi", "Rent $3.99 · Buy $14.99 on
+ * Prime Video". Long lists show the first few and a "More options" button for the rest.
  */
 @Composable
 fun WhereToWatch(
-    groups: List<WatchGroup>?,
-    myServices: List<MyService>,
-    /** Focus the first logo when the page opens (used when there's no Play button). */
-    autoFocusFirst: Boolean,
-    onProviderClick: (WatchProvider, WatchOption) -> Unit,
+    /** Ranked choices; null if they couldn't be loaded. */
+    choices: List<WatchChoice>?,
+    /** "Rent $3.99 · Buy $14.99" for a rent/buy choice when prices are known, else null. */
+    priceText: (WatchChoice) -> String?,
+    onChoiceClick: (WatchChoice) -> Unit,
     onTopRowFocused: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Where to watch", color = Color.White, fontSize = 24.sp, modifier = Modifier.padding(start = 48.dp))
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    // After "More options", focus moves to the first newly shown row (the button disappears).
+    val firstMoreFocus = remember { FocusRequester() }
+    Column(modifier = modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Where to watch", color = Color.White, fontSize = 24.sp, modifier = Modifier.padding(bottom = 4.dp))
         when {
-            groups == null -> Note("Couldn't load streaming options right now.")
-            groups.isEmpty() -> Note("Not available to stream, rent, or buy in the US right now.")
-            else -> groups.forEachIndexed { groupIndex, group ->
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    // Coming back up to the first row: let the screen scroll back to the title.
-                    modifier = if (groupIndex == 0) {
-                        Modifier.onFocusChanged { if (it.hasFocus) onTopRowFocused() }
-                    } else {
-                        Modifier
-                    },
-                ) {
-                    Text(
-                        text = group.option.label,
-                        color = Hub.TextDim,
-                        fontSize = 16.sp,
-                        modifier = Modifier
-                            .padding(start = 48.dp, top = 30.dp)
-                            .width(120.dp),
+            choices == null -> Note("Couldn't load streaming options right now.")
+            choices.isEmpty() -> Note("Not available to stream, rent, or buy in the US right now.")
+            else -> {
+                val shown = if (expanded) choices else choices.take(SHOWN_AT_FIRST)
+                shown.forEachIndexed { index, choice ->
+                    ChoiceRow(
+                        choice = choice,
+                        text = choiceText(choice, priceText(choice)),
+                        isBest = index == 0,
+                        onClick = { onChoiceClick(choice) },
+                        modifier = when (index) {
+                            0 -> Modifier.onFocusChanged { if (it.hasFocus) onTopRowFocused() }
+                            SHOWN_AT_FIRST -> Modifier.focusRequester(firstMoreFocus)
+                            else -> Modifier
+                        },
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        // The viewer's own services go first in each group.
-                        val ordered = group.providers.sortedByDescending { myServices.covers(it) }
-                        itemsIndexed(ordered, key = { _, p -> p.id }) { index, provider ->
-                            val isFirst = groupIndex == 0 && index == 0
-                            val firstFocus = remember { FocusRequester() }
-                            if (isFirst && autoFocusFirst) {
-                                // Runs once this card is on screen, so its FocusRequester is attached.
-                                LaunchedEffect(Unit) { firstFocus.requestFocus() }
-                            }
-                            ProviderCard(
-                                provider = provider,
-                                isMine = myServices.covers(provider),
-                                onClick = { onProviderClick(provider, group.option) },
-                                modifier = if (isFirst) Modifier.focusRequester(firstFocus) else Modifier,
-                            )
-                        }
-                    }
+                }
+                val hidden = choices.size - shown.size
+                if (hidden > 0) {
+                    SecondaryButton("More options ($hidden)  ▾", { expanded = true }, Modifier.padding(top = 4.dp))
+                }
+                if (expanded && choices.size > SHOWN_AT_FIRST) {
+                    LaunchedEffect(Unit) { runCatching { firstMoreFocus.requestFocus() } }
                 }
             }
         }
         // TMDB's provider data comes from JustWatch, and their terms ask for this credit.
-        Text(
-            "Streaming availability data from JustWatch",
-            color = Hub.TextFaint,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(start = 48.dp),
-        )
+        Text("Streaming availability data from JustWatch", color = Hub.TextFaint, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
-/** A focusable app logo with the service's name underneath. */
+/** The words for one line, e.g. "✓ Included with Hulu" or "Rent $3.99 on Apple TV". */
+private fun choiceText(choice: WatchChoice, price: String?): String {
+    val name = choice.provider.name
+    return when (choice.option) {
+        // The tick marks your own services; other subscriptions read the same, but dimmer.
+        WatchOption.Subscription -> if (choice.isMine) "✓  Included with $name" else "Included with $name"
+        WatchOption.Free -> "Free on $name"
+        WatchOption.FreeWithAds -> "Free with ads on $name"
+        WatchOption.RentOrBuy -> "${price ?: "Rent or buy"} on $name"
+    }
+}
+
+/** One focusable line: service logo, what it costs, and a "Best" tag on the top choice. */
 @Composable
-private fun ProviderCard(provider: WatchProvider, isMine: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(88.dp)) {
-        Card(
-            onClick = onClick,
-            modifier = modifier
-                .size(72.dp)
-                // Green ring = a service you have (picked in Settings).
-                .then(if (isMine) Modifier.border(BorderStroke(3.dp, Hub.Mint), LogoShape) else Modifier),
-            shape = CardDefaults.shape(LogoShape),
-            scale = CardDefaults.scale(focusedScale = 1.12f),
-            border = CardDefaults.border(
-                focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = LogoShape),
-            ),
-            glow = CardDefaults.glow(
-                focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.35f), elevation = 12.dp),
-            ),
+private fun ChoiceRow(choice: WatchChoice, text: String, isBest: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = { SoundFx.select(); onClick() },
+        modifier = modifier
+            .width(620.dp)
+            .onFocusChanged {
+                if (it.isFocused && !focused) SoundFx.move()
+                focused = it.isFocused
+            },
+        shape = ClickableSurfaceDefaults.shape(RowShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Hub.Text.copy(alpha = 0.08f),
+            contentColor = Hub.Text,
+            focusedContainerColor = Hub.Text,
+            focusedContentColor = Hub.Ink,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(PaddingValues(horizontal = 12.dp, vertical = 10.dp)),
         ) {
             AsyncImage(
-                model = TmdbImages.logo(provider.logoPath),
-                contentDescription = provider.name,
+                model = TmdbImages.logo(choice.provider.logoPath),
+                contentDescription = null, // The name is in the text next to it.
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(Hub.SurfaceHigh),
             )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                // Your services stand out in mint, like the green ticks elsewhere.
+                color = when {
+                    focused -> Color.Unspecified
+                    choice.option != WatchOption.Subscription -> Color.Unspecified
+                    choice.isMine -> Hub.Mint
+                    else -> Hub.TextDim
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (isBest) {
+                Badge("BEST", color = if (focused) Hub.Ink else Hub.Mint, textColor = if (focused) Hub.Text else Hub.Ink)
+            }
         }
-        Text(
-            text = if (isMine) "✓ ${provider.name}" else provider.name,
-            color = if (isMine) Hub.Mint else Hub.TextDim,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
-        )
     }
 }
 
 @Composable
 private fun Note(text: String) {
-    Text(text, color = Hub.TextDim, fontSize = 16.sp, modifier = Modifier.padding(start = 48.dp))
+    Text(text, color = Hub.TextDim, fontSize = 16.sp)
 }

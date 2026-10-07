@@ -83,6 +83,8 @@ Each phase ends with something that works, checked on the emulator during develo
 ## Status (update after every session)
 - **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
 - **Done (latest first):**
+  - Where to watch as a ranked list (2026-10-07): one line per option, best first and matching Play ("✓ Included with Hulu" → free → free with ads → rent/buy cheapest first with prices from the availability API, movies only → other subscriptions); BEST tag; "More options (N)" after 5. Play now prefers your own service over a free one
+  - Rolled back to the 9am state (2026-10-07, 09645f7): Grant's call. Today's Sandbox Mode, player load errors, Jellyfin client and WebDAV drive were reverted; they stay in git history (1f87fa5..facfb73) if wanted later
   - Overnight 2026-10-06/07 (f654596 … 085ab1a):
     - Sports: live scores every 30 s, big scoreboards (54sp scores, gold flash on change), "Updated Xs ago"; favorite teams ("Your teams" row, stars, Follow in the game dialog); schedule cached on disk; fixed missing US evening games (UTC date bug) and games stuck "live" after they ended
     - Player v3: Apple-TV-style timeline with scrub preview and "Ends at", accelerating skip, skip bubble that adds up, Down = info/subtitles/speed panel, captions drawn on top and lifted above controls, Back steps out one level, Up next countdown, auto-play resumes started films

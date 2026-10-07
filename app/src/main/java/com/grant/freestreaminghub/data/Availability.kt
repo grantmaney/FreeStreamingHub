@@ -21,7 +21,13 @@ import java.io.File
 data class SaService(val id: String, val name: String)
 
 @Serializable
-data class SaPrice(val formatted: String? = null)
+data class SaPrice(val amount: String? = null, val currency: String? = null, val formatted: String? = null) {
+    /** "$5.99" for US prices, else the API's own text (e.g. "5.99 EUR"). */
+    val label: String? get() = if (currency == "USD" && amount != null) "\$$amount" else formatted
+
+    /** The number, for sorting cheapest first. */
+    val value: Double? get() = amount?.toDoubleOrNull()
+}
 
 @Serializable
 data class SaOption(
@@ -79,6 +85,13 @@ class TitleLinks(private val show: SaShow) {
 
     /** The best option for this title in the app with [pkg], or null. */
     fun forApp(pkg: String): SaOption? = show.streamingOptions[COUNTRY].forApp(pkg)
+
+    /** The lowest price to "rent" or "buy" this title in the app with [pkg], or null if unknown. */
+    fun price(pkg: String, type: String): SaPrice? =
+        show.streamingOptions[COUNTRY].orEmpty()
+            .filter { it.type == type && StreamingApps.appFor(it.service.name)?.packageName == pkg }
+            .mapNotNull { it.price }
+            .minByOrNull { it.value ?: Double.MAX_VALUE }
 
     /**
      * Link for one episode in the app with [pkg]. Seasons are matched by position (the API's
