@@ -76,7 +76,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -205,6 +207,32 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     fun setCaptions(on: Boolean) {
         viewModelScope.launch { HubApp.settings.updatePlayback { it.copy(captionsOn = on) } }
     }
+
+    /** The player couldn't load or play the video: swap it for the error message. */
+    fun playbackFailed(e: PlaybackException) {
+        _error.value = describe(e)
+    }
+}
+
+/** A short, readable reason for a playback failure, with the code for looking it up. */
+@OptIn(UnstableApi::class)
+private fun describe(e: PlaybackException): String {
+    val http = generateSequence(e.cause) { it.cause }
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+        .firstOrNull()
+    return when {
+        http != null -> when (http.responseCode) {
+            404, 410 -> "The stream wasn't found on the server (HTTP ${http.responseCode})."
+            401, 403, 412 -> "The server refused the request (HTTP ${http.responseCode})."
+            else -> "The server returned an error (HTTP ${http.responseCode})."
+        }
+        e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't connect to the server."
+        e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+            e.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+            e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "This link isn't a video the player can read (it may be a web page)."
+        else -> "Playback error: ${e.errorCodeName}"
+    }
 }
 
 @Composable
@@ -219,7 +247,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
         val err = error
         when {
             err != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Couldn't play this film.", style = MaterialTheme.typography.headlineSmall)
+                Text(if (n?.stream != null) "Couldn't play this stream." else "Couldn't play this film.", style = MaterialTheme.typography.headlineSmall)
                 Text(err, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint)
                 Spacer(Modifier.height(16.dp))
                 PrimaryButton("Back", onExit)
@@ -227,7 +255,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
             n == null -> Spinner(Modifier.align(Alignment.Center))
             // Keyed on the film so a fresh ExoPlayer is built for each one in the queue.
             else -> key(n.detail.item.id) {
-                Player(n, prefs, nextTitle, onNext = viewModel::playNext, onToggleCaptions = { viewModel.setCaptions(!prefs.captionsOn) }, onExit = onExit)
+                Player(n, prefs, nextTitle, onNext = viewModel::playNext, onToggleCaptions = { viewModel.setCaptions(!prefs.captionsOn) }, onError = viewModel::playbackFailed, onExit = onExit)
             }
         }
     }
@@ -244,6 +272,7 @@ private fun Player(
     nextTitle: String?,
     onNext: () -> Unit,
     onToggleCaptions: () -> Unit,
+    onError: (PlaybackException) -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -359,6 +388,7 @@ private fun Player(
                 ended = state == Player.STATE_ENDED
                 if (ended) save()
             }
+            override fun onPlayerError(error: PlaybackException) { onError(error) }
         }
         player.addListener(listener)
         val observer = LifecycleEventObserver { _, event ->

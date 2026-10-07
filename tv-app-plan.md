@@ -84,6 +84,7 @@ Each phase ends with something that works, checked on the emulator during develo
 ## Status (update after every session)
 - **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
 - **Done (latest first):**
+  - Player shows load errors (2026-10-07): when a stream or film fails to load (HTTP error, no connection, not a video), the player shows "Couldn't play this stream/film" with the reason and a Back button instead of a black screen
   - Developer Sandbox Mode (2026-10-07): OkHttp-backed Media3 data source + HLS module; `HeaderInterceptor` adds client headers only on `SANDBOX_HOST` (checked on every redirect hop); `PlayerRoute` takes `streamUrl`/`streamTitle` and reuses the player UI (labelled STREAM, not saved to Continue watching); unit tests for redirects (same-host keeps headers, cross-host drops them, blank host sends none); verified on the emulator with the Mux public HLS test stream
     - Set the host in `local.properties` as `SANDBOX_HOST=<host>` or pass `-PSANDBOX_HOST=<host>` to Gradle
     - Launch (debug build): `adb shell am start -S -n com.grant.freestreaminghub/.MainActivity --es sandbox_url <url> --es sandbox_title <title>`
