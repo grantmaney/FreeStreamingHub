@@ -56,6 +56,10 @@ class WebDavIndex(
     suspend fun findMovie(titles: List<String>, year: Int?): IndexedVideo? =
         TitleMatcher.bestMovieMatch(videos(), titles, year)
 
+    /** Every episode of a show on the drive, as (season, episode) → file. Empty if none (or no drive). */
+    suspend fun findEpisodes(titles: List<String>, year: Int?): Map<Pair<Int, Int>, IndexedVideo> =
+        TitleMatcher.episodeMatches(videos(), titles, year)
+
     /** All indexed videos. Builds the index first if there isn't one yet; empty if that fails. */
     suspend fun videos(): List<IndexedVideo> {
         val current = mutex.withLock { snapshot ?: readFromDisk()?.also { snapshot = it } }

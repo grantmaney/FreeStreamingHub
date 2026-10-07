@@ -74,6 +74,10 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val _driveMatch = MutableStateFlow<IndexedVideo?>(null)
     val driveMatch: StateFlow<IndexedVideo?> = _driveMatch.asStateFlow()
 
+    /** A show's episodes on the drive, as (season, episode) → file; empty for movies or with no drive. */
+    private val _driveEpisodes = MutableStateFlow<Map<Pair<Int, Int>, IndexedVideo>>(emptyMap())
+    val driveEpisodes: StateFlow<Map<Pair<Int, Int>, IndexedVideo>> = _driveEpisodes.asStateFlow()
+
     private val _episodes = MutableStateFlow<EpisodesUiState>(EpisodesUiState.Loading)
     val episodes: StateFlow<EpisodesUiState> = _episodes.asStateFlow()
 
@@ -140,16 +144,22 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         }
     }
 
-    /** Sets [driveMatch] if the drive has this movie. Quiet on failure: no drive, no button. */
-    private fun findOnDrive(detail: TmdbDetail) {
+    /**
+     * Looks for this title on the drive: the movie's file ([driveMatch]) or, for a show, every episode
+     * at once ([driveEpisodes]), so switching seasons needs no new lookup. Quiet on failure: no drive, no button.
+     */
+    private fun findOnDrive(detail: TmdbDetail, isTv: Boolean) {
         val index = WebDavIndex.shared ?: return
         viewModelScope.launch {
-            val titles = listOfNotNull(detail.title, detail.originalTitle).distinct()
-            _driveMatch.value = try {
-                index.findMovie(titles, detail.year?.toIntOrNull())
+            val year = detail.year?.toIntOrNull()
+            try {
+                if (isTv) {
+                    _driveEpisodes.value = index.findEpisodes(listOfNotNull(detail.name, detail.originalName).distinct(), year)
+                } else {
+                    _driveMatch.value = index.findMovie(listOfNotNull(detail.title, detail.originalTitle).distinct(), year)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                null
             }
         }
     }
@@ -176,8 +186,8 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                     if (_links.value == null) {
                         viewModelScope.launch { _links.value = Availability.links(HubApp.appContext, route.mediaType, route.id) }
                     }
-                    // Look for the movie on the drive in the background; the page never waits for it.
-                    if (!isTv) findOnDrive(loaded)
+                    // Look for it on the drive in the background; the page never waits for it.
+                    findOnDrive(loaded, isTv)
                     // Start TV shows on season 1 (or the first listed if there's no season 1).
                     if (isTv) loaded.defaultSeason()?.let { selectSeason(it) }
                     DetailUiState.Success(loaded, route.mediaType, providers.await())

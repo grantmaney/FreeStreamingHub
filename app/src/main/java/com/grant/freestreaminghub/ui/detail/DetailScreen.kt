@@ -189,6 +189,7 @@ private fun DetailContent(
     // The movie's file on the drive. Its button goes first and takes focus, but only if the match
     // arrives right as the page opens; a late match appears without pulling focus from where you are.
     val driveMatch by viewModel.driveMatch.collectAsStateWithLifecycle()
+    val driveEpisodes by viewModel.driveEpisodes.collectAsStateWithLifecycle()
     val driveFocus = remember { FocusRequester() }
     val openedAt = rememberSaveable { System.currentTimeMillis() }
     var didFocusDrive by rememberSaveable { mutableStateOf(false) }
@@ -313,14 +314,22 @@ private fun DetailContent(
                             seasons = detail.seasons,
                             selectedSeason = selectedSeason,
                             episodes = episodes,
+                            onDrive = driveEpisodes.keys,
                             playHint = when {
+                                driveEpisodes.keys.any { it.first == selectedSeason } ->
+                                    "PLAY IN HUB episodes play right here" + (bestProvider?.let { "; others open ${it.name}" } ?: "")
                                 bestProvider == null -> "Not available to stream right now"
                                 links != null -> "OK plays the episode on ${bestProvider.name}"
                                 else -> "OK opens ${bestProvider.name}"
                             },
                             onSeasonClick = viewModel::selectSeason,
                             onEpisodeClick = { ep ->
-                                if (bestProvider != null) {
+                                // An episode on the drive plays here; the rest open the streaming app as before.
+                                val file = driveEpisodes[ep.seasonNumber to ep.episodeNumber]
+                                if (file != null) {
+                                    val label = listOfNotNull("S${ep.seasonNumber} E${ep.episodeNumber}", ep.name.ifBlank { null })
+                                    onPlayFromDrive(file, (listOf(detail.displayTitle) + label).joinToString("  ·  "))
+                                } else if (bestProvider != null) {
                                     val link = pkg(bestProvider)?.let { links?.forEpisode(it, ep.seasonNumber, ep.episodeNumber) }
                                     play(bestProvider, link, ep.seasonNumber to ep.episodeNumber)
                                 }

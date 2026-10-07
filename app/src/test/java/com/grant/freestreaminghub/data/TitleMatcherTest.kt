@@ -73,6 +73,65 @@ class TitleMatcherTest {
         assertTrue(TitleMatcher.isMovieMatch(file, listOf("Amélie", "Le Fabuleux Destin d'Amélie Poulain"), 2001))
     }
 
+    // ---- TV episodes ----
+
+    private fun episode(path: String) = TitleMatcher.parseEpisode(path)
+
+    @Test
+    fun readsSeasonAndEpisodeTags() {
+        assertEquals(2, episode("/TV/Severance.S02E03.1080p.mkv")!!.season)
+        assertEquals(3..3, episode("/TV/Severance.S02E03.1080p.mkv")!!.episodes)
+        assertEquals(3..3, episode("/TV/Severance - s2e3 - Who Is Alive.mkv")!!.episodes)
+        assertEquals(7..7, episode("/TV/The Office (US) - 3x07.mkv")!!.episodes)
+        assertEquals(1..2, episode("/TV/Lost.S01E01E02.mkv")!!.episodes)
+        assertEquals(1..2, episode("/TV/Lost.S01E01-E02.Pilot.mkv")!!.episodes)
+    }
+
+    @Test
+    fun resolutionsAndCodecsAreNotEpisodeTags() {
+        assertNull(episode("/Movies/Heat.1995.1920x1080.mkv"))
+        assertNull(episode("/Movies/Dune (2021).x264.mkv"))
+        assertEquals(3..3, episode("/TV/Severance.S02E03.1920x1080.x264.mkv")!!.episodes)
+    }
+
+    @Test
+    fun readsTheShowFromTheFileNameOrItsFolder() {
+        assertEquals(listOf("Severance" to null), episode("/Severance.S02E03.mkv")!!.names)
+        // Only the folders name the show: skip "Season 2" and use "Severance (2022)".
+        assertEquals(listOf("Severance" to 2022), episode("/TV/Severance (2022)/Season 2/S02E03.mkv")!!.names)
+        assertEquals(
+            listOf("Doctor Who" to null, "Doctor Who" to 2005),
+            episode("/TV/Doctor Who (2005)/Series 01/Doctor.Who.S01E01.mkv")!!.names,
+        )
+        assertEquals("The Office", episode("/TV/The Office (US)/S03/The Office (US) - 3x07.mkv")!!.names.first().first)
+    }
+
+    @Test
+    fun showYearsMustAgreeWithinOne() {
+        val newWho = episode("/TV/Doctor Who (2005)/Series 01/Doctor.Who.S01E01.mkv")!!
+        assertTrue(TitleMatcher.isShowMatch(newWho, listOf("Doctor Who"), 2005))
+        assertFalse("the 2005 files aren't the 1963 series", TitleMatcher.isShowMatch(newWho, listOf("Doctor Who"), 1963))
+        assertFalse(TitleMatcher.isShowMatch(newWho, listOf("Torchwood"), 2006))
+    }
+
+    @Test
+    fun episodeMatchesMapsEveryEpisodeOfTheShow() {
+        val videos = listOf(
+            IndexedVideo("a", "Severance.S01E01.720p.mkv", "/TV/Severance/Season 1/Severance.S01E01.720p.mkv", size = 1_000),
+            IndexedVideo("b", "Severance.S01E01.2160p.mkv", "/TV/Severance/Season 1/Severance.S01E01.2160p.mkv", size = 9_000),
+            IndexedVideo("c", "S02E03.mkv", "/TV/Severance (2022)/Season 2/S02E03.mkv", size = 2_000),
+            IndexedVideo("d", "Lost.S01E01E02.mkv", "/TV/Lost/Lost.S01E01E02.mkv", size = 5_000),
+            IndexedVideo("e", "Severance (2022).mkv", "/Movies/Severance (2022).mkv", size = 7_000),
+        )
+
+        val severance = TitleMatcher.episodeMatches(videos, listOf("Severance"), 2022)
+
+        assertEquals(setOf(1 to 1, 2 to 3), severance.keys)
+        assertEquals("the biggest copy wins", "b", severance[1 to 1]?.url)
+        assertEquals("c", severance[2 to 3]?.url)
+        assertEquals(setOf(1 to 1, 1 to 2), TitleMatcher.episodeMatches(videos, listOf("Lost"), 2004).keys)
+    }
+
     @Test
     fun bestMatchPrefersExactYearThenTheBiggestFile() {
         val videos = listOf(

@@ -42,6 +42,9 @@ import androidx.tv.material3.Glow
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbEpisode
+import com.grant.freestreaminghub.ui.components.Badge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.TmdbSeasonSummary
 import kotlinx.coroutines.launch
@@ -53,6 +56,7 @@ private val StillShape = RoundedCornerShape(8.dp)
  * Season picker plus a row of episode cards for the selected season.
  * Focusing an episode shows its description underneath; OK calls [onEpisodeClick].
  * [playHint] (e.g. "OK opens Hulu") tells the viewer what OK will do.
+ * [onDrive]: (season, episode) pairs that are on the WebDAV drive; their cards get a "PLAY IN HUB" badge.
  */
 @OptIn(ExperimentalTvMaterial3Api::class) // tv-material's FilterChip is still marked experimental.
 @Composable
@@ -63,6 +67,7 @@ fun Episodes(
     playHint: String,
     onSeasonClick: (Int) -> Unit,
     onEpisodeClick: (TmdbEpisode) -> Unit,
+    onDrive: Set<Pair<Int, Int>> = emptySet(),
 ) {
     // Keyed on the season so switching seasons clears the previous season's description.
     var focusedEpisode by remember(selectedSeason) { mutableStateOf<TmdbEpisode?>(null) }
@@ -108,7 +113,8 @@ fun Episodes(
         Text(
             text = focusedEpisode?.let { ep ->
                 val about = ep.overview.ifBlank { "No description for this episode." }
-                "S${ep.seasonNumber} E${ep.episodeNumber} · ${ep.name}\n$about"
+                val drive = if ((ep.seasonNumber to ep.episodeNumber) in onDrive) " · On your drive" else ""
+                "S${ep.seasonNumber} E${ep.episodeNumber} · ${ep.name}$drive\n$about"
             } ?: "Select an episode to see what it's about.",
             color = Hub.TextDim,
             fontSize = 16.sp,
@@ -136,6 +142,7 @@ fun Episodes(
                         items(episodes.episodes, key = { it.id }) { episode ->
                             EpisodeCard(
                                 episode = episode,
+                                onDrive = (episode.seasonNumber to episode.episodeNumber) in onDrive,
                                 onClick = { onEpisodeClick(episode) },
                                 onFocused = { focusedEpisode = episode },
                             )
@@ -148,7 +155,7 @@ fun Episodes(
 }
 
 @Composable
-private fun EpisodeCard(episode: TmdbEpisode, onClick: () -> Unit, onFocused: () -> Unit) {
+private fun EpisodeCard(episode: TmdbEpisode, onDrive: Boolean, onClick: () -> Unit, onFocused: () -> Unit) {
     // On focus, scroll the whole column (still + title + runtime) into view, not just the still.
     val bringIntoView = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
@@ -177,14 +184,17 @@ private fun EpisodeCard(episode: TmdbEpisode, onClick: () -> Unit, onFocused: ()
                 focusedGlow = Glow(elevationColor = Color.White.copy(alpha = 0.3f), elevation = 12.dp),
             ),
         ) {
-            AsyncImage(
-                model = TmdbImages.still(episode.stillPath),
-                contentDescription = episode.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Hub.Surface),
-            )
+            Box {
+                AsyncImage(
+                    model = TmdbImages.still(episode.stillPath),
+                    contentDescription = episode.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Hub.Surface),
+                )
+                if (onDrive) Badge("▶  PLAY IN HUB", Modifier.align(Alignment.TopStart).padding(8.dp), color = Hub.Mint)
+            }
         }
         Text(
             text = "${episode.episodeNumber}. ${episode.name}",
