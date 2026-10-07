@@ -133,7 +133,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * What's loaded in the player: the film, its local caption file, and what's queued after it.
- * [stream] is set in Developer Sandbox Mode: the player uses the OkHttp data source and doesn't save progress.
+ * [stream] is set for a media server stream: the player uses the OkHttp data source and doesn't save progress.
  */
 data class NowPlaying(
     val detail: ClassicDetail,
@@ -331,7 +331,7 @@ private fun Player(
     val scope = rememberCoroutineScope()
 
     fun save() {
-        if (now.stream != null) return // sandbox streams aren't classics; keep them out of Continue watching
+        if (now.stream != null) return // server streams aren't classics; keep them out of Continue watching
         // Read the player on the main thread (ExoPlayer requires it); only the numbers go to the background save.
         val pos = player.currentPosition
         val dur = player.duration.coerceAtLeast(0)

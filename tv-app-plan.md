@@ -84,9 +84,10 @@ Each phase ends with something that works, checked on the emulator during develo
 ## Status (update after every session)
 - **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
 - **Done (latest first):**
+  - Jellyfin client (2026-10-07): `JellyfinApiClient` (Retrofit on the media OkHttp client) with `fetchLibraryItems(collectionId, unplayedOnly)` → `MediaItemDto` list and `getStreamUrl(itemId, Direct|Hls)` for `PlayerRoute(streamUrl=...)`; auth via `Authorization: MediaBrowser Token=...` plus legacy `X-Emby-Token`, sent only to the server host (never in URLs); http:// servers allowed by a generated network security config for that one host; unit tests against a fake server. No UI yet ("Play from Server" is next)
   - Player shows load errors (2026-10-07): when a stream or film fails to load (HTTP error, no connection, not a video), the player shows "Couldn't play this stream/film" with the reason and a Back button instead of a black screen
   - Developer Sandbox Mode (2026-10-07): OkHttp-backed Media3 data source + HLS module; `HeaderInterceptor` adds client headers only on `SANDBOX_HOST` (checked on every redirect hop); `PlayerRoute` takes `streamUrl`/`streamTitle` and reuses the player UI (labelled STREAM, not saved to Continue watching); unit tests for redirects (same-host keeps headers, cross-host drops them, blank host sends none); verified on the emulator with the Mux public HLS test stream
-    - Set the host in `local.properties` as `SANDBOX_HOST=<host>` or pass `-PSANDBOX_HOST=<host>` to Gradle
+    - `SANDBOX_HOST` was renamed to `MEDIA_SERVER_HOST` for the Jellyfin client
     - The adb launch hook was removed (2026-10-07) once manual testing was done; `PlayerRoute(streamUrl=...)`, `MediaDataSources` and `HeaderInterceptor` stay as the base for a self-hosted media server client
   - Overnight 2026-10-06/07 (f654596 … 085ab1a):
     - Sports: live scores every 30 s, big scoreboards (54sp scores, gold flash on change), "Updated Xs ago"; favorite teams ("Your teams" row, stars, Follow in the game dialog); schedule cached on disk; fixed missing US evening games (UTC date bug) and games stuck "live" after they ended
@@ -112,6 +113,7 @@ Each phase ends with something that works, checked on the emulator during develo
 - **Optional keys (app works without them):**
   - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
   - SPORTSDB_KEY for a personal TheSportsDB key (the public free key is used otherwise)
+  - MEDIA_SERVER_HOST (e.g. http://192.168.1.50:8096), MEDIA_SERVER_TOKEN, and optional MEDIA_SERVER_USER_ID for the Jellyfin server
 - **Open issues:**
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
   - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)

@@ -12,24 +12,19 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * A Developer Sandbox Mode stream for the player: what to play and which headers to send with it.
+ * A stream for the player: what to play and which headers to send with it.
  * Headers only go to [allowedHosts]; every other host (CDNs, cross-host redirects) gets none.
+ * The defaults are the media server's: its auth headers, sent only to its host.
  */
 data class StreamConfig(
     val url: String,
     val title: String,
-    val headers: Map<String, String> = MediaDataSources.clientHeaders(),
-    val allowedHosts: Set<String> = MediaDataSources.sandboxAllowedHosts(),
+    val headers: Map<String, String> = MediaServer.headers(),
+    val allowedHosts: Set<String> = MediaServer.allowedHosts(),
 )
 
 @OptIn(UnstableApi::class)
 object MediaDataSources {
-
-    /** The sandbox endpoint's host, from SANDBOX_HOST at build time. Blank = no host gets the headers. */
-    val sandboxAllowedHost: String = BuildConfig.SANDBOX_HOST
-
-    fun sandboxAllowedHosts(): Set<String> =
-        sandboxAllowedHost.takeIf { it.isNotBlank() }?.let { setOf(it) } ?: emptySet()
 
     /** Client identification headers. Nothing secret, so they're safe to send to any host. */
     fun clientHeaders(): Map<String, String> = mapOf(

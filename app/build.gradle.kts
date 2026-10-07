@@ -19,9 +19,46 @@ val streamingApiKey: String = localProps.getProperty("STREAMING_API_KEY", "").tr
 val streamingApiSource: String = localProps.getProperty("STREAMING_API_SOURCE", "direct").trim()
 // Optional: personal TheSportsDB key. Blank = TheSportsDB's public free key (Sports.kt).
 val sportsDbKey: String = localProps.getProperty("SPORTSDB_KEY", "").trim()
-// Developer Sandbox Mode: the one host that gets the client headers (not a secret).
-// From local.properties, or -PSANDBOX_HOST=... on the Gradle command line. Blank = headers go nowhere.
-val sandboxHost: String = (localProps.getProperty("SANDBOX_HOST") ?: providers.gradleProperty("SANDBOX_HOST").orNull ?: "").trim()
+// Optional: self-hosted Jellyfin server. MEDIA_SERVER_HOST is its address, e.g. http://192.168.1.50:8096,
+// https://jellyfin.example.com, or a bare host/IP (= http on Jellyfin's port 8096). Blank = no media server.
+val mediaServerHost: String = localProps.getProperty("MEDIA_SERVER_HOST", "").trim()
+// Its access token (Jellyfin Dashboard → API Keys, or a user's token). Sent only to MEDIA_SERVER_HOST.
+val mediaServerToken: String = localProps.getProperty("MEDIA_SERVER_TOKEN", "").trim()
+// Optional: the Jellyfin user whose library/played state to use. Needed with a Dashboard API key
+// (which isn't tied to a user); leave blank with a user's own token.
+val mediaServerUserId: String = localProps.getProperty("MEDIA_SERVER_USER_ID", "").trim()
+
+// Android 9+ blocks plain http:// by default. If the media server is http://, allow it for that one host only.
+// (Bare hosts count as http.) The host must look like a host name or IPv4 address to be written into the XML.
+val mediaServerCleartextHost: String = mediaServerHost
+    .takeUnless { it.isBlank() || it.startsWith("https://", ignoreCase = true) }
+    ?.substringAfter("://")?.substringBefore('/')?.substringBefore(':')
+    ?.takeIf { Regex("^[A-Za-z0-9.-]+$").matches(it) }
+    ?: ""
+
+/** Writes res/xml/network_security_config.xml: cleartext allowed only for [cleartextHost] (none if blank). */
+abstract class NetworkSecurityConfigTask : DefaultTask() {
+    @get:Input abstract val cleartextHost: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val host = cleartextHost.get()
+        val domainConfig = if (host.isBlank()) "" else """
+            |    <domain-config cleartextTrafficPermitted="true">
+            |        <domain includeSubdomains="false">$host</domain>
+            |    </domain-config>
+            |""".trimMargin()
+        val file = outputDir.file("xml/network_security_config.xml").get().asFile
+        file.parentFile.mkdirs()
+        file.writeText("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<network-security-config>\n$domainConfig</network-security-config>\n")
+    }
+}
+
+val networkSecurityConfig = tasks.register<NetworkSecurityConfigTask>("generateNetworkSecurityConfig") {
+    cleartextHost.set(mediaServerCleartextHost)
+    outputDir.set(layout.buildDirectory.dir("generated/networkSecurityConfig"))
+}
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -41,7 +78,9 @@ android {
         buildConfigField("String", "TMDB_READ_TOKEN", "\"$tmdbReadToken\"")
         buildConfigField("String", "STREAMING_API_KEY", "\"$streamingApiKey\"")
         buildConfigField("String", "STREAMING_API_SOURCE", "\"$streamingApiSource\"")
-        buildConfigField("String", "SANDBOX_HOST", "\"$sandboxHost\"")
+        buildConfigField("String", "MEDIA_SERVER_HOST", "\"$mediaServerHost\"")
+        buildConfigField("String", "MEDIA_SERVER_TOKEN", "\"$mediaServerToken\"")
+        buildConfigField("String", "MEDIA_SERVER_USER_ID", "\"$mediaServerUserId\"")
         buildConfigField("String", "SPORTSDB_KEY", "\"$sportsDbKey\"")
     }
 
@@ -63,6 +102,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true   // Off by default in new projects; needed for BuildConfig fields
+    }
+}
+
+// Adds the generated network_security_config.xml to every build variant's resources.
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(networkSecurityConfig, NetworkSecurityConfigTask::outputDir)
     }
 }
 
