@@ -21,7 +21,21 @@ data class StreamConfig(
     val title: String,
     val headers: Map<String, String> = MediaServer.headers(),
     val allowedHosts: Set<String> = MediaServer.allowedHosts(),
-)
+) {
+    companion object {
+        /** A stream from [source], with that server's headers. Each server's credentials only go to its own host. */
+        fun forSource(source: StreamSource, url: String, title: String): StreamConfig = when (source) {
+            StreamSource.MediaServer -> StreamConfig(url, title)
+            StreamSource.WebDav -> StreamConfig(url, title, WebDavServer.headers(), WebDavServer.allowedHosts())
+        }
+    }
+}
+
+/**
+ * Where a stream comes from, so the player sends the right server's auth. Chosen by the screen that
+ * starts playback rather than guessed from the URL's host: two servers can share one NAS's address.
+ */
+enum class StreamSource { MediaServer, WebDav }
 
 @OptIn(UnstableApi::class)
 object MediaDataSources {

@@ -162,7 +162,7 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     init {
         val streamUrl = route.streamUrl
         if (streamUrl != null) {
-            val config = StreamConfig(url = streamUrl, title = route.streamTitle ?: "Stream")
+            val config = StreamConfig.forSource(route.streamSource, streamUrl, route.streamTitle ?: "Stream")
             val detail = ClassicDetail(ClassicItem(route.id, config.title, null), description = "", runtime = null, videoUrl = streamUrl)
             _now.value = NowPlaying(detail, captions = null, startMs = route.startMs, queue = emptyList(), stream = config)
         } else {

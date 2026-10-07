@@ -28,6 +28,16 @@ val mediaServerToken: String = localProps.getProperty("MEDIA_SERVER_TOKEN", "").
 // (which isn't tied to a user); leave blank with a user's own token.
 val mediaServerUserId: String = localProps.getProperty("MEDIA_SERVER_USER_ID", "").trim()
 
+// Optional: a WebDAV drive (NAS, Nextcloud, rclone serve webdav, ...). WEBDAV_SERVER_URL is the folder to
+// open first, e.g. https://cloud.example.com/remote.php/dav/files/grant/Movies/. Blank = no drive.
+// WEBDAV_USERNAME/WEBDAV_PASSWORD are sent as Basic auth, only to that host.
+val webDavServerUrl: String = localProps.getProperty("WEBDAV_SERVER_URL", "").trim()
+val webDavUsername: String = localProps.getProperty("WEBDAV_USERNAME", "").trim()
+val webDavPassword: String = localProps.getProperty("WEBDAV_PASSWORD", "")
+
+/** Escapes a value for a BuildConfig string literal, so a password with " or \ doesn't break the build. */
+fun String.escapeForBuildConfig(): String = replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
+
 // Android 9+ blocks plain http:// by default. If the media server is http://, allow it for that one host only.
 // (Bare hosts count as http.) The host must look like a host name or IPv4 address to be written into the XML.
 val mediaServerCleartextHost: String = mediaServerHost
@@ -82,6 +92,9 @@ android {
         buildConfigField("String", "MEDIA_SERVER_TOKEN", "\"$mediaServerToken\"")
         buildConfigField("String", "MEDIA_SERVER_USER_ID", "\"$mediaServerUserId\"")
         buildConfigField("String", "SPORTSDB_KEY", "\"$sportsDbKey\"")
+        buildConfigField("String", "WEBDAV_SERVER_URL", "\"${webDavServerUrl.escapeForBuildConfig()}\"")
+        buildConfigField("String", "WEBDAV_USERNAME", "\"${webDavUsername.escapeForBuildConfig()}\"")
+        buildConfigField("String", "WEBDAV_PASSWORD", "\"${webDavPassword.escapeForBuildConfig()}\"")
     }
 
     buildTypes {

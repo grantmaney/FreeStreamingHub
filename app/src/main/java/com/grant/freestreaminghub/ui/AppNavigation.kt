@@ -8,7 +8,9 @@ import androidx.navigation.toRoute
 import com.grant.freestreaminghub.ui.classics.ClassicDetailScreen
 import com.grant.freestreaminghub.ui.classics.ClassicsScreen
 import com.grant.freestreaminghub.ui.classics.PlayerScreen
+import com.grant.freestreaminghub.data.StreamSource
 import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.drive.DriveScreen
 import com.grant.freestreaminghub.ui.browse.BrowseScreen
 import com.grant.freestreaminghub.ui.detail.DetailScreen
 import com.grant.freestreaminghub.ui.home.HomeScreen
@@ -46,7 +48,10 @@ object ClassicsRoute
 /** [queue]: ids of the films to auto-play after this one, joined with "|". */
 data class ClassicRoute(val id: String, val queue: String = "")
 
-/** [streamUrl]: when set, plays this stream (via MediaDataSources) instead of looking up classic [id]. */
+/**
+ * [streamUrl]: when set, plays this stream (via MediaDataSources) instead of looking up classic [id].
+ * [streamSource]: whose auth headers the stream gets.
+ */
 @Serializable
 data class PlayerRoute(
     val id: String,
@@ -54,7 +59,12 @@ data class PlayerRoute(
     val queue: String,
     val streamUrl: String? = null,
     val streamTitle: String? = null,
+    val streamSource: StreamSource = StreamSource.MediaServer,
 )
+
+/** A folder on the WebDAV drive. [folderUrl] null = the drive's top folder (WEBDAV_SERVER_URL). */
+@Serializable
+data class DriveRoute(val folderUrl: String? = null)
 
 @Serializable
 data class DetailRoute(val mediaType: String, val id: Int)
@@ -85,7 +95,25 @@ fun AppNavigation() {
                 onSettingsClick = { navController.navigate(SettingsRoute) },
                 onClassicsClick = { navController.navigate(ClassicsRoute) },
                 onSportsClick = { navController.navigate(SportsRoute) },
+                onDriveClick = { navController.navigate(DriveRoute()) },
                 onClassicClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) },
+            )
+        }
+        composable<DriveRoute> {
+            DriveScreen(
+                onOpenFolder = { folder -> navController.navigate(DriveRoute(folder.url)) },
+                onPlay = { file ->
+                    navController.navigate(
+                        PlayerRoute(
+                            id = file.url,
+                            startMs = 0,
+                            queue = "",
+                            streamUrl = file.url,
+                            streamTitle = file.name.substringBeforeLast('.'),
+                            streamSource = StreamSource.WebDav,
+                        ),
+                    )
+                },
             )
         }
         composable<SportsRoute> {
