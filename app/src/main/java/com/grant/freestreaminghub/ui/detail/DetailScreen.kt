@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
@@ -76,6 +78,9 @@ import com.grant.freestreaminghub.data.TmdbCast
 import com.grant.freestreaminghub.data.TmdbItem
 import com.grant.freestreaminghub.ui.components.PosterCard
 import com.grant.freestreaminghub.ui.components.SectionTitle
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 
 @Composable
 fun DetailScreen(onItemClick: (TmdbItem) -> Unit = {}, viewModel: DetailViewModel = viewModel()) {
@@ -174,13 +179,16 @@ private fun DetailContent(
     var didFocusPlay by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // The backdrop fades back once you scroll past the top, so lower sections read cleanly.
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 } }
+    val backdropAlpha by animateFloatAsState(if (scrolled) 0.4f else 1f, tween(450), label = "backdrop")
     Box(modifier = Modifier.fillMaxSize()) {
         // Background layers stay put while the content scrolls over them.
         AsyncImage(
             model = TmdbImages.backdrop(detail.backdropPath),
             contentDescription = null, // Decorative; the title is read out below.
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = backdropAlpha },
         )
         // Scrims (dark gradients) so the text stays readable over any image.
         Box(
@@ -329,7 +337,7 @@ private fun CastRow(cast: List<TmdbCast>) {
 private fun MoreLikeThis(items: List<TmdbItem>, onItemClick: (TmdbItem) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 24.dp)) {
         SectionTitle("More like this", Modifier.padding(start = 48.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        LazyRow(modifier = Modifier.focusRestorer(), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             items(items, key = { "${it.mediaType}-${it.id}" }) { item -> PosterCard(item = item, onClick = { onItemClick(item) }) }
         }
     }

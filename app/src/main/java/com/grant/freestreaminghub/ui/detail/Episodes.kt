@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -71,18 +74,27 @@ fun Episodes(
         }
 
         if (seasons.size > 1) {
+            // Coming back up into the chips lands on the last chip used (the selected season),
+            // not whichever chip happens to sit above the focused episode.
+            val selectedChip = remember { FocusRequester() }
             LazyRow(
+                modifier = Modifier.focusRestorer(selectedChip),
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(seasons, key = { it.id }) { season ->
                     FilterChip(
+                        modifier = if (season.seasonNumber == selectedSeason) Modifier.focusRequester(selectedChip) else Modifier,
                         selected = season.seasonNumber == selectedSeason,
                         onClick = { onSeasonClick(season.seasonNumber) },
                         // Selected season: a bright fill so it stands out from the others.
                         colors = FilterChipDefaults.colors(
                             selectedContainerColor = Color.White.copy(alpha = 0.85f),
                             selectedContentColor = Color.Black,
+                            focusedContainerColor = Color.White,
+                            focusedContentColor = Color.Black,
+                            focusedSelectedContainerColor = Color.White,
+                            focusedSelectedContentColor = Color.Black,
                         ),
                     ) {
                         Text(season.name.ifBlank { "Season ${season.seasonNumber}" })
@@ -117,6 +129,7 @@ fun Episodes(
                     RowPlaceholder("No episodes listed for this season yet.")
                 } else {
                     LazyRow(
+                        modifier = Modifier.focusRestorer(),
                         contentPadding = PaddingValues(horizontal = 48.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(20.dp),
                     ) {

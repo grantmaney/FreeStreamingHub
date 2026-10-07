@@ -116,6 +116,7 @@ fun ClassicsScreen(onItemClick: (ClassicItem, String) -> Unit, viewModel: Classi
                                                 item = item,
                                                 onClick = { onItemClick(item, queueAfter(item, row.items)) },
                                                 progress = progress[item.id],
+                                                showBadge = false,
                                                 modifier = Modifier.rememberFocus("${row.title}/${item.id}", focusMemory),
                                             )
                                         }

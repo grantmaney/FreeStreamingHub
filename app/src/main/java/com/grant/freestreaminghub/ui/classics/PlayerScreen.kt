@@ -1,6 +1,5 @@
 package com.grant.freestreaminghub.ui.classics
 
-import android.graphics.Typeface
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -65,7 +64,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.SavedStateHandle
@@ -82,16 +80,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.SubtitleView
 import androidx.navigation.toRoute
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.HubApp
-import com.grant.freestreaminghub.R
 import com.grant.freestreaminghub.data.CaptionBackground
 import com.grant.freestreaminghub.data.Captions
 import com.grant.freestreaminghub.data.ClassicDetail
@@ -124,6 +119,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.grant.freestreaminghub.ui.components.SoundFx
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import androidx.media3.common.text.CueGroup
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import com.grant.freestreaminghub.ui.theme.Manrope
+import androidx.compose.ui.graphics.lerp
+import kotlinx.coroutines.flow.first
 
 /** What's loaded in the player: the film, its local caption file, and what's queued after it. */
 data class NowPlaying(val detail: ClassicDetail, val captions: Uri?, val startMs: Long, val queue: List<String>)
@@ -175,7 +176,11 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         val q = _now.value?.queue ?: return
         if (q.isEmpty()) return
         _now.value = null
-        load(q.first(), 0, q.drop(1))
+        viewModelScope.launch {
+            // A film you've already started picks up where you left off.
+            val saved = HubApp.library.progress.first().firstOrNull { it.id == q.first() && it.isResumable }
+            load(q.first(), saved?.positionMs ?: 0, q.drop(1))
+        }
     }
 
     fun setCaptions(on: Boolean) {
@@ -266,7 +271,11 @@ private fun Player(
     var scrubPresses by remember { mutableIntStateOf(0) }
     var lastScrubAt by remember { mutableLongStateOf(0L) }
     // Brief "-10 / +10" feedback when skipping with the controls hidden.
-    var skipFlash by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+    // Quick skips with the controls hidden: direction, when the streak started, and total seconds so far.
+    var skipFlash by remember { mutableStateOf<Triple<Int, Long, Int>?>(null) }
+    var lastSkipAt by remember { mutableLongStateOf(0L) }
+    // Current caption lines, drawn by Compose (on top of the controls' shading, never under it).
+    var cues by remember { mutableStateOf(emptyList<String>()) }
     val timelineFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
     val rootFocus = remember { FocusRequester() }
@@ -323,6 +332,7 @@ private fun Player(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onCues(cueGroup: CueGroup) { cues = cueGroup.cues.mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotEmpty) } }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 ended = state == Player.STATE_ENDED
@@ -390,6 +400,10 @@ private fun Player(
                 val wasHidden = !controlsVisible
                 val ok = e.key == Key.DirectionCenter || e.key == Key.Enter
                 when {
+                    // Back steps out one level: panel, then controls, then (BackHandler below) the player.
+                    // Handled here because Compose would otherwise use Back to move focus to this Box.
+                    e.key == Key.Back && panelOpen -> { panelOpen = false; true }
+                    e.key == Key.Back && controlsVisible -> { controlsVisible = false; true }
                     e.key == Key.Back -> false
                     e.key == Key.MediaPlayPause -> { playPause(); poke(); true }
                     e.key == Key.MediaFastForward -> { scrub(1); poke(); true }
@@ -399,10 +413,20 @@ private fun Player(
                     wasHidden && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight) -> {
                         val dir = if (e.key == Key.DirectionLeft) -1 else 1
                         player.seekTo((player.currentPosition + dir * 10_000).coerceAtLeast(0))
-                        skipFlash = dir to System.currentTimeMillis()
+                        val nowMs = System.currentTimeMillis()
+                        val prev = skipFlash
+                        // Presses in a row (same direction, within 1.2 s) add up in one bubble: 10, 20, 30...
+                        skipFlash = if (prev != null && prev.first == dir && nowMs - lastSkipAt < 1_200) {
+                            Triple(dir, prev.second, prev.third + 10)
+                        } else {
+                            Triple(dir, nowMs, 10)
+                        }
+                        lastSkipAt = nowMs
                         SoundFx.tick()
                         true
                     }
+                    // Down from playback goes straight to Info, subtitles & speed.
+                    wasHidden && e.key == Key.DirectionDown -> { poke(); panelOpen = true; SoundFx.move(); true }
                     wasHidden -> { poke(); true }
                     else -> { lastInteraction = System.currentTimeMillis(); false }
                 }
@@ -419,17 +443,19 @@ private fun Player(
                     isFocusable = false
                 }
             },
-            update = { view -> view.subtitleView?.let { styleCaptions(it, prefs, context, raised = controlsVisible, hidden = panelOpen) } },
+            // PlayerView's own caption layer stays hidden; Captions() below draws them.
+            update = { view -> view.subtitleView?.visibility = android.view.View.GONE },
         )
 
         if (buffering && !ended) Spinner(Modifier.align(Alignment.Center))
 
-        skipFlash?.let { (dir, at) ->
-            key(at) { SkipBubble(dir, Modifier.align(if (dir < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 140.dp)) }
+        skipFlash?.let { (dir, at, total) ->
+            key(at) { SkipBubble(dir, total, lastSkipAt, Modifier.align(if (dir < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 140.dp)) }
         }
 
         AnimatedVisibility(visible = controlsVisible, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
             Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(150.dp).background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 1f to Color.Transparent)))
                 // Top: the time of day, like a TV guide.
                 Text(
                     LocalTime.now().format(ClockFmt),
@@ -441,7 +467,7 @@ private fun Player(
                     Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f)))
+                        .background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.92f)))
                         .padding(start = 64.dp, end = 64.dp, top = 160.dp, bottom = 30.dp),
                 ) {
                     // (Shadowed text below stays readable over bright film frames.)
@@ -493,6 +519,12 @@ private fun Player(
                     }
                 }
             }
+        }
+
+        // Captions sit just above the controls while they show, and hide while the panel is open.
+        val captionLift by animateDpAsState(if (controlsVisible) 210.dp else 44.dp, tween(260), label = "captionLift")
+        if (prefs.captionsOn && !panelOpen && cues.isNotEmpty()) {
+            Captions(cues, prefs, Modifier.align(Alignment.BottomCenter).padding(bottom = captionLift))
         }
 
         AnimatedVisibility(
@@ -645,8 +677,9 @@ private fun InfoPanel(
             if (hasCaptions) {
                 Text("SUBTITLES", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f))
                 Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                    PanelOption("Off", selected = !captionsOn, modifier = Modifier.focusRequester(firstFocus), onClick = { if (captionsOn) onToggleCaptions() }, onInteract = onInteract)
-                    PanelOption("English", selected = captionsOn, onClick = { if (!captionsOn) onToggleCaptions() }, onInteract = onInteract)
+                    // The panel opens on the current choice.
+                    PanelOption("Off", selected = !captionsOn, modifier = if (!captionsOn) Modifier.focusRequester(firstFocus) else Modifier, onClick = { if (captionsOn) onToggleCaptions() }, onInteract = onInteract)
+                    PanelOption("English", selected = captionsOn, modifier = if (captionsOn) Modifier.focusRequester(firstFocus) else Modifier, onClick = { if (!captionsOn) onToggleCaptions() }, onInteract = onInteract)
                 }
             }
             Text("SPEED", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.5f))
@@ -669,8 +702,9 @@ private fun InfoPanel(
 @Composable
 private fun PanelOption(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit, onInteract: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val alpha by animateFloatAsState(if (focused) 1f else if (selected) 0.85f else 0.45f, label = "a")
-    val scale by animateFloatAsState(if (focused) 1.12f else 1f, label = "s")
+    val alpha by animateFloatAsState(if (focused) 1f else if (selected) 0.9f else 0.5f, label = "a")
+    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "s")
+    val pill by animateFloatAsState(if (focused) 1f else 0f, tween(160), label = "pill")
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -684,21 +718,39 @@ private fun PanelOption(label: String, selected: Boolean, modifier: Modifier = M
             .focusable(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold), color = Color.White.copy(alpha = alpha))
+        Text(
+            label,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold),
+            color = lerp(Color.White.copy(alpha = alpha), Color.Black, pill),
+            modifier = Modifier
+                .background(Color.White.copy(alpha = pill), RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
         Box(Modifier.padding(top = 5.dp).size(5.dp).background(if (selected) Color.White else Color.Transparent, CircleShape))
     }
 }
 
 /** A quick "↺ 10" / "10 ↻" that fades out where you pressed. */
 @Composable
-private fun SkipBubble(direction: Int, modifier: Modifier = Modifier) {
-    val alpha = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { delay(350); alpha.animateTo(0f, tween(450)) }
+private fun SkipBubble(direction: Int, seconds: Int, pressedAt: Long, modifier: Modifier = Modifier) {
+    val alpha = remember { Animatable(0f) }
+    val pop = remember { Animatable(0.8f) }
+    // Each new press (pressedAt changes) pops the bubble and restarts its fade.
+    LaunchedEffect(pressedAt) {
+        alpha.snapTo(1f)
+        pop.snapTo(1.12f)
+        pop.animateTo(1f, tween(180))
+        delay(700)
+        alpha.animateTo(0f, tween(400))
+    }
     Box(
-        modifier.size(110.dp).graphicsLayer { this.alpha = alpha.value }.background(Color.Black.copy(alpha = 0.45f), CircleShape),
+        modifier
+            .size(118.dp)
+            .graphicsLayer { this.alpha = alpha.value; scaleX = pop.value; scaleY = pop.value }
+            .background(Color.Black.copy(alpha = 0.5f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (direction < 0) "↺ 10" else "10 ↻", style = MaterialTheme.typography.titleLarge, color = Color.White)
+        Text(if (direction < 0) "↺ $seconds" else "$seconds ↻", style = MaterialTheme.typography.titleLarge, color = Color.White)
     }
 }
 
@@ -713,28 +765,30 @@ private fun Spinner(modifier: Modifier = Modifier) {
     }
 }
 
-/** Applies the viewer's caption settings: on/off, size, color, background, and the app font. */
-@OptIn(UnstableApi::class)
-/** [raised]: lift captions above the on-screen controls while they are showing. */
-private fun styleCaptions(view: SubtitleView, prefs: PlaybackPrefs, context: android.content.Context, raised: Boolean, hidden: Boolean = false) {
-    // Hidden while the info panel is open, so they never cover it.
-    view.visibility = if (prefs.captionsOn && !hidden) android.view.View.VISIBLE else android.view.View.GONE
-    // Manrope is a variable font, so ask for weight 700 explicitly (Typeface.BOLD alone stays thin).
-    val typeface = ResourcesCompat.getFont(context, R.font.manrope)?.let { Typeface.create(it, 700, false) } ?: Typeface.DEFAULT_BOLD
-    val noBox = prefs.captionBackground == CaptionBackground.None
-    view.setStyle(
-        CaptionStyleCompat(
-            prefs.captionColor.argb.toInt(),
-            prefs.captionBackground.argb.toInt(),
-            android.graphics.Color.TRANSPARENT,
-            if (noBox) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE,
-            android.graphics.Color.BLACK,
-            typeface,
-        ),
-    )
-    view.setApplyEmbeddedStyles(false)
-    view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * prefs.captionSize.scale)
-    view.setBottomPaddingFraction(if (raised) 0.42f else 0.08f)
+/** Caption lines in the viewer's chosen size, color and background, in the app font. */
+@Composable
+private fun Captions(lines: List<String>, prefs: PlaybackPrefs, modifier: Modifier = Modifier) {
+    val outline = prefs.captionBackground == CaptionBackground.None
+    val scale = prefs.captionSize.scale
+    Column(modifier.fillMaxWidth(0.8f), horizontalAlignment = Alignment.CenterHorizontally) {
+        lines.forEach { line ->
+            Text(
+                line,
+                textAlign = TextAlign.Center,
+                style = TextStyle(
+                    fontFamily = Manrope,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (28 * scale).sp,
+                    lineHeight = (37 * scale).sp,
+                    color = Color(prefs.captionColor.argb),
+                    shadow = if (outline) Shadow(Color.Black, Offset(0f, 2f), blurRadius = 8f) else null,
+                ),
+                modifier = Modifier
+                    .background(Color(prefs.captionBackground.argb), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 14.dp, vertical = 3.dp),
+            )
+        }
+    }
 }
 
 /**

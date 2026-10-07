@@ -53,6 +53,8 @@ fun ClassicCard(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     onLongClick: (() -> Unit)? = null,
+    /** "PLAY HERE" tag; off on the Classics page, where every film plays here. */
+    showBadge: Boolean = true,
 ) {
     Card(
         onClick = { SoundFx.select(); onClick() },
@@ -77,16 +79,16 @@ fun ClassicCard(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-                    .padding(start = 8.dp, end = 8.dp, top = 24.dp, bottom = 8.dp),
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.75f), 1f to Color.Black.copy(alpha = 0.95f)))
+                    .padding(start = 8.dp, end = 8.dp, top = 40.dp, bottom = 8.dp),
             ) {
                 Text(item.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
                 item.year?.let { Text(it, color = Hub.TextDim, fontSize = 11.sp) }
+                if (progress != null && progress > 0f) {
+                    ProgressBar(progress, Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
             }
-            Badge("PLAY HERE", Modifier.align(Alignment.TopStart).padding(7.dp), color = Hub.Cyan)
-            if (progress != null && progress > 0f) {
-                ProgressBar(progress, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp))
-            }
+            if (showBadge) Badge("PLAY HERE", Modifier.align(Alignment.TopStart).padding(7.dp), color = Hub.Cyan)
         }
     }
 }
