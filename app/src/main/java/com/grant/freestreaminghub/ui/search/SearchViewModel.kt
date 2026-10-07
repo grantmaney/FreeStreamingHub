@@ -6,6 +6,10 @@ import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.ln
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +41,7 @@ class SearchViewModel : ViewModel() {
      */
     val state: StateFlow<SearchUiState> = _query
         .map { it.trim() }
-        .debounce(400)
+        .debounce(250)
         .distinctUntilChanged()
         .flatMapLatest { q -> if (q.isEmpty()) flow { emit(SearchUiState.Idle) } else search(q) }
         // Eagerly: keep results while this screen is in the back stack, so returning from a
@@ -48,38 +52,65 @@ class SearchViewModel : ViewModel() {
         _query.value = newQuery
     }
 
+    /**
+     * Results update on every keystroke (after a short pause). The previous results stay on
+     * screen while the new ones load, so the grid doesn't flash "Searching…" each time.
+     */
     private fun search(q: String) = flow {
-        emit(SearchUiState.Loading)
+        if (lastResults == null) emit(SearchUiState.Loading)
         emit(
             try {
-                val items = rank(q, TmdbClient.api.searchMulti(q).results.filter { it.mediaType == "movie" || it.mediaType == "tv" })
-                SearchUiState.Results(q, items)
+                // Three pages (up to 60 titles) give the ranking a bigger pool to pick the popular ones from.
+                val found = coroutineScope {
+                    (1..3).map { page -> async { runCatching { TmdbClient.api.searchMulti(q, page = page).results }.getOrDefault(emptyList()) } }
+                        .awaitAll().flatten()
+                }
+                // TMDB matches whole words, so "fro" finds nothing for Frozen. Popular titles whose
+                // names start with what you typed fill that gap.
+                val prefix = popularPool().filter { it.displayTitle.lowercase().startsWith(q.lowercase()) }
+                val pool = (prefix + found).filter { it.mediaType == "movie" || it.mediaType == "tv" }
+                    .distinctBy { "${it.mediaType}-${it.id}" }
+                SearchUiState.Results(q, rank(q, pool)).also { lastResults = it }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 SearchUiState.Error("${e::class.simpleName}: ${e.message}")
             },
         )
     }
 
+    private var lastResults: SearchUiState.Results? = null
+
+    /** ~300 currently popular movies and shows, fetched once per session for prefix matching. */
+    private var popular: List<TmdbItem>? = null
+
+    private suspend fun popularPool(): List<TmdbItem> = popular ?: coroutineScope {
+        val api = TmdbClient.api
+        val movies = (1..5).map { p -> async { runCatching { api.popularMovies(p).results.map { it.copy(mediaType = "movie") } }.getOrDefault(emptyList()) } }
+        val tv = (1..5).map { p -> async { runCatching { api.popularTv(p).results.map { it.copy(mediaType = "tv") } }.getOrDefault(emptyList()) } }
+        val trending = async { runCatching { api.trending().results }.getOrDefault(emptyList()) }
+        (movies.awaitAll().flatten() + tv.awaitAll().flatten() + trending.await()).also { if (it.isNotEmpty()) popular = it }
+    }
+
     /**
-     * TMDB returns text-relevance order, which often puts obscure titles first. Re-rank so that
-     * titles matching what you typed come first, and within those the popular ones win:
-     * exact title > starts with the query > contains it > the rest, each group by popularity.
-     * Titles almost nobody has rated (likely obscure or unreleased) drop to the end.
+     * Popular titles first, at every keystroke. Each result gets a score:
+     *   popularity (how many people are looking at it now) + a little for how many have rated it
+     *   + a bonus when a word in the title starts with what you typed
+     *   + a bigger bonus for an exact title match, but only once you've typed 3+ characters
+     *     (so typing "F" doesn't put a film literally called "F" first).
+     * For 1-2 letters, only titles with a word starting with those letters are kept.
      */
     private fun rank(q: String, items: List<TmdbItem>): List<TmdbItem> {
         val query = q.lowercase().trim()
-        fun tier(t: TmdbItem): Int {
+        fun words(t: TmdbItem) = t.displayTitle.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        fun score(t: TmdbItem): Double {
             val title = t.displayTitle.lowercase()
-            return when {
-                title == query -> 0
-                title.startsWith(query) -> 1
-                title.contains(query) -> 2
-                else -> 3
-            }
+            var s = ln(1 + t.popularity) + 0.35 * ln(1.0 + t.voteCount)
+            if (title.startsWith(query)) s += 1.2 else if (words(t).any { it.startsWith(query) }) s += 0.8
+            if (query.length >= 3 && title == query) s += 2.0
+            if (t.posterPath == null) s -= 2.0
+            return s
         }
-        return items.sortedWith(
-            compareBy<TmdbItem>({ if (it.voteCount < 20 && it.popularity < 5) 1 else 0 }, ::tier)
-                .thenByDescending { it.popularity },
-        )
+        val pool = if (query.length <= 2) items.filter { t -> words(t).any { it.startsWith(query) } } else items
+        return pool.sortedByDescending(::score).take(40)
     }
 }

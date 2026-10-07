@@ -75,10 +75,11 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
     // Opens the exact movie/episode when we have its link, otherwise the service's app.
     // [episode] = (season, episode) when a specific episode was chosen; it's remembered for Continue watching.
     val play: (WatchProvider, SaOption?, Pair<Int, Int>?) -> Unit = { provider, option, episode ->
-        val result = if (option != null) {
-            AppLauncher.openLink(context, provider, option.playLink)
-        } else {
-            AppLauncher.open(context, provider)
+        val title = (state as? DetailUiState.Success)?.detail?.displayTitle
+        val result = when {
+            option != null -> AppLauncher.openLink(context, provider, option.playLink)
+            // No exact link: try the app's own search for the title, else just open the app.
+            else -> title?.let { AppLauncher.openSearch(context, provider, it) } ?: AppLauncher.open(context, provider)
         }
         if (result == LaunchResult.Opened) {
             viewModel.recordStarted(provider.name, episode?.first, episode?.second)

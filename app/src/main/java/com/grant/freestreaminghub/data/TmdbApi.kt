@@ -14,10 +14,10 @@ interface TmdbApi {
     suspend fun trending(): TmdbPage
 
     @GET("movie/popular")
-    suspend fun popularMovies(): TmdbPage
+    suspend fun popularMovies(@Query("page") page: Int = 1): TmdbPage
 
     @GET("tv/popular")
-    suspend fun popularTv(): TmdbPage
+    suspend fun popularTv(@Query("page") page: Int = 1): TmdbPage
 
     /** {id} in the path is filled in from the `id` parameter. */
     @GET("movie/{id}")
@@ -53,6 +53,7 @@ interface TmdbApi {
     suspend fun searchMulti(
         @Query("query") query: String,
         @Query("include_adult") includeAdult: Boolean = false,
+        @Query("page") page: Int = 1,
     ): TmdbPage
 
     /** Every streaming service TMDB knows in a country, with logos (used by Settings). */

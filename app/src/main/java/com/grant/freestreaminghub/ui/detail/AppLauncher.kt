@@ -53,6 +53,19 @@ object AppLauncher {
         false
     }
 
+    /**
+     * Without an exact link, the next best thing: open the app's own search with the title typed
+     * in. Only works for apps that accept a search request from another app (on Grant's TV that's
+     * Hulu). Returns null when the app doesn't support it, so the caller can just open the app.
+     */
+    fun openSearch(context: Context, provider: WatchProvider, title: String): LaunchResult? {
+        val app = StreamingApps.appFor(provider.name) ?: return null
+        val intent = Intent(Intent.ACTION_SEARCH).setPackage(app.packageName)
+            .putExtra(android.app.SearchManager.QUERY, title)
+        if (intent.resolveActivity(context.packageManager) == null) return null
+        return if (start(context, intent)) LaunchResult.Opened else null
+    }
+
     /** The app's page in the Play Store, so it can be installed. */
     fun openStorePage(context: Context, packageName: String) {
         start(context, Intent(Intent.ACTION_VIEW, "market://details?id=$packageName".toUri()))
