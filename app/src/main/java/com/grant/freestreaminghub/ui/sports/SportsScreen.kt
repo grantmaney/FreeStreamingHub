@@ -186,7 +186,14 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
                             FilterChip(
                                 selected = state.league == l,
                                 onClick = { viewModel.setLeague(l) },
-                                colors = FilterChipDefaults.colors(selectedContainerColor = Hub.Text, selectedContentColor = Hub.Ink),
+                                colors = FilterChipDefaults.colors(
+                                    selectedContainerColor = Hub.Text.copy(alpha = 0.85f),
+                                    selectedContentColor = Hub.Ink,
+                                    focusedContainerColor = Hub.Text,
+                                    focusedContentColor = Hub.Ink,
+                                    focusedSelectedContainerColor = Hub.Text,
+                                    focusedSelectedContentColor = Hub.Ink,
+                                ),
                                 modifier = if (i == 0) Modifier.focusRequester(firstChip) else Modifier,
                             ) { Text(l?.label ?: "All sports") }
                         }

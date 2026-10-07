@@ -119,6 +119,11 @@ private fun FilterBar(
     val colors = FilterChipDefaults.colors(
         selectedContainerColor = Color.White.copy(alpha = 0.85f),
         selectedContentColor = Color.Black,
+        // Focus is white, like every other button in the app.
+        focusedContainerColor = Color.White,
+        focusedContentColor = Color.Black,
+        focusedSelectedContainerColor = Color.White,
+        focusedSelectedContentColor = Color.Black,
     )
 
     @Composable
