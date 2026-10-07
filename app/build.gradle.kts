@@ -19,6 +19,9 @@ val streamingApiKey: String = localProps.getProperty("STREAMING_API_KEY", "").tr
 val streamingApiSource: String = localProps.getProperty("STREAMING_API_SOURCE", "direct").trim()
 // Optional: personal TheSportsDB key. Blank = TheSportsDB's public free key (Sports.kt).
 val sportsDbKey: String = localProps.getProperty("SPORTSDB_KEY", "").trim()
+// Developer Sandbox Mode: the one host that gets the client headers (not a secret).
+// From local.properties, or -PSANDBOX_HOST=... on the Gradle command line. Blank = headers go nowhere.
+val sandboxHost: String = (localProps.getProperty("SANDBOX_HOST") ?: providers.gradleProperty("SANDBOX_HOST").orNull ?: "").trim()
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -38,6 +41,7 @@ android {
         buildConfigField("String", "TMDB_READ_TOKEN", "\"$tmdbReadToken\"")
         buildConfigField("String", "STREAMING_API_KEY", "\"$streamingApiKey\"")
         buildConfigField("String", "STREAMING_API_SOURCE", "\"$streamingApiSource\"")
+        buildConfigField("String", "SANDBOX_HOST", "\"$sandboxHost\"")
         buildConfigField("String", "SPORTSDB_KEY", "\"$sportsDbKey\"")
     }
 
@@ -78,12 +82,16 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.datasource.okhttp)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

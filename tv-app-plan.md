@@ -20,6 +20,7 @@ A custom Android TV app for my TCL Google TV: one place to browse and search vir
   - Sports API (free tier, key TBD in Phase 8): live scores, schedules, broadcast channels
   - Internet Archive API: public-domain feature films, playable in-app
 - **Playback:** Media3 / ExoPlayer only for Internet Archive films; everything else opens in the service's app
+  - Exception (Grant's decision, 2026-10-07): **Developer Sandbox Mode** plays a stream URL (HLS or progressive) in the player for testing custom media feeds. It sends non-secret client headers (`X-Client-Name/Version/Platform`) only to the host in `SANDBOX_HOST`. Debug builds only open it, via an adb launch hook. Legal sources still apply.
 
 ## How the app works
 1. **Browse and search** virtually every movie and show (TMDB).
@@ -83,6 +84,9 @@ Each phase ends with something that works, checked on the emulator during develo
 ## Status (update after every session)
 - **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
 - **Done (latest first):**
+  - Developer Sandbox Mode (2026-10-07): OkHttp-backed Media3 data source + HLS module; `HeaderInterceptor` adds client headers only on `SANDBOX_HOST` (checked on every redirect hop); `PlayerRoute` takes `streamUrl`/`streamTitle` and reuses the player UI (labelled STREAM, not saved to Continue watching); unit tests for redirects (same-host keeps headers, cross-host drops them, blank host sends none); verified on the emulator with the Mux public HLS test stream
+    - Set the host in `local.properties` as `SANDBOX_HOST=<host>` or pass `-PSANDBOX_HOST=<host>` to Gradle
+    - Launch (debug build): `adb shell am start -S -n com.grant.freestreaminghub/.MainActivity --es sandbox_url <url> --es sandbox_title <title>`
   - Overnight 2026-10-06/07 (f654596 … 085ab1a):
     - Sports: live scores every 30 s, big scoreboards (54sp scores, gold flash on change), "Updated Xs ago"; favorite teams ("Your teams" row, stars, Follow in the game dialog); schedule cached on disk; fixed missing US evening games (UTC date bug) and games stuck "live" after they ended
     - Player v3: Apple-TV-style timeline with scrub preview and "Ends at", accelerating skip, skip bubble that adds up, Down = info/subtitles/speed panel, captions drawn on top and lifted above controls, Back steps out one level, Up next countdown, auto-play resumes started films

@@ -90,8 +90,11 @@ import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.CaptionBackground
 import com.grant.freestreaminghub.data.Captions
 import com.grant.freestreaminghub.data.ClassicDetail
+import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.Classics
+import com.grant.freestreaminghub.data.MediaDataSources
 import com.grant.freestreaminghub.data.PlaybackPrefs
+import com.grant.freestreaminghub.data.StreamConfig
 import com.grant.freestreaminghub.ui.PlayerRoute
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
@@ -126,8 +129,17 @@ import com.grant.freestreaminghub.ui.theme.Manrope
 import androidx.compose.ui.graphics.lerp
 import kotlinx.coroutines.flow.first
 
-/** What's loaded in the player: the film, its local caption file, and what's queued after it. */
-data class NowPlaying(val detail: ClassicDetail, val captions: Uri?, val startMs: Long, val queue: List<String>)
+/**
+ * What's loaded in the player: the film, its local caption file, and what's queued after it.
+ * [stream] is set in Developer Sandbox Mode: the player uses the OkHttp data source and doesn't save progress.
+ */
+data class NowPlaying(
+    val detail: ClassicDetail,
+    val captions: Uri?,
+    val startMs: Long,
+    val queue: List<String>,
+    val stream: StreamConfig? = null,
+)
 
 class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val route = savedStateHandle.toRoute<PlayerRoute>()
@@ -146,7 +158,14 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaybackPrefs())
 
     init {
-        load(route.id, route.startMs, route.queue.split("|").filter { it.isNotBlank() })
+        val streamUrl = route.streamUrl
+        if (streamUrl != null) {
+            val config = StreamConfig(url = streamUrl, title = route.streamTitle ?: "Stream")
+            val detail = ClassicDetail(ClassicItem(route.id, config.title, null), description = "", runtime = null, videoUrl = streamUrl)
+            _now.value = NowPlaying(detail, captions = null, startMs = route.startMs, queue = emptyList(), stream = config)
+        } else {
+            load(route.id, route.startMs, route.queue.split("|").filter { it.isNotBlank() })
+        }
     }
 
     private fun load(id: String, startMs: Long, queue: List<String>) {
@@ -231,7 +250,8 @@ private fun Player(
     val lifecycleOwner = LocalLifecycleOwner.current
     val item = now.detail.item
     val player = remember {
-        ExoPlayer.Builder(context).build().apply {
+        val built = now.stream?.let { MediaDataSources.buildPlayer(context, it) } ?: ExoPlayer.Builder(context).build()
+        built.apply {
             val media = MediaItem.Builder()
                 .setUri(now.detail.videoUrl)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
@@ -282,6 +302,7 @@ private fun Player(
     val scope = rememberCoroutineScope()
 
     fun save() {
+        if (now.stream != null) return // sandbox streams aren't classics; keep them out of Continue watching
         // Read the player on the main thread (ExoPlayer requires it); only the numbers go to the background save.
         val pos = player.currentPosition
         val dur = player.duration.coerceAtLeast(0)
@@ -471,7 +492,7 @@ private fun Player(
                         .padding(start = 64.dp, end = 64.dp, top = 160.dp, bottom = 30.dp),
                 ) {
                     // (Shadowed text below stays readable over bright film frames.)
-                    Text(listOfNotNull("CLASSIC", item.year).joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+                    Text(listOfNotNull(if (now.stream != null) "STREAM" else "CLASSIC", item.year).joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
                     Text(
                         item.title,
                         style = MaterialTheme.typography.headlineLarge,
