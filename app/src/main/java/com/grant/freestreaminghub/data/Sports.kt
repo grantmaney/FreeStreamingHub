@@ -17,6 +17,11 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import com.grant.freestreaminghub.HubApp
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
 
 /**
  * Leagues on the Sports page, with TheSportsDB league IDs and the apps that usually carry them
@@ -95,6 +100,7 @@ private data class SdbLive(
     val intAwayScore: String? = null,
     val strStatus: String? = null,
     val strProgress: String? = null,
+    val strTimestamp: String? = null,
 )
 
 @Serializable
@@ -157,7 +163,9 @@ object Sports {
      * stay far inside the free tier's ~30 requests/minute.
      */
     suspend fun games(leagues: List<League>): List<Game> = coroutineScope {
-        val today = LocalDate.now(ZoneOffset.UTC)
+        // The API files games by UTC date. US viewers are behind UTC, so asking for the TV's local
+        // today and tomorrow covers all of tonight (a 9 PM Eastern game is filed under tomorrow's UTC date).
+        val today = LocalDate.now()
         val days = listOf(today, today.plusDays(1))
         val schedule = leagues.flatMap { l -> days.map { d -> async { l to leagueDay(l, d) } } }
         val live = leagues.map { it.sport }.distinct().map { sport -> async { liveFor(sport) } }
@@ -182,7 +190,7 @@ object Sports {
                 homeBadge = l.strHomeTeamBadge?.ifBlank { null }?.let { "$it/small" },
                 awayBadge = l.strAwayTeamBadge?.ifBlank { null }?.let { "$it/small" },
                 homeScore = null, awayScore = null, state = GameState.Upcoming, statusText = "",
-                start = null, image = null, venue = null, highlightsUrl = null,
+                start = parseUtc(l.strTimestamp), image = null, venue = null, highlightsUrl = null,
             ).withLive(l)
         }
         games.distinctBy { it.id }
@@ -205,6 +213,7 @@ object Sports {
         val state = when {
             status in FINAL || l.strProgress.equals("Final", true) -> GameState.Final
             status in NOT_STARTED -> state // keep our own start-time inference
+            tooLongForLive(start, league) -> GameState.Final
             else -> GameState.Live
         }
         return copy(
@@ -216,17 +225,44 @@ object Sports {
         )
     }
 
-    /** Events for one league on one UTC day, or null if it couldn't be fetched and nothing is cached. */
+    /**
+     * Events for one league on one UTC day, or null if it couldn't be fetched and nothing is cached.
+     * Also saved to the app's cache folder, so the page opens instantly after a restart and still
+     * shows the schedule if TheSportsDB is briefly unreachable or rate-limited.
+     */
     private suspend fun leagueDay(league: League, date: LocalDate): List<SdbEvent>? {
         val key = "${league.id}-$date"
-        val cached = cache[key]
+        val cached = cache[key] ?: readDisk(key)?.also { cache[key] = it }
         if (cached != null && System.currentTimeMillis() - cached.at < 300_000) return cached.events
         val fresh = runCatching { api.day(date.toString(), league.id).events.orEmpty() }.getOrNull()
         if (fresh != null) {
             cache[key] = Cached(System.currentTimeMillis(), fresh)
+            writeDisk(key, fresh)
             return fresh
         }
         return cached?.events
+    }
+
+    private val eventList = ListSerializer(SdbEvent.serializer())
+
+    private fun diskFile(key: String) = File(HubApp.appContext.cacheDir, "sportsdb/$key.json")
+
+    private suspend fun readDisk(key: String): Cached? = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = diskFile(key)
+            if (f.exists()) Cached(f.lastModified(), json.decodeFromString(eventList, f.readText())) else null
+        }.getOrNull()
+    }
+
+    private suspend fun writeDisk(key: String, events: List<SdbEvent>) = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = diskFile(key)
+            f.parentFile?.mkdirs()
+            f.writeText(json.encodeToString(eventList, events))
+            // Drop files from past days so the folder doesn't grow.
+            val today = LocalDate.now(ZoneOffset.UTC).minusDays(1).toString()
+            f.parentFile?.listFiles()?.filter { it.name.substringAfter('-').removeSuffix(".json") < today }?.forEach { it.delete() }
+        }
     }
 
     /** TV channels for one game, US first. Empty if TheSportsDB has none. */
@@ -239,14 +275,25 @@ object Sports {
     private val FINAL = setOf("FT", "AOT", "AET", "AP", "Match Finished", "Game Finished", "Final", "FT/OT")
     private val NOT_STARTED = setOf("NS", "", "Not Started", "TBD", "PST", "CANC", "Postponed", "Cancelled")
 
+    /**
+     * A game far past its sport's usual length (1.6x, e.g. 5h20m for MLB) can't still be on.
+     * The free feed sometimes never marks a finished game final, so we do it here.
+     */
+    private fun tooLongForLive(start: ZonedDateTime?, league: League): Boolean =
+        start != null && ZonedDateTime.now().isAfter(start.plusMinutes(league.typicalMinutes * 8 / 5))
+
+    /** "2026-10-06T22:00:00" (UTC) to the TV's time zone. */
+    private fun parseUtc(ts: String?): ZonedDateTime? = ts?.let {
+        runCatching { LocalDateTime.parse(it.removeSuffix("Z").substringBefore("+")).atZone(ZoneOffset.UTC).withZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
+    }
+
     private fun SdbEvent.toGame(league: League): Game {
         val status = strStatus.orEmpty().trim()
-        val start = strTimestamp?.let {
-            runCatching { LocalDateTime.parse(it.removeSuffix("Z").substringBefore("+")).atZone(ZoneOffset.UTC).withZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
-        }
+        val start = parseUtc(strTimestamp)
         val reported = when {
             status in FINAL -> GameState.Final
             status in NOT_STARTED -> GameState.Upcoming
+            tooLongForLive(start, league) -> GameState.Final
             else -> GameState.Live
         }
         // The free feed often doesn't update a game's status while it's being played, so a game

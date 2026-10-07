@@ -50,6 +50,17 @@ class SettingsRepository(private val context: Context) {
     private val captionColorKey = stringPreferencesKey("caption_color")
     private val captionBgKey = stringPreferencesKey("caption_background")
     private val uiSoundsKey = booleanPreferencesKey("ui_sounds")
+    private val teamsKey = stringSetPreferencesKey("favorite_teams")
+
+    /** Teams the viewer follows on the Sports page, by name as TheSportsDB spells them. */
+    val favoriteTeams: Flow<Set<String>> = context.dataStore.data.map { it[teamsKey].orEmpty() }
+
+    suspend fun setFavoriteTeam(team: String, follow: Boolean) {
+        context.dataStore.edit { p ->
+            val current = p[teamsKey].orEmpty()
+            p[teamsKey] = if (follow) current + team else current - team
+        }
+    }
 
     val playback: Flow<PlaybackPrefs> = context.dataStore.data.map(::readPlayback)
 

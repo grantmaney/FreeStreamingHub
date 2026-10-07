@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,6 +91,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.focus.onFocusChanged
+import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.ui.components.SoundFx
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 data class SportsUiState(
     val league: League? = null,
@@ -113,6 +123,15 @@ class SportsViewModel : ViewModel() {
         }
     }
 
+    /** Teams you follow: their games get a row of their own at the top, and a star. */
+    val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun toggleFavorite(team: String) {
+        val follow = team !in favorites.value
+        viewModelScope.launch { HubApp.settings.setFavoriteTeam(team, follow) }
+    }
+
     fun setLeague(league: League?) {
         _state.update { it.copy(league = league, loading = true) }
         viewModelScope.launch { refresh() }
@@ -121,7 +140,8 @@ class SportsViewModel : ViewModel() {
     private suspend fun refresh() {
         val leagues = _state.value.league?.let { listOf(it) } ?: League.entries
         val games = Sports.games(leagues)
-        _state.update { it.copy(games = games, loading = false, updatedAt = System.currentTimeMillis()) }
+        // "Updated Xs ago" only moves forward when the fetch actually worked.
+        _state.update { it.copy(games = games, loading = false, updatedAt = if (Sports.lastFetchFailed) it.updatedAt else System.currentTimeMillis()) }
     }
 }
 
@@ -132,6 +152,7 @@ private val DayFmt = DateTimeFormatter.ofPattern("EEE MMM d")
 @Composable
 fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val favs by viewModel.favorites.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<Game?>(null) }
     val today = LocalDate.now()
 
@@ -139,6 +160,9 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
     val todayGames = state.games.filter { it.state == GameState.Upcoming && (it.start?.toLocalDate() ?: today) == today }.sortedBy { it.start }
     val later = state.games.filter { it.state == GameState.Upcoming && it.start?.toLocalDate()?.isAfter(today) == true }.sortedBy { it.start }
     val results = state.games.filter { it.state == GameState.Final }.sortedByDescending { it.start }
+    // Your teams: live first, then the next games, then recent results.
+    val mine = state.games.filter { it.home in favs || it.away in favs }
+        .sortedWith(compareBy<Game> { it.state.ordinal }.thenBy { (it.start?.toEpochSecond() ?: 0L) * (if (it.state == GameState.Final) -1 else 1) })
 
     val firstChip = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstChip.requestFocus() } }
@@ -154,7 +178,8 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
                         Spacer(Modifier.weight(1f))
                         UpdatedAgo(Sports.liveUpdatedAt.takeIf { it > 0 } ?: state.updatedAt)
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                    // Coming back up from the games lands on the league you picked.
+                    LazyRow(modifier = Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                         val chips = listOf<League?>(null) + League.entries
                         items(chips.size) { i ->
                             val l = chips[i]
@@ -175,17 +200,24 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
                 live.isEmpty() && todayGames.isEmpty() && later.isEmpty() && results.isEmpty() ->
                     item { Hint("No games today or tomorrow for this selection.") }
             }
+            if (mine.isNotEmpty()) {
+                item(key = "mine") {
+                    GameRow("\u2605  Your teams", mine) { g -> Scoreboard(g, big = g.state == GameState.Live, favs = favs) { selected = g } }
+                }
+            } else if (favs.isNotEmpty() && !state.loading) {
+                item(key = "mine-empty") { Hint("\u2605  Your teams (${favs.size}) have no games today or tomorrow${state.league?.let { " in ${it.label}" } ?: ""}.") }
+            }
             if (live.isNotEmpty()) {
                 item(key = "live") {
-                    GameRow("Live now", live) { g -> Scoreboard(g, big = true) { selected = g } }
+                    GameRow("Live now", live) { g -> Scoreboard(g, big = true, favs = favs) { selected = g } }
                 }
             }
-            if (todayGames.isNotEmpty()) item(key = "today") { GameRow("Later today", todayGames) { g -> Scoreboard(g) { selected = g } } }
-            if (later.isNotEmpty()) item(key = "later") { GameRow("Coming up", later) { g -> Scoreboard(g) { selected = g } } }
-            if (results.isNotEmpty()) item(key = "final") { GameRow("Final scores", results) { g -> Scoreboard(g) { selected = g } } }
+            if (todayGames.isNotEmpty()) item(key = "today") { GameRow("Later today", todayGames) { g -> Scoreboard(g, favs = favs) { selected = g } } }
+            if (later.isNotEmpty()) item(key = "later") { GameRow("Coming up", later) { g -> Scoreboard(g, favs = favs) { selected = g } } }
+            if (results.isNotEmpty()) item(key = "final") { GameRow("Final scores", results) { g -> Scoreboard(g, favs = favs) { selected = g } } }
             item(key = "credit") {
                 Text(
-                    "Scores from TheSportsDB.com · live scores refresh every 30 seconds",
+                    "Scores from TheSportsDB.com · live scores refresh every 30 seconds · open a game to follow its teams",
                     style = MaterialTheme.typography.bodySmall,
                     color = Hub.TextFaint,
                     modifier = Modifier.padding(horizontal = 56.dp),
@@ -197,7 +229,7 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
     selected?.let { sel ->
         // Keep the dialog's score live too.
         val fresh = state.games.firstOrNull { it.id == sel.id } ?: sel
-        GameDialog(fresh, onDismiss = { selected = null })
+        GameDialog(fresh, favs, onToggleFavorite = viewModel::toggleFavorite, onDismiss = { selected = null })
     }
 }
 
@@ -254,13 +286,16 @@ private fun UpdatedAgo(at: Long) {
  * [big] cards (live games) are larger with 54sp scores.
  */
 @Composable
-private fun Scoreboard(g: Game, big: Boolean = false, onClick: () -> Unit) {
+private fun Scoreboard(g: Game, big: Boolean = false, favs: Set<String> = emptySet(), onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     val w = if (big) 440.dp else 340.dp
     val h = if (big) 230.dp else 176.dp
     Card(
-        onClick = onClick,
-        modifier = Modifier.size(width = w, height = h),
+        onClick = {
+            SoundFx.select()
+            onClick()
+        },
+        modifier = Modifier.size(width = w, height = h).onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.05f),
         border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Text), shape = shape)),
@@ -285,16 +320,16 @@ private fun Scoreboard(g: Game, big: Boolean = false, onClick: () -> Unit) {
                 val showScores = g.state != GameState.Upcoming
                 val a = g.awayScore?.toIntOrNull()
                 val hs = g.homeScore?.toIntOrNull()
-                TeamScoreLine(g.away, g.awayBadge, if (showScores) (g.awayScore ?: "0") else null, leading = a == null || hs == null || a >= hs, big = big)
+                TeamScoreLine(g.away, g.awayBadge, if (showScores) (g.awayScore ?: "0") else null, leading = a == null || hs == null || a >= hs, big = big, fav = g.away in favs)
                 Spacer(Modifier.height(if (big) 10.dp else 6.dp))
-                TeamScoreLine(g.home, g.homeBadge, if (showScores) (g.homeScore ?: "0") else null, leading = a == null || hs == null || hs >= a, big = big)
+                TeamScoreLine(g.home, g.homeBadge, if (showScores) (g.homeScore ?: "0") else null, leading = a == null || hs == null || hs >= a, big = big, fav = g.home in favs)
             }
         }
     }
 }
 
 @Composable
-private fun TeamScoreLine(name: String, badge: String?, score: String?, leading: Boolean, big: Boolean) {
+private fun TeamScoreLine(name: String, badge: String?, score: String?, leading: Boolean, big: Boolean, fav: Boolean = false) {
     val dim = if (leading) Hub.Text else Hub.TextFaint
     // Flash gold when the score changes.
     var last by remember { mutableStateOf(score) }
@@ -313,14 +348,17 @@ private fun TeamScoreLine(name: String, badge: String?, score: String?, leading:
             AsyncImage(model = badge, contentDescription = name, modifier = Modifier.size(logo - 8.dp))
         }
         Spacer(Modifier.width(14.dp))
-        Text(
-            name,
-            style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-            color = dim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                name,
+                style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                color = dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (fav) Text("  \u2605", color = Hub.Gold, style = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+        }
         if (score != null) {
             Text(
                 score,
@@ -365,7 +403,7 @@ private fun startLabel(g: Game): String {
  * carry the league. Each app button opens that app (or offers it on Google Play).
  */
 @Composable
-private fun GameDialog(g: Game, onDismiss: () -> Unit) {
+private fun GameDialog(g: Game, favs: Set<String>, onToggleFavorite: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var channels by remember { mutableStateOf<List<Channel>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -377,9 +415,14 @@ private fun GameDialog(g: Game, onDismiss: () -> Unit) {
     // Apps: those implied by US channels first, then the league's usual homes.
     val apps = (us.mapNotNull { channelApp(it.name) } + g.league.usuallyOn).distinct()
 
-    Dialog(onDismissRequest = onDismiss) {
+    // Wider than the platform default, so the app and follow buttons fit on fewer lines.
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(640.dp).background(Hub.Surface, RoundedCornerShape(24.dp)).padding(28.dp),
+            Modifier
+                .width(780.dp)
+                .background(Hub.Surface, RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.Cyan)
@@ -404,19 +447,23 @@ private fun GameDialog(g: Game, onDismiss: () -> Unit) {
                 },
                 style = MaterialTheme.typography.titleSmall,
             )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-                items(apps.size) { i ->
-                    val name = apps[i]
-                    val button: @Composable () -> Unit = {
-                        SecondaryButton(name, onClick = {
-                            when (val r = AppLauncher.open(context, WatchProvider(0, name))) {
-                                LaunchResult.Opened -> onDismiss()
-                                is LaunchResult.NotInstalled -> AppLauncher.openStorePage(context, r.app.packageName)
-                                is LaunchResult.UnknownApp -> message = "No TV app known for $name."
-                            }
-                        }, modifier = if (i == 0 && g.highlightsUrl == null) Modifier.focusRequester(focus) else Modifier)
-                    }
-                    button()
+            // Wraps onto a second line instead of running off the edge.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(4.dp)) {
+                apps.forEachIndexed { i, name ->
+                    SecondaryButton(name, onClick = {
+                        when (val r = AppLauncher.open(context, WatchProvider(0, name))) {
+                            LaunchResult.Opened -> onDismiss()
+                            is LaunchResult.NotInstalled -> AppLauncher.openStorePage(context, r.app.packageName)
+                            is LaunchResult.UnknownApp -> message = "No TV app known for $name."
+                        }
+                    }, modifier = if (i == 0 && g.highlightsUrl == null) Modifier.focusRequester(focus) else Modifier)
+                }
+            }
+            Text("FOLLOW", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.padding(top = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(4.dp)) {
+                listOf(g.away, g.home).forEach { team ->
+                    val on = team in favs
+                    SecondaryButton(if (on) "\u2605  $team" else "\u2606  $team", onClick = { onToggleFavorite(team) })
                 }
             }
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.Gold) }
