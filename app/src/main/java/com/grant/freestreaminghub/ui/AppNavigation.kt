@@ -16,6 +16,11 @@ import com.grant.freestreaminghub.ui.search.SearchScreen
 import com.grant.freestreaminghub.ui.settings.SettingsScreen
 import com.grant.freestreaminghub.ui.sports.SportsScreen
 import kotlinx.serialization.Serializable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 
 // Type-safe routes: each screen's address is a @Serializable type,
 // and its arguments are just constructor parameters.
@@ -52,7 +57,14 @@ fun AppNavigation() {
     // Remembers the back stack. The remote's Back button pops it automatically.
     val navController = rememberNavController()
 
-    NavHost(navController = navController, startDestination = HomeRoute) {
+    NavHost(
+        navController = navController,
+        startDestination = HomeRoute,
+        enterTransition = { fadeIn(tween(260)) + scaleIn(tween(320), initialScale = 0.97f) },
+        exitTransition = { fadeOut(tween(180)) },
+        popEnterTransition = { fadeIn(tween(260)) + scaleIn(tween(320), initialScale = 1.03f) },
+        popExitTransition = { fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.97f) },
+    ) {
         // Home and Search both open the same detail screen.
         val openDetail: (TmdbItem) -> Unit = { item ->
             navController.navigate(DetailRoute(item.mediaType ?: "movie", item.id))

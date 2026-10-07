@@ -1,5 +1,6 @@
 package com.grant.freestreaminghub.ui.components
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -167,4 +168,26 @@ fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
     Box(modifier.height(5.dp).background(Color.White.copy(alpha = 0.25f), CircleShape)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0.04f, 1f)).background(Hub.Accent, CircleShape))
     }
+}
+
+/** A placeholder block with a soft light sweeping across it, shown while content loads. */
+@Composable
+fun Shimmer(modifier: Modifier, shape: androidx.compose.ui.graphics.Shape) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
+    val x by t.animateFloat(
+        initialValue = -600f,
+        targetValue = 1600f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400)),
+        label = "x",
+    )
+    Box(
+        modifier.background(
+            Brush.linearGradient(
+                listOf(Hub.Surface, Hub.SurfaceHigh, Hub.Surface),
+                start = androidx.compose.ui.geometry.Offset(x, 0f),
+                end = androidx.compose.ui.geometry.Offset(x + 500f, 300f),
+            ),
+            shape,
+        ),
+    )
 }

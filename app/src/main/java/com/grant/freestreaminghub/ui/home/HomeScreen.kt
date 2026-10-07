@@ -80,6 +80,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.sp
 import com.grant.freestreaminghub.ui.components.SoundFx
+import com.grant.freestreaminghub.ui.components.Shimmer
+import androidx.compose.animation.core.Animatable
 
 /** What the hero area shows: the focused title's art and text. */
 private data class Featured(val title: String, val meta: String, val overview: String, val imageUrl: String?)
@@ -115,10 +117,7 @@ fun HomeScreen(
     var removing by remember { mutableStateOf<Triple<String, String?, String?>?>(null) }
     HubBackground {
         when (val s = state) {
-            HomeUiState.Loading -> Column(Modifier.padding(56.dp)) {
-                Wordmark()
-                Text("Loading…", style = MaterialTheme.typography.bodyLarge, color = Hub.TextDim, modifier = Modifier.padding(top = 24.dp))
-            }
+            HomeUiState.Loading -> HomeLoading()
             is HomeUiState.Error -> ErrorMessage(
                 message = "Couldn't load the catalog. Check the TV's internet connection.",
                 details = s.message,
@@ -422,3 +421,22 @@ private fun MediaRow(
 private fun itemKey(row: HomeRow, item: TmdbItem) = "${row.title}/${item.mediaType}-${item.id}"
 
 private const val CONTINUE = "Continue watching"
+
+/** First launch: the wordmark breathes in, with shimmering placeholder rows below. */
+@Composable
+private fun HomeLoading() {
+    val intro = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { intro.animateTo(1f, tween(700)) }
+    Column(Modifier.fillMaxSize().padding(start = 56.dp, top = 26.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Box(Modifier.graphicsLayer { alpha = intro.value; scaleX = 0.9f + 0.1f * intro.value; scaleY = scaleX }) { Wordmark() }
+        Spacer(Modifier.height(170.dp))
+        repeat(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Shimmer(Modifier.width(260.dp).height(26.dp), RoundedCornerShape(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    repeat(7) { Shimmer(Modifier.size(width = 136.dp, height = 204.dp), RoundedCornerShape(12.dp)) }
+                }
+            }
+        }
+    }
+}
