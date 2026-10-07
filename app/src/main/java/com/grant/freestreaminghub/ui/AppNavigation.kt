@@ -8,9 +8,7 @@ import androidx.navigation.toRoute
 import com.grant.freestreaminghub.ui.classics.ClassicDetailScreen
 import com.grant.freestreaminghub.ui.classics.ClassicsScreen
 import com.grant.freestreaminghub.ui.classics.PlayerScreen
-import com.grant.freestreaminghub.data.StreamSource
 import com.grant.freestreaminghub.data.TmdbItem
-import com.grant.freestreaminghub.ui.drive.DriveScreen
 import com.grant.freestreaminghub.ui.browse.BrowseScreen
 import com.grant.freestreaminghub.ui.detail.DetailScreen
 import com.grant.freestreaminghub.ui.home.HomeScreen
@@ -48,23 +46,8 @@ object ClassicsRoute
 /** [queue]: ids of the films to auto-play after this one, joined with "|". */
 data class ClassicRoute(val id: String, val queue: String = "")
 
-/**
- * [streamUrl]: when set, plays this stream (via MediaDataSources) instead of looking up classic [id].
- * [streamSource]: whose auth headers the stream gets.
- */
 @Serializable
-data class PlayerRoute(
-    val id: String,
-    val startMs: Long,
-    val queue: String,
-    val streamUrl: String? = null,
-    val streamTitle: String? = null,
-    val streamSource: StreamSource = StreamSource.MediaServer,
-)
-
-/** A folder on the WebDAV drive. [folderUrl] null = the drive's top folder (WEBDAV_SERVER_URL). */
-@Serializable
-data class DriveRoute(val folderUrl: String? = null)
+data class PlayerRoute(val id: String, val startMs: Long, val queue: String)
 
 @Serializable
 data class DetailRoute(val mediaType: String, val id: Int)
@@ -82,13 +65,6 @@ fun AppNavigation() {
         popEnterTransition = { fadeIn(tween(260)) + scaleIn(tween(320), initialScale = 1.03f) },
         popExitTransition = { fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.97f) },
     ) {
-        // A file on the WebDAV drive, in the app's player with the drive's auth headers.
-        val playFromDrive: (String, String) -> Unit = { url, title ->
-            navController.navigate(
-                PlayerRoute(id = url, startMs = 0, queue = "", streamUrl = url, streamTitle = title, streamSource = StreamSource.WebDav),
-            )
-        }
-
         // Home and Search both open the same detail screen.
         val openDetail: (TmdbItem) -> Unit = { item ->
             navController.navigate(DetailRoute(item.mediaType ?: "movie", item.id))
@@ -102,14 +78,7 @@ fun AppNavigation() {
                 onSettingsClick = { navController.navigate(SettingsRoute) },
                 onClassicsClick = { navController.navigate(ClassicsRoute) },
                 onSportsClick = { navController.navigate(SportsRoute) },
-                onDriveClick = { navController.navigate(DriveRoute()) },
                 onClassicClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) },
-            )
-        }
-        composable<DriveRoute> {
-            DriveScreen(
-                onOpenFolder = { folder -> navController.navigate(DriveRoute(folder.url)) },
-                onPlay = { file -> playFromDrive(file.url, file.name.substringBeforeLast('.')) },
             )
         }
         composable<SportsRoute> {
@@ -137,7 +106,7 @@ fun AppNavigation() {
             SearchScreen(onItemClick = openDetail)
         }
         composable<DetailRoute> {
-            DetailScreen(onItemClick = openDetail, onPlayFromDrive = { file, title -> playFromDrive(file.url, title) })
+            DetailScreen(onItemClick = openDetail)
         }
     }
 }

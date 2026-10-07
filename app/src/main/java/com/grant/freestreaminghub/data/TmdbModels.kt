@@ -53,10 +53,6 @@ data class TmdbDetail(
     val id: Int,
     val title: String? = null,
     val name: String? = null,
-    /** The title in its original language, e.g. "Le fabuleux destin d'Amélie Poulain" (movies only). */
-    @SerialName("original_title") val originalTitle: String? = null,
-    /** The same for shows, e.g. "La casa de papel". */
-    @SerialName("original_name") val originalName: String? = null,
     val tagline: String? = null,
     val overview: String = "",
     @SerialName("poster_path") val posterPath: String? = null,

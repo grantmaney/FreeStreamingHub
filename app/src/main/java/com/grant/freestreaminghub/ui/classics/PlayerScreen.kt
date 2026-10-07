@@ -76,9 +76,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -92,11 +90,8 @@ import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.CaptionBackground
 import com.grant.freestreaminghub.data.Captions
 import com.grant.freestreaminghub.data.ClassicDetail
-import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.Classics
-import com.grant.freestreaminghub.data.MediaDataSources
 import com.grant.freestreaminghub.data.PlaybackPrefs
-import com.grant.freestreaminghub.data.StreamConfig
 import com.grant.freestreaminghub.ui.PlayerRoute
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
@@ -131,17 +126,8 @@ import com.grant.freestreaminghub.ui.theme.Manrope
 import androidx.compose.ui.graphics.lerp
 import kotlinx.coroutines.flow.first
 
-/**
- * What's loaded in the player: the film, its local caption file, and what's queued after it.
- * [stream] is set for a media server stream: the player uses the OkHttp data source and doesn't save progress.
- */
-data class NowPlaying(
-    val detail: ClassicDetail,
-    val captions: Uri?,
-    val startMs: Long,
-    val queue: List<String>,
-    val stream: StreamConfig? = null,
-)
+/** What's loaded in the player: the film, its local caption file, and what's queued after it. */
+data class NowPlaying(val detail: ClassicDetail, val captions: Uri?, val startMs: Long, val queue: List<String>)
 
 class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     private val route = savedStateHandle.toRoute<PlayerRoute>()
@@ -160,14 +146,7 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, PlaybackPrefs())
 
     init {
-        val streamUrl = route.streamUrl
-        if (streamUrl != null) {
-            val config = StreamConfig.forSource(route.streamSource, streamUrl, route.streamTitle ?: "Stream")
-            val detail = ClassicDetail(ClassicItem(route.id, config.title, null), description = "", runtime = null, videoUrl = streamUrl)
-            _now.value = NowPlaying(detail, captions = null, startMs = route.startMs, queue = emptyList(), stream = config)
-        } else {
-            load(route.id, route.startMs, route.queue.split("|").filter { it.isNotBlank() })
-        }
+        load(route.id, route.startMs, route.queue.split("|").filter { it.isNotBlank() })
     }
 
     private fun load(id: String, startMs: Long, queue: List<String>) {
@@ -207,32 +186,6 @@ class PlayerViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     fun setCaptions(on: Boolean) {
         viewModelScope.launch { HubApp.settings.updatePlayback { it.copy(captionsOn = on) } }
     }
-
-    /** The player couldn't load or play the video: swap it for the error message. */
-    fun playbackFailed(e: PlaybackException) {
-        _error.value = describe(e)
-    }
-}
-
-/** A short, readable reason for a playback failure, with the code for looking it up. */
-@OptIn(UnstableApi::class)
-private fun describe(e: PlaybackException): String {
-    val http = generateSequence(e.cause) { it.cause }
-        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
-        .firstOrNull()
-    return when {
-        http != null -> when (http.responseCode) {
-            404, 410 -> "The stream wasn't found on the server (HTTP ${http.responseCode})."
-            401, 403, 412 -> "The server refused the request (HTTP ${http.responseCode})."
-            else -> "The server returned an error (HTTP ${http.responseCode})."
-        }
-        e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Couldn't connect to the server."
-        e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-            e.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
-            e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "This link isn't a video the player can read (it may be a web page)."
-        else -> "Playback error: ${e.errorCodeName}"
-    }
 }
 
 @Composable
@@ -247,7 +200,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
         val err = error
         when {
             err != null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (n?.stream != null) "Couldn't play this stream." else "Couldn't play this film.", style = MaterialTheme.typography.headlineSmall)
+                Text("Couldn't play this film.", style = MaterialTheme.typography.headlineSmall)
                 Text(err, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint)
                 Spacer(Modifier.height(16.dp))
                 PrimaryButton("Back", onExit)
@@ -255,7 +208,7 @@ fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = viewModel()) {
             n == null -> Spinner(Modifier.align(Alignment.Center))
             // Keyed on the film so a fresh ExoPlayer is built for each one in the queue.
             else -> key(n.detail.item.id) {
-                Player(n, prefs, nextTitle, onNext = viewModel::playNext, onToggleCaptions = { viewModel.setCaptions(!prefs.captionsOn) }, onError = viewModel::playbackFailed, onExit = onExit)
+                Player(n, prefs, nextTitle, onNext = viewModel::playNext, onToggleCaptions = { viewModel.setCaptions(!prefs.captionsOn) }, onExit = onExit)
             }
         }
     }
@@ -272,15 +225,13 @@ private fun Player(
     nextTitle: String?,
     onNext: () -> Unit,
     onToggleCaptions: () -> Unit,
-    onError: (PlaybackException) -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val item = now.detail.item
     val player = remember {
-        val built = now.stream?.let { MediaDataSources.buildPlayer(context, it) } ?: ExoPlayer.Builder(context).build()
-        built.apply {
+        ExoPlayer.Builder(context).build().apply {
             val media = MediaItem.Builder()
                 .setUri(now.detail.videoUrl)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
@@ -331,7 +282,6 @@ private fun Player(
     val scope = rememberCoroutineScope()
 
     fun save() {
-        if (now.stream != null) return // server streams aren't classics; keep them out of Continue watching
         // Read the player on the main thread (ExoPlayer requires it); only the numbers go to the background save.
         val pos = player.currentPosition
         val dur = player.duration.coerceAtLeast(0)
@@ -388,7 +338,6 @@ private fun Player(
                 ended = state == Player.STATE_ENDED
                 if (ended) save()
             }
-            override fun onPlayerError(error: PlaybackException) { onError(error) }
         }
         player.addListener(listener)
         val observer = LifecycleEventObserver { _, event ->
@@ -522,7 +471,7 @@ private fun Player(
                         .padding(start = 64.dp, end = 64.dp, top = 160.dp, bottom = 30.dp),
                 ) {
                     // (Shadowed text below stays readable over bright film frames.)
-                    Text(listOfNotNull(if (now.stream != null) "STREAM" else "CLASSIC", item.year).joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
+                    Text(listOfNotNull("CLASSIC", item.year).joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
                     Text(
                         item.title,
                         style = MaterialTheme.typography.headlineLarge,

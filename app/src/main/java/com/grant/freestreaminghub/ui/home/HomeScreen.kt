@@ -57,7 +57,6 @@ import com.grant.freestreaminghub.data.ClassicItem
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.queueAfter
 import com.grant.freestreaminghub.data.TmdbItem
-import com.grant.freestreaminghub.data.WebDavServer
 import com.grant.freestreaminghub.ui.classics.ClassicCard
 import com.grant.freestreaminghub.ui.components.ErrorMessage
 import com.grant.freestreaminghub.ui.components.FocusMemory
@@ -109,7 +108,6 @@ fun HomeScreen(
     onSettingsClick: () -> Unit,
     onClassicsClick: () -> Unit,
     onSportsClick: () -> Unit,
-    onDriveClick: () -> Unit,
     onClassicClick: (ClassicItem, String) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
@@ -131,7 +129,7 @@ fun HomeScreen(
                 onItemClick = onItemClick,
                 onClassicClick = onClassicClick,
                 onLongPress = { removing = it },
-                nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick, onDriveClick, onSurprise = { viewModel.surprise()?.let(onItemClick) }),
+                nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick, onSurprise = { viewModel.surprise()?.let(onItemClick) }),
                 liveCount = liveCount,
             )
         }
@@ -157,7 +155,6 @@ data class NavActions(
     val onClassics: () -> Unit,
     val onSports: () -> Unit,
     val onSettings: () -> Unit,
-    val onDrive: () -> Unit,
     val onSurprise: () -> Unit = {},
 )
 
@@ -257,7 +254,6 @@ private fun TopBar(nav: NavActions, focusMemory: FocusMemory, liveCount: Int) {
         NavItem("Browse", nav.onBrowse, Modifier.rememberFocus("nav-browse", focusMemory))
         NavItem("Sports", nav.onSports, Modifier.rememberFocus("nav-sports", focusMemory))
         NavItem("Classics", nav.onClassics, Modifier.rememberFocus("nav-classics", focusMemory))
-        if (WebDavServer.isConfigured) NavItem("Drive", nav.onDrive, Modifier.rememberFocus("nav-drive", focusMemory))
         NavItem("Settings", nav.onSettings, Modifier.rememberFocus("nav-settings", focusMemory))
         Spacer(Modifier.weight(1f))
         if (liveCount > 0) {
