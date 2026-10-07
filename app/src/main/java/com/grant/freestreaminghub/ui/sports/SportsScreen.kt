@@ -26,6 +26,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import com.grant.freestreaminghub.ui.theme.Manrope
+import androidx.tv.material3.Border
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -89,12 +103,12 @@ class SportsViewModel : ViewModel() {
     val state: StateFlow<SportsUiState> = _state.asStateFlow()
 
     init {
-        // Refresh every 2 minutes while the screen is open, so live scores keep moving
-        // (the free feed limits how often we can ask).
+        // Live scores: refresh every 30 s while the page is open (the live feed updates about
+        // that often). Stops automatically when you leave the page.
         viewModelScope.launch {
             while (true) {
                 refresh()
-                delay(120_000)
+                delay(30_000)
             }
         }
     }
@@ -122,25 +136,25 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
     val today = LocalDate.now()
 
     val live = state.games.filter { it.state == GameState.Live }
-    val todayGames = state.games.filter { it.state == GameState.Upcoming && it.start?.toLocalDate() == today }.sortedBy { it.start }
+    val todayGames = state.games.filter { it.state == GameState.Upcoming && (it.start?.toLocalDate() ?: today) == today }.sortedBy { it.start }
     val later = state.games.filter { it.state == GameState.Upcoming && it.start?.toLocalDate()?.isAfter(today) == true }.sortedBy { it.start }
     val results = state.games.filter { it.state == GameState.Final }.sortedByDescending { it.start }
-    val sections = listOf("Live now" to live, "Today" to todayGames, "Coming up" to later, "Final scores" to results)
-        .filter { it.second.isNotEmpty() }
 
     val firstChip = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstChip.requestFocus() } }
 
     HubBackground {
-        LazyColumn(contentPadding = PaddingValues(vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        LazyColumn(contentPadding = PaddingValues(vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             item(key = "header") {
                 Column(Modifier.padding(horizontal = 56.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Sports", style = MaterialTheme.typography.displaySmall)
-                        Spacer(Modifier.width(16.dp))
-                        if (live.isNotEmpty()) Badge("${live.size} LIVE", Modifier.padding(bottom = 8.dp), color = Hub.Red, textColor = Color.White)
+                        Spacer(Modifier.width(20.dp))
+                        if (live.isNotEmpty()) LivePill("${live.size} LIVE")
+                        Spacer(Modifier.weight(1f))
+                        UpdatedAgo(Sports.liveUpdatedAt.takeIf { it > 0 } ?: state.updatedAt)
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                         val chips = listOf<League?>(null) + League.entries
                         items(chips.size) { i ->
                             val l = chips[i]
@@ -156,25 +170,22 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
             }
             when {
                 state.loading && state.games.isEmpty() -> item { Hint("Loading scores…") }
-                sections.isEmpty() && Sports.lastFetchFailed -> item { Hint("Couldn't reach the scores service. Trying again in a couple of minutes.") }
-                sections.isEmpty() -> item { Hint("No games today or tomorrow for this selection.") }
+                live.isEmpty() && todayGames.isEmpty() && later.isEmpty() && results.isEmpty() && Sports.lastFetchFailed ->
+                    item { Hint("Couldn't reach the scores service. Trying again in 30 seconds.") }
+                live.isEmpty() && todayGames.isEmpty() && later.isEmpty() && results.isEmpty() ->
+                    item { Hint("No games today or tomorrow for this selection.") }
             }
-            sections.forEach { (title, games) ->
-                item(key = title) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionTitle(title, Modifier.padding(start = 56.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            items(games, key = { it.id }) { g -> GameCard(g, onClick = { selected = g }) }
-                        }
-                    }
+            if (live.isNotEmpty()) {
+                item(key = "live") {
+                    GameRow("Live now", live) { g -> Scoreboard(g, big = true) { selected = g } }
                 }
             }
+            if (todayGames.isNotEmpty()) item(key = "today") { GameRow("Later today", todayGames) { g -> Scoreboard(g) { selected = g } } }
+            if (later.isNotEmpty()) item(key = "later") { GameRow("Coming up", later) { g -> Scoreboard(g) { selected = g } } }
+            if (results.isNotEmpty()) item(key = "final") { GameRow("Final scores", results) { g -> Scoreboard(g) { selected = g } } }
             item(key = "credit") {
                 Text(
-                    "Scores and schedules from TheSportsDB.com · updates every 2 minutes",
+                    "Scores from TheSportsDB.com · live scores refresh every 30 seconds",
                     style = MaterialTheme.typography.bodySmall,
                     color = Hub.TextFaint,
                     modifier = Modifier.padding(horizontal = 56.dp),
@@ -183,61 +194,145 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
         }
     }
 
-    selected?.let { GameDialog(it, onDismiss = { selected = null }) }
+    selected?.let { sel ->
+        // Keep the dialog's score live too.
+        val fresh = state.games.firstOrNull { it.id == sel.id } ?: sel
+        GameDialog(fresh, onDismiss = { selected = null })
+    }
 }
 
-/** A poster-style game card: event art, both teams' logos, and the score or start time. */
 @Composable
-private fun GameCard(g: Game, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+private fun GameRow(title: String, games: List<Game>, card: @Composable (Game) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(title, Modifier.padding(start = 56.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            items(games, key = { it.id }) { card(it) }
+        }
+    }
+}
+
+/** A red "LIVE" pill with a softly pulsing dot. */
+@Composable
+private fun LivePill(text: String) {
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+    Row(
+        Modifier.background(Hub.Red, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(Color.White.copy(alpha = a), CircleShape))
+        Spacer(Modifier.width(7.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = Color.White)
+    }
+}
+
+/** "Updated 12s ago", ticking every second. */
+@Composable
+private fun UpdatedAgo(at: Long) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    if (at <= 0) return
+    val secs = ((now - at) / 1000).coerceAtLeast(0)
+    Text(
+        if (secs < 60) "Updated ${secs}s ago" else "Updated ${secs / 60}m ago",
+        style = MaterialTheme.typography.labelMedium,
+        color = Hub.TextFaint,
+    )
+}
+
+/**
+ * A scoreboard card: team logos and names on the left, big scores on the right. The leading
+ * team is bright and the other dimmed; a score that just changed flashes gold for a moment.
+ * [big] cards (live games) are larger with 54sp scores.
+ */
+@Composable
+private fun Scoreboard(g: Game, big: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val w = if (big) 440.dp else 340.dp
+    val h = if (big) 230.dp else 176.dp
     Card(
         onClick = onClick,
-        modifier = Modifier.size(width = 320.dp, height = 180.dp),
+        modifier = Modifier.size(width = w, height = h),
         shape = CardDefaults.shape(shape),
-        scale = CardDefaults.scale(focusedScale = 1.06f),
-        border = hubCardBorder(),
+        scale = CardDefaults.scale(focusedScale = 1.05f),
+        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Text), shape = shape)),
         glow = hubCardGlow(),
+        colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
-        Box(Modifier.fillMaxSize().background(Hub.Surface)) {
-            AsyncImage(model = g.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Hub.Ink.copy(alpha = 0.55f), Hub.Ink.copy(alpha = 0.92f)))))
-            Column(Modifier.fillMaxSize().padding(14.dp)) {
+        Box(Modifier.fillMaxSize()) {
+            // A clean dark card with a faint glow in the corner; live games glow red.
+            val tint = if (g.state == GameState.Live) Hub.Red else Hub.Violet
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.18f), Color.Transparent), center = Offset(0f, 0f), radius = 700f)))
+            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     Spacer(Modifier.weight(1f))
                     when (g.state) {
-                        GameState.Live -> Badge(listOfNotNull("● LIVE", periodLabel(g.statusText)).joinToString(" · "), color = Hub.Red, textColor = Color.White)
+                        GameState.Live -> LivePill(listOfNotNull("LIVE", periodLabel(g.statusText)).joinToString(" · "))
                         GameState.Final -> Badge("FINAL", color = Hub.SurfaceHigh, textColor = Hub.Text)
                         GameState.Upcoming -> Badge(startLabel(g), color = Hub.Cyan)
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TeamLine(g.away, g.awayBadge, g.awayScore ?: g.homeScore?.let { "0" }, g.state != GameState.Upcoming, winner = isWinner(g.awayScore, g.homeScore, g))
-                Spacer(Modifier.height(6.dp))
-                TeamLine(g.home, g.homeBadge, g.homeScore ?: g.awayScore?.let { "0" }, g.state != GameState.Upcoming, winner = isWinner(g.homeScore, g.awayScore, g))
+                val showScores = g.state != GameState.Upcoming
+                val a = g.awayScore?.toIntOrNull()
+                val hs = g.homeScore?.toIntOrNull()
+                TeamScoreLine(g.away, g.awayBadge, if (showScores) (g.awayScore ?: "0") else null, leading = a == null || hs == null || a >= hs, big = big)
+                Spacer(Modifier.height(if (big) 10.dp else 6.dp))
+                TeamScoreLine(g.home, g.homeBadge, if (showScores) (g.homeScore ?: "0") else null, leading = a == null || hs == null || hs >= a, big = big)
             }
         }
     }
 }
 
-private fun isWinner(mine: String?, theirs: String?, g: Game): Boolean {
-    if (g.state != GameState.Final) return true
-    val a = mine?.toIntOrNull() ?: return true
-    val b = theirs?.toIntOrNull() ?: return true
-    return a >= b
-}
-
 @Composable
-private fun TeamLine(name: String, badge: String?, score: String?, showScore: Boolean, winner: Boolean) {
-    val color = if (winner) Hub.Text else Hub.TextFaint
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).background(Color.White.copy(alpha = 0.08f), CircleShape), contentAlignment = Alignment.Center) {
-            AsyncImage(model = badge, contentDescription = name, modifier = Modifier.size(28.dp))
+private fun TeamScoreLine(name: String, badge: String?, score: String?, leading: Boolean, big: Boolean) {
+    val dim = if (leading) Hub.Text else Hub.TextFaint
+    // Flash gold when the score changes.
+    var last by remember { mutableStateOf(score) }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(score) {
+        if (score != null && last != null && score != last) {
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(1800))
         }
-        Spacer(Modifier.width(10.dp))
-        Text(name, style = MaterialTheme.typography.titleSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (showScore && score != null) {
-            Text(score, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold), color = color)
+        last = score
+    }
+    val scoreColor = lerp(dim, Hub.Gold, flash.value)
+    val logo = if (big) 46.dp else 36.dp
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(logo).background(Color.White.copy(alpha = 0.07f), CircleShape), contentAlignment = Alignment.Center) {
+            AsyncImage(model = badge, contentDescription = name, modifier = Modifier.size(logo - 8.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            name,
+            style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            color = dim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (score != null) {
+            Text(
+                score,
+                style = TextStyle(
+                    fontFamily = Manrope,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = if (big) 54.sp else 38.sp,
+                    lineHeight = if (big) 56.sp else 40.sp,
+                    fontFeatureSettings = "tnum", // digits all the same width, so scores don't wobble
+                ),
+                color = scoreColor,
+            )
         }
     }
 }

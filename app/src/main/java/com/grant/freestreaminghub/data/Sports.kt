@@ -51,6 +51,8 @@ data class Game(
     val image: String?,
     val venue: String?,
     val highlightsUrl: String?,
+    /** True when the score came from the live feed (seconds-fresh), not the schedule. */
+    val liveFed: Boolean = false,
 )
 
 /** A TV channel showing a game. */
@@ -80,6 +82,24 @@ private data class SdbEvent(
     val strPostponed: String? = null,
 )
 
+/** One entry of the live-score feed (updates about every 30 s during games). */
+@Serializable
+private data class SdbLive(
+    val idEvent: String,
+    val idLeague: String? = null,
+    val strHomeTeam: String? = null,
+    val strAwayTeam: String? = null,
+    val strHomeTeamBadge: String? = null,
+    val strAwayTeamBadge: String? = null,
+    val intHomeScore: String? = null,
+    val intAwayScore: String? = null,
+    val strStatus: String? = null,
+    val strProgress: String? = null,
+)
+
+@Serializable
+private data class SdbLiveList(val livescore: List<SdbLive>? = null)
+
 @Serializable
 private data class SdbTvList(val tvevent: List<SdbTv>? = null)
 
@@ -89,6 +109,9 @@ private data class SdbTv(val strChannel: String? = null, val strCountry: String?
 private interface SportsDbApi {
     @GET("eventsday.php")
     suspend fun day(@Query("d") date: String, @Query("l") leagueId: Int): SdbEvents
+
+    @GET("livescore.php")
+    suspend fun live(@Query("s") sport: String): SdbLiveList
 
     @GET("lookuptv.php")
     suspend fun tv(@Query("id") eventId: String): SdbTvList
@@ -121,26 +144,83 @@ object Sports {
     @Volatile var lastFetchFailed = false
         private set
 
+    private data class CachedLive(val at: Long, val items: List<SdbLive>)
+    private val liveCache = java.util.concurrent.ConcurrentHashMap<String, CachedLive>()
+
+    /** When the live feed last answered (for "Updated 12s ago"). */
+    @Volatile var liveUpdatedAt = 0L
+        private set
+
     /**
-     * Games for the US "today": UTC today and tomorrow (US evening games fall on the next UTC
-     * day). One request per league per day (14 at most), cached for 90 seconds, which keeps the
-     * 2-minute refresh inside the free tier's limit of about 30 requests a minute. If a request
-     * fails, the last good answer is kept instead of showing an empty page.
+     * Today's and tomorrow's schedule (cached 5 minutes) with live scores laid on top. The live
+     * feed is one request per sport, cached 25 s, so the Sports page can refresh every 30 s and
+     * stay far inside the free tier's ~30 requests/minute.
      */
     suspend fun games(leagues: List<League>): List<Game> = coroutineScope {
         val today = LocalDate.now(ZoneOffset.UTC)
         val days = listOf(today, today.plusDays(1))
-        val results = leagues.flatMap { l -> days.map { d -> async { l to leagueDay(l, d) } } }.awaitAll()
-        lastFetchFailed = results.all { it.second == null }
-        results.flatMap { (league, events) -> events.orEmpty().filter { it.strPostponed != "yes" }.map { it.toGame(league) } }
-            .distinctBy { it.id }
+        val schedule = leagues.flatMap { l -> days.map { d -> async { l to leagueDay(l, d) } } }
+        val live = leagues.map { it.sport }.distinct().map { sport -> async { liveFor(sport) } }
+        val scheduled = schedule.awaitAll()
+        val liveItems = live.awaitAll().filterNotNull().flatten()
+        lastFetchFailed = scheduled.all { it.second == null } && liveItems.isEmpty()
+
+        val byLeague = leagues.associateBy { it.id.toString() }
+        val liveById = liveItems.associateBy { it.idEvent }
+        val games = scheduled.flatMap { (league, events) ->
+            events.orEmpty().filter { it.strPostponed != "yes" }.map { e ->
+                val g = e.toGame(league)
+                liveById[e.idEvent]?.let { g.withLive(it) } ?: g
+            }
+        }.toMutableList()
+        // Live games for our leagues that the schedule didn't list (e.g. late-night day rollover).
+        val known = games.map { it.id }.toSet()
+        liveItems.filter { it.idEvent !in known && byLeague[it.idLeague] != null }.forEach { l ->
+            val league = byLeague.getValue(l.idLeague!!)
+            games += Game(
+                id = l.idEvent, league = league, home = l.strHomeTeam.orEmpty(), away = l.strAwayTeam.orEmpty(),
+                homeBadge = l.strHomeTeamBadge?.ifBlank { null }?.let { "$it/small" },
+                awayBadge = l.strAwayTeamBadge?.ifBlank { null }?.let { "$it/small" },
+                homeScore = null, awayScore = null, state = GameState.Upcoming, statusText = "",
+                start = null, image = null, venue = null, highlightsUrl = null,
+            ).withLive(l)
+        }
+        games.distinctBy { it.id }
+    }
+
+    private suspend fun liveFor(sport: String): List<SdbLive>? {
+        val cached = liveCache[sport]
+        if (cached != null && System.currentTimeMillis() - cached.at < 25_000) return cached.items
+        val fresh = runCatching { api.live(sport).livescore.orEmpty() }.getOrNull()
+        if (fresh != null) {
+            liveCache[sport] = CachedLive(System.currentTimeMillis(), fresh)
+            liveUpdatedAt = System.currentTimeMillis()
+            return fresh
+        }
+        return cached?.items
+    }
+
+    private fun Game.withLive(l: SdbLive): Game {
+        val status = (l.strStatus ?: l.strProgress).orEmpty().trim()
+        val state = when {
+            status in FINAL || l.strProgress.equals("Final", true) -> GameState.Final
+            status in NOT_STARTED -> state // keep our own start-time inference
+            else -> GameState.Live
+        }
+        return copy(
+            homeScore = l.intHomeScore ?: homeScore,
+            awayScore = l.intAwayScore ?: awayScore,
+            state = state,
+            statusText = status.ifBlank { statusText },
+            liveFed = true,
+        )
     }
 
     /** Events for one league on one UTC day, or null if it couldn't be fetched and nothing is cached. */
     private suspend fun leagueDay(league: League, date: LocalDate): List<SdbEvent>? {
         val key = "${league.id}-$date"
         val cached = cache[key]
-        if (cached != null && System.currentTimeMillis() - cached.at < 90_000) return cached.events
+        if (cached != null && System.currentTimeMillis() - cached.at < 300_000) return cached.events
         val fresh = runCatching { api.day(date.toString(), league.id).events.orEmpty() }.getOrNull()
         if (fresh != null) {
             cache[key] = Cached(System.currentTimeMillis(), fresh)
