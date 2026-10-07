@@ -65,7 +65,20 @@ data class TmdbDetail(
     val genres: List<TmdbGenre> = emptyList(),
     /** TV only: one entry per season (season 0 is usually "Specials"). */
     val seasons: List<TmdbSeasonSummary> = emptyList(),
+    val videos: TmdbVideos = TmdbVideos(),
+    val credits: TmdbCredits = TmdbCredits(),
+    @SerialName("aggregate_credits") val aggregateCredits: TmdbCredits = TmdbCredits(),
+    val recommendations: TmdbPage = TmdbPage(),
 ) {
+    /** The official YouTube trailer, if TMDB has one. */
+    val trailerKey: String?
+        get() = videos.results.filter { it.site == "YouTube" && it.type in setOf("Trailer", "Teaser") }
+            .sortedWith(compareBy({ it.type != "Trailer" }, { !it.official }))
+            .firstOrNull()?.key
+
+    /** Top-billed cast (movies use credits, shows use aggregate_credits). */
+    val cast: List<TmdbCast> get() = (credits.cast.ifEmpty { aggregateCredits.cast }).take(15)
+
     val displayTitle: String get() = title ?: name ?: "Untitled"
 
     /** "2025" from "2025-07-18"; null if TMDB has no date. */
@@ -99,3 +112,26 @@ data class TmdbEpisode(
     val runtime: Int? = null,
     @SerialName("air_date") val airDate: String? = null,
 )
+
+@Serializable
+data class TmdbVideos(val results: List<TmdbVideo> = emptyList())
+
+@Serializable
+data class TmdbVideo(val key: String, val site: String = "", val type: String = "", val official: Boolean = false)
+
+@Serializable
+data class TmdbCredits(val cast: List<TmdbCast> = emptyList())
+
+@Serializable
+data class TmdbCast(
+    val id: Int,
+    val name: String,
+    val character: String? = null,
+    val roles: List<TmdbRole> = emptyList(),
+    @SerialName("profile_path") val profilePath: String? = null,
+) {
+    val role: String? get() = character?.ifBlank { null } ?: roles.firstOrNull()?.character?.ifBlank { null }
+}
+
+@Serializable
+data class TmdbRole(val character: String? = null)

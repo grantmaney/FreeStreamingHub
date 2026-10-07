@@ -20,11 +20,12 @@ interface TmdbApi {
     suspend fun popularTv(@Query("page") page: Int = 1): TmdbPage
 
     /** {id} in the path is filled in from the `id` parameter. */
+    // append_to_response bundles trailers, cast and "more like this" into the same request.
     @GET("movie/{id}")
-    suspend fun movieDetail(@Path("id") id: Int): TmdbDetail
+    suspend fun movieDetail(@Path("id") id: Int, @Query("append_to_response") extra: String = "videos,credits,recommendations"): TmdbDetail
 
     @GET("tv/{id}")
-    suspend fun tvDetail(@Path("id") id: Int): TmdbDetail
+    suspend fun tvDetail(@Path("id") id: Int, @Query("append_to_response") extra: String = "videos,aggregate_credits,recommendations"): TmdbDetail
 
     /** One season of a show, with its episodes. */
     @GET("tv/{id}/season/{season}")

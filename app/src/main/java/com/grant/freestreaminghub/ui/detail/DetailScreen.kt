@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,9 +65,20 @@ import androidx.tv.material3.MaterialTheme
 import java.util.Locale
 import com.grant.freestreaminghub.ui.theme.Hub
 import androidx.compose.runtime.saveable.rememberSaveable
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.width
+import com.grant.freestreaminghub.data.TmdbCast
+import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.ui.components.PosterCard
+import com.grant.freestreaminghub.ui.components.SectionTitle
 
 @Composable
-fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
+fun DetailScreen(onItemClick: (TmdbItem) -> Unit = {}, viewModel: DetailViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Set when a service can't be opened, which shows the "get the app" dialog.
@@ -101,7 +113,7 @@ fun DetailScreen(viewModel: DetailViewModel = viewModel()) {
                 details = s.message,
                 onRetry = viewModel::load,
             )
-            is DetailUiState.Success -> DetailContent(s, viewModel, links, play)
+            is DetailUiState.Success -> DetailContent(s, viewModel, links, play, onItemClick)
         }
     }
 
@@ -135,8 +147,10 @@ private fun DetailContent(
     viewModel: DetailViewModel,
     links: TitleLinks?,
     play: (WatchProvider, SaOption?, Pair<Int, Int>?) -> Unit,
+    onItemClick: (TmdbItem) -> Unit,
 ) {
     val detail = state.detail
+    val context = LocalContext.current
     val selectedSeason by viewModel.selectedSeason.collectAsStateWithLifecycle()
     val episodes by viewModel.episodes.collectAsStateWithLifecycle()
     val myServices by HubApp.settings.myServices.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -156,6 +170,7 @@ private fun DetailContent(
     }
     // Focus goes to Play once, when the page opens (not every time the button changes).
     val playFocus = remember { FocusRequester() }
+    var playNotes by remember { mutableStateOf(emptyList<String>()) }
     var didFocusPlay by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -208,6 +223,9 @@ private fun DetailContent(
                         detail,
                         state.mediaType,
                         below = {
+                            if (playNotes.isNotEmpty()) {
+                                Text(playNotes.joinToString("  \u00B7  "), color = Hub.Gold, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp))
+                            }
                             if (started != null) {
                                 SecondaryButton("\u2715  Remove from Continue watching", {
                                     viewModel.removeStarted()
@@ -224,16 +242,17 @@ private fun DetailContent(
                             val (s, gp) = resume
                             val ep = if (s.season != null && s.episode != null) s.season to s.episode else null
                             val link = pkg(gp.second)?.let { p -> if (ep != null) links?.forEpisode(p, ep.first, ep.second) else links?.forApp(p) }
-                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
+                            PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
                                 play(gp.second, link, ep)
                             }
                         } else if (bestProvider != null && bestGroup != null) {
-                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt) {
+                            PlayButton(bestProvider, bestGroup.option, bestLink, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }) {
                                 play(bestProvider, bestLink, null)
                             }
                         }
                         // Takes focus itself only when there's no Play button.
                         WatchlistButton(onWatchlist, focusFirst = bestProvider == null && resume == null, onClick = viewModel::toggleWatchlist)
+                        detail.trailerKey?.let { key -> SecondaryButton("\u25B6  Trailer", { openTrailer(context, key) }) }
                     }
                 }
                 item(key = "where") {
@@ -266,7 +285,52 @@ private fun DetailContent(
                         )
                     }
                 }
+                if (detail.cast.isNotEmpty()) {
+                    item(key = "cast") { CastRow(detail.cast) }
+                }
+                val more = detail.recommendations.results.filter { it.posterPath != null }.map { it.copy(mediaType = it.mediaType ?: state.mediaType) }
+                if (more.isNotEmpty()) {
+                    item(key = "more") { MoreLikeThis(more, onItemClick) }
+                }
             }
+        }
+    }
+}
+
+/** Opens the official trailer in the YouTube app (or anything that handles YouTube links). */
+private fun openTrailer(context: android.content.Context, key: String) {
+    val uri = "https://www.youtube.com/watch?v=$key".toUri()
+    val tv = Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.youtube.tv").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val any = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(tv) }.recoverCatching { context.startActivity(any) }
+}
+
+/** Round headshots with name and role. Not clickable (yet), so it's read-only. */
+@Composable
+private fun CastRow(cast: List<TmdbCast>) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionTitle("Cast", Modifier.padding(start = 48.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            items(cast, key = { it.id }) { p ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(112.dp)) {
+                    Box(Modifier.size(96.dp).clip(CircleShape).background(Hub.SurfaceHigh), contentAlignment = Alignment.Center) {
+                        Text(p.name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString(""), style = MaterialTheme.typography.titleLarge, color = Hub.TextFaint)
+                        AsyncImage(model = TmdbImages.profile(p.profilePath), contentDescription = p.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                    Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                    p.role?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreLikeThis(items: List<TmdbItem>, onItemClick: (TmdbItem) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 24.dp)) {
+        SectionTitle("More like this", Modifier.padding(start = 48.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(items, key = { "${it.mediaType}-${it.id}" }) { item -> PosterCard(item = item, onClick = { onItemClick(item) }) }
         }
     }
 }
@@ -288,7 +352,7 @@ private fun Hero(detail: TmdbDetail, mediaType: String, below: @Composable () ->
                 .background(Hub.Surface),
         )
         Column(
-            modifier = Modifier.fillMaxWidth(0.75f),
+            modifier = Modifier.weight(1f).padding(end = 48.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
@@ -342,6 +406,7 @@ private fun PlayButton(
     focus: FocusRequester,
     verbOverride: String? = null,
     lastPlayAt: Long = 0L,
+    onNotes: (List<String>) -> Unit = {},
     onClick: () -> Unit,
 ) {
     val appName = StreamingApps.appFor(provider.name)?.appName ?: provider.name
@@ -363,9 +428,8 @@ private fun PlayButton(
             add("Didn't land on it? Press Play again — the app may have asked who's watching first.")
         }
     }
-    if (notes.isNotEmpty()) {
-        Text(notes.joinToString("  \u00B7  "), color = Hub.Gold, fontSize = 15.sp)
-    }
+    // Shown on their own line under the buttons (see DetailContent), so the button row never squeezes.
+    SideEffect { onNotes(notes) }
 }
 
 /** "+ Watchlist" / "✓ On watchlist". Saved titles get their own row on Home. */

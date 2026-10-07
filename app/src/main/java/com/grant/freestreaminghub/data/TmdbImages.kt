@@ -16,6 +16,9 @@ object TmdbImages {
     /** Episode stills (16:9). w300 suits a ~240dp-wide card. */
     fun still(path: String?): String? = path?.let { "${BASE}w300$it" }
 
+    /** Cast headshots. w185 is plenty for a ~110dp circle. */
+    fun profile(path: String?): String? = path?.let { "${BASE}w185$it" }
+
     /** w1280 for full-screen backgrounds. */
     fun backdrop(path: String?): String? = path?.let { "${BASE}w1280$it" }
 }

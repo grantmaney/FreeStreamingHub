@@ -94,7 +94,7 @@ fun AppNavigation() {
             SearchScreen(onItemClick = openDetail)
         }
         composable<DetailRoute> {
-            DetailScreen()
+            DetailScreen(onItemClick = openDetail)
         }
     }
 }
