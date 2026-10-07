@@ -150,7 +150,7 @@ private fun Content(detail: ClassicDetail, progress: WatchProgress?, onPlay: (Cl
                         SecondaryButton("Start over", { onPlay(detail, 0L) })
                     }
                 }
-                if (progress != null) {
+                if (resumable) {
                     val scope = rememberCoroutineScope()
                     SecondaryButton("✕  Remove from Continue watching", {
                         HubApp.appScope.launch { HubApp.library.removeProgress(detail.item.id) }
