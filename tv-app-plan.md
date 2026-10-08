@@ -83,6 +83,7 @@ Each phase ends with something that works, checked on the emulator during develo
 ## Status (update after every session)
 - **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
 - **Done (latest first):**
+  - Live streams on the Sports page (2026-10-07, 6d3f0a2): reads a playlist (extended M3U or "Category | Title | URL" lines) from SPORTS_STREAM_FEED_URL, shows "Live streams · NFL/NBA/…" rows, and plays the .m3u8 full-screen in the app (OK pauses / rejoins live). Tested on the emulator with a public HLS test stream; the rows stay hidden when no feed URL is set
   - Where to watch as a ranked list (2026-10-07): one line per option, best first and matching Play ("✓ Included with Hulu" → free → free with ads → rent/buy cheapest first with prices from the availability API, movies only → other subscriptions); BEST tag; "More options (N)" after 5. Play now prefers your own service over a free one
   - Rolled back to the 9am state (2026-10-07, 09645f7): Grant's call. Today's Sandbox Mode, player load errors, Jellyfin client and WebDAV drive were reverted; they stay in git history (1f87fa5..facfb73) if wanted later
   - Overnight 2026-10-06/07 (f654596 … 085ab1a):
@@ -109,6 +110,7 @@ Each phase ends with something that works, checked on the emulator during develo
 - **Optional keys (app works without them):**
   - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
   - SPORTSDB_KEY for a personal TheSportsDB key (the public free key is used otherwise)
+  - SPORTS_STREAM_FEED_URL: playlist URL for the Live streams rows (must be https://; Android blocks plain http)
 - **Open issues:**
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
   - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)
