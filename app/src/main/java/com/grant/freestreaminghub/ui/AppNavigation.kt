@@ -132,7 +132,7 @@ fun AppNavigation() {
             SettingsScreen()
         }
         composable<SearchRoute> {
-            SearchScreen(onItemClick = openDetail)
+            SearchScreen(onItemClick = openDetail, onGameClick = { navController.navigate(GameRoute(it.league.name, it.id)) })
         }
         composable<DetailRoute> {
             DetailScreen(onItemClick = openDetail)

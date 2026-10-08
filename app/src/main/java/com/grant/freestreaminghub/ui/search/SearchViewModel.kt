@@ -4,6 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.grant.freestreaminghub.data.TmdbClient
 import com.grant.freestreaminghub.data.TmdbItem
+import com.grant.freestreaminghub.data.Game
+import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.data.Team
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
@@ -47,6 +51,27 @@ class SearchViewModel : ViewModel() {
         // Eagerly: keep results while this screen is in the back stack, so returning from a
         // detail page shows them instantly instead of searching again.
         .stateIn(viewModelScope, SharingStarted.Eagerly, SearchUiState.Idle)
+
+    /**
+     * Today's and tomorrow's games for a team the query names ("dodgers", "LAD", "Green Bay"),
+     * shown above the movie results. Needs 3+ letters so "the" doesn't match half the league.
+     */
+    val games: StateFlow<List<Game>> = _query
+        .map { it.trim().lowercase() }
+        .debounce(250)
+        .distinctUntilChanged()
+        .mapLatest { q ->
+            if (q.length < 3) emptyList()
+            else runCatching { Sports.games() }.getOrDefault(emptyList()).filter { g -> g.teams.any { it.matchesQuery(q) } }
+                .sortedWith(compareBy<Game> { it.state.ordinal }.thenBy { it.start })
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private fun Team.matchesQuery(q: String): Boolean =
+        abbr.equals(q, ignoreCase = true) ||
+            name.lowercase().split(' ').any { it.startsWith(q) } ||
+            name.lowercase().startsWith(q) ||
+            (q.length >= 5 && q in name.lowercase())
 
     fun onQueryChange(newQuery: String) {
         _query.value = newQuery
