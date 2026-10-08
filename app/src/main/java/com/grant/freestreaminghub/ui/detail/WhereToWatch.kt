@@ -69,7 +69,11 @@ fun WhereToWatch(
             choices == null -> Note("Couldn't load streaming options right now.")
             choices.isEmpty() -> Note("Not available to stream, rent, or buy in the US right now.")
             else -> {
-                val shown = if (expanded) choices else choices.take(SHOWN_AT_FIRST)
+                // When the best way costs nothing extra (your service, or free), the rent/buy
+                // stores are just noise: fold them into "More options".
+                val noCost = { c: WatchChoice -> c.option != WatchOption.RentOrBuy && (c.option != WatchOption.Subscription || c.isMine) }
+                val firstCount = if (noCost(choices.first())) choices.takeWhile(noCost).size.coerceIn(1, SHOWN_AT_FIRST) else SHOWN_AT_FIRST
+                val shown = if (expanded) choices else choices.take(firstCount)
                 shown.forEachIndexed { index, choice ->
                     ChoiceRow(
                         choice = choice,
@@ -78,7 +82,7 @@ fun WhereToWatch(
                         onClick = { onChoiceClick(choice) },
                         modifier = when (index) {
                             0 -> Modifier.onFocusChanged { if (it.hasFocus) onTopRowFocused() }
-                            SHOWN_AT_FIRST -> Modifier.focusRequester(firstMoreFocus)
+                            firstCount -> Modifier.focusRequester(firstMoreFocus)
                             else -> Modifier
                         },
                     )
@@ -87,7 +91,7 @@ fun WhereToWatch(
                 if (hidden > 0) {
                     SecondaryButton("More options ($hidden)  ▾", { expanded = true }, Modifier.padding(top = 4.dp))
                 }
-                if (expanded && choices.size > SHOWN_AT_FIRST) {
+                if (expanded && choices.size > firstCount) {
                     LaunchedEffect(Unit) { runCatching { firstMoreFocus.requestFocus() } }
                 }
             }
