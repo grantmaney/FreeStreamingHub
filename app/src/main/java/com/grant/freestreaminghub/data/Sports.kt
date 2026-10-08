@@ -223,6 +223,45 @@ object Sports {
         }
     }
 
+    private val teamLists = ConcurrentHashMap<League, List<Team>>()
+
+    /**
+     * Every team in [league] (A to Z), for picking teams to follow. College football is cut down
+     * to the FBS (about 135 teams instead of 760) using ESPN's core API. Kept for the session.
+     */
+    suspend fun teams(league: League): List<Team>? {
+        teamLists[league]?.let { return it }
+        val root = runCatching { fetch(BASE + league.path + "/teams?limit=1000") }.getOrNull() ?: return null
+        var teams = root.arr("sports")?.firstOrNull().arr("leagues")?.firstOrNull().arr("teams").orEmpty().mapNotNull { e ->
+            val t = e.obj("team") ?: return@mapNotNull null
+            if (t.bool("isActive") == false) return@mapNotNull null
+            Team(
+                id = t.str("id") ?: return@mapNotNull null,
+                name = t.str("displayName") ?: return@mapNotNull null,
+                shortName = t.str("shortDisplayName") ?: t.str("name").orEmpty(),
+                abbr = t.str("abbreviation").orEmpty(),
+                logo = t.arr("logos")?.firstOrNull().str("href")?.replace("/500/", "/500-dark/"),
+                color = t.str("color")?.toLongOrNull(16)?.let { it or 0xFF000000 },
+                record = null, score = null, periods = emptyList(), winner = false,
+            )
+        }
+        if (league == League.CFB) fbsTeamIds()?.let { ids -> teams = teams.filter { it.id in ids } }
+        return teams.sortedBy { it.name }.also { teamLists[league] = it }
+    }
+
+    /** Ids of the FBS teams this season (or last season early in the year, before it's listed). */
+    private suspend fun fbsTeamIds(): Set<String>? {
+        val year = LocalDate.now().year
+        for (season in listOf(year, year - 1)) {
+            val url = "https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/$season/types/2/groups/80/teams?limit=300"
+            val ids = runCatching { fetch(url) }.getOrNull()?.arr("items").orEmpty()
+                .mapNotNull { it.str("\$ref")?.let { ref -> Regex("/teams/(\\d+)").find(ref)?.groupValues?.get(1) } }
+                .toSet()
+            if (ids.size > 50) return ids
+        }
+        return null
+    }
+
     /** Box score, leaders and plays for one game. Cached 20 s while live, 5 min otherwise. */
     suspend fun summary(game: Game): GameSummary? {
         val key = game.league.path + game.id

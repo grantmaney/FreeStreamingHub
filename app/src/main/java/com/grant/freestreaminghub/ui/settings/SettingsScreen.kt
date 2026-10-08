@@ -61,6 +61,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.BuildConfig
+import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.WatchProvider
 import com.grant.freestreaminghub.ui.components.ErrorMessage
@@ -71,7 +72,7 @@ import com.grant.freestreaminghub.ui.theme.Hub
 private val LogoShape = RoundedCornerShape(14.dp)
 private val SelectedGreen = Hub.Mint
 
-private enum class Section(val title: String) { Services("My services"), Playback("Display & playback"), About("About") }
+private enum class Section(val title: String) { Services("My services"), Teams("Sports teams"), Playback("Display & playback"), About("About") }
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
@@ -79,13 +80,14 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     val playback by viewModel.playback.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf(Section.Services) }
     val selectedCount = (state as? SettingsUiState.Ready)?.services?.count { it.selected }
+    val teamCount by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
 
     Row(
         modifier = Modifier
             .fillMaxSize()
             .background(Hub.Ink),
     ) {
-        SectionRail(section, selectedCount, onSection = { section = it })
+        SectionRail(section, selectedCount, teamCount.size, onSection = { section = it })
         // The right side shows whichever section is focused on the left.
         AnimatedContent(
             targetState = section,
@@ -103,6 +105,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                     )
                     is SettingsUiState.Ready -> ServicesGrid(s.services, viewModel::toggle, viewModel::detectInstalled)
                 }
+                Section.Teams -> TeamsSettings(Modifier.padding(start = 24.dp))
                 Section.Playback -> PlaybackSettings(playback, viewModel::updatePlayback, Modifier.padding(start = 24.dp))
                 Section.About -> About()
             }
@@ -115,7 +118,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
  * left from the right side always lands on the current section.
  */
 @Composable
-private fun SectionRail(current: Section, selectedCount: Int?, onSection: (Section) -> Unit) {
+private fun SectionRail(current: Section, selectedCount: Int?, teamCount: Int, onSection: (Section) -> Unit) {
     val items = remember { Section.entries.associateWith { FocusRequester() } }
     // Focus the menu once when Settings opens.
     var didFocus by rememberSaveable { mutableStateOf(false) }
@@ -140,6 +143,7 @@ private fun SectionRail(current: Section, selectedCount: Int?, onSection: (Secti
         Section.entries.forEach { s ->
             val sub = when (s) {
                 Section.Services -> selectedCount?.let { if (it == 0) "None picked yet" else "$it selected" }
+                Section.Teams -> if (teamCount == 0) "Follow your teams" else "$teamCount followed"
                 Section.Playback -> "Display size, sounds, captions"
                 Section.About -> "Credits and version"
             }
