@@ -107,14 +107,16 @@ object Betting {
     private val locks = ConcurrentHashMap<String, Mutex>()
 
     /** Picks for each of [games] that any source covers, keyed by [key]. */
-    suspend fun forGames(games: List<Game>): Map<String, GamePicks> = coroutineScope {
+    // Pages are parsed on a background thread (Dispatchers.Default): some are megabytes of
+    // HTML, and parsing them on the main thread made the Sports page stutter.
+    suspend fun forGames(games: List<Game>): Map<String, GamePicks> = withContext(Dispatchers.Default) {
         val leagues = games.map { it.league }.distinct()
         val perLeague = leagues.map { l -> async { l to sourcesFor(l, games.filter { it.league == l }) } }.awaitAll().toMap()
         games.associate { g -> key(g) to perLeague[g.league]!!.pick(g) }.filterValues { !it.isEmpty }
     }
 
     /** Picks for one game (the game page). */
-    suspend fun forGame(game: Game): GamePicks = sourcesFor(game.league, listOf(game)).pick(game)
+    suspend fun forGame(game: Game): GamePicks = withContext(Dispatchers.Default) { sourcesFor(game.league, listOf(game)).pick(game) }
 
     fun key(g: Game) = g.league.name + ":" + g.id
 

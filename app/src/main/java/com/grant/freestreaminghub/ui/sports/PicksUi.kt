@@ -40,6 +40,7 @@ import com.grant.freestreaminghub.data.GamePicks
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.Lean
 import com.grant.freestreaminghub.ui.components.Badge
+import com.grant.freestreaminghub.ui.components.Shimmer
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.components.hubCardGlow
 import com.grant.freestreaminghub.ui.theme.Hub
@@ -345,4 +346,10 @@ internal fun PickCard(g: Game, lean: Lean, modifier: Modifier = Modifier, onClic
             }
         }
     }
+}
+
+/** A shimmering stand-in the size of a [PickCard], shown while picks load. */
+@Composable
+internal fun PickCardPlaceholder() {
+    Shimmer(Modifier.size(width = 300.dp, height = 172.dp), RoundedCornerShape(18.dp))
 }

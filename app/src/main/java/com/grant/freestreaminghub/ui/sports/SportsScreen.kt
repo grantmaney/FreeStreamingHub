@@ -71,6 +71,7 @@ import com.grant.freestreaminghub.data.Betting
 import com.grant.freestreaminghub.data.GamePicks
 import kotlinx.coroutines.flow.map
 import java.time.ZonedDateTime
+import kotlinx.coroutines.flow.first
 import com.grant.freestreaminghub.ui.components.Badge
 import com.grant.freestreaminghub.ui.components.HubBackground
 import com.grant.freestreaminghub.ui.components.PrimaryButton
@@ -109,6 +110,8 @@ data class SportsUiState(
     val picked: List<String> = emptyList(),
     /** Lines and picks per game (Betting.key), for upcoming and live games. */
     val picks: Map<String, GamePicks> = emptyMap(),
+    /** True once the first picks fetch has finished (until then the Top picks row shows placeholders). */
+    val picksLoaded: Boolean = false,
 )
 
 class SportsViewModel : ViewModel() {
@@ -141,14 +144,18 @@ class SportsViewModel : ViewModel() {
         // Lines and picks for games that haven't finished, in the next day and a half. Lines are
         // cached a minute and pick pages 20, so this mostly reads from memory.
         launch {
+            // Start the moment the first scores arrive, not on a timer.
+            state.first { !it.loading }
             while (true) {
                 val soon = ZonedDateTime.now().plusHours(36)
                 val games = _state.value.games.filter { it.state != GameState.Final && (it.start == null || it.start.isBefore(soon)) }
                 if (games.isNotEmpty() && showBetting.value) {
                     val picks = runCatching { Betting.forGames(games) }.getOrNull()
-                    if (picks != null) _state.update { it.copy(picks = picks) }
+                    _state.update { it.copy(picks = picks ?: it.picks, picksLoaded = true) }
+                } else {
+                    _state.update { it.copy(picksLoaded = true) }
                 }
-                delay(if (games.isEmpty()) 5_000 else 120_000)
+                delay(120_000)
             }
         }
     }
@@ -218,10 +225,12 @@ fun SportsScreen(
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
     val today = LocalDate.now()
 
-    val games = state.games.filter { state.league == null || it.league == state.league }
-    val live = games.filter { it.state == GameState.Live }.sortedBy { it.league.ordinal }
-    val mine = games.filter { it.involves(favs) }.sortedWith(cardOrder)
-    val byLeague = games.groupBy { it.league }
+    // Rows are only recomputed when their inputs change, not on every recomposition (focus
+    // moves, the "Updated" clock ticking), so moving around the page stays light.
+    val games = remember(state.games, state.league) { state.games.filter { state.league == null || it.league == state.league } }
+    val live = remember(games) { games.filter { it.state == GameState.Live }.sortedBy { it.league.ordinal } }
+    val mine = remember(games, favs) { games.filter { it.involves(favs) }.sortedWith(cardOrder) }
+    val byLeague = remember(games, today) { games.groupBy { it.league }
         .mapValues { (_, list) -> list.sortedWith(cardOrder) }
         .toList()
         // Sports with something on now first, then those with games later today, then the rest.
@@ -233,29 +242,36 @@ fun SportsScreen(
                     else -> 2
                 }
             }.thenBy { it.first.ordinal },
-        )
+        ) }
 
     // Feed streams: matched to games where the titles line up; the rest get their own row.
     val allStreams = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
-    val matched = games.associate { g -> (g.league to g.id) to g.findStream(allStreams) }
-    val matchedIds = matched.values.mapNotNull { it?.id }.toSet()
+    val matched = remember(games, allStreams) { games.associate { g -> (g.league to g.id) to g.findStream(allStreams) } }
     // A stream still listed for a game that's over is stale: don't offer it.
-    val streamFor = matched.filterKeys { key -> games.firstOrNull { (it.league to it.id) == key }?.state != GameState.Final }
-    val otherStreams = allStreams
-        .filter { it.id !in matchedIds }
-        .filter { e -> state.league.let { it == null || it.matches(e.category) } }
-        .sortedByDescending { it.isBroadcast }
+    val streamFor = remember(matched, games) {
+        val finals = games.filter { it.state == GameState.Final }.map { it.league to it.id }.toSet()
+        matched.filterKeys { it !in finals }
+    }
+    val otherStreams = remember(matched, allStreams, state.league) {
+        val matchedIds = matched.values.mapNotNull { it?.id }.toSet()
+        allStreams
+            .filter { it.id !in matchedIds }
+            .filter { e -> state.league.let { it == null || it.matches(e.category) } }
+            .sortedByDescending { it.isBroadcast }
+    }
     val playableCount = allStreams.count { it.isBroadcast }
 
     // Lines and picks (Settings can turn them off).
     val showBetting by viewModel.showBetting.collectAsStateWithLifecycle()
     val lineFor: (Game) -> String? = { g -> if (showBetting) lineSummary(g, state.picks[Betting.key(g)]) else null }
-    val topPicks = if (!showBetting) emptyList() else games
-        .filter { it.state != GameState.Final }
-        .mapNotNull { g -> state.picks[Betting.key(g)]?.let { p -> bestLean(g, p)?.let { g to it } } }
-        .filter { (_, lean) -> lean.strength >= 0.15 }
-        .sortedByDescending { (_, lean) -> lean.strength }
-        .take(12)
+    val topPicks = remember(games, state.picks, showBetting) {
+        if (!showBetting) emptyList() else games
+            .filter { it.state != GameState.Final }
+            .mapNotNull { g -> state.picks[Betting.key(g)]?.let { p -> bestLean(g, p)?.let { g to it } } }
+            .filter { (_, lean) -> lean.strength >= 0.15 }
+            .sortedByDescending { (_, lean) -> lean.strength }
+            .take(12)
+    }
 
     // Back leaves pick mode before it leaves the page.
     BackHandler(enabled = state.picking) { viewModel.setPicking(false) }
@@ -333,13 +349,20 @@ fun SportsScreen(
                     }
                 }
             }
-            if (topPicks.isNotEmpty() && !state.picking) {
+            // The row is in place from the first frame (placeholders while picks load), so the
+            // rows below never jump down when the picks arrive.
+            val picksPending = showBetting && !state.picksLoaded && games.any { it.state != GameState.Final }
+            if ((topPicks.isNotEmpty() || picksPending) && !state.picking) {
                 item(key = "picks") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SectionTitle("Top picks", Modifier.padding(start = 56.dp), subtitle = "Where the experts, bettors and computer models agree")
                         LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            items(topPicks, key = { (g, _) -> "pick-" + g.league.name + g.id }) { (g, lean) ->
-                                PickCard(g, lean, Modifier.rememberFocus("pick-${g.league}-${g.id}", focusMemory)) { onGame(g) }
+                            if (topPicks.isEmpty()) {
+                                items(4) { PickCardPlaceholder() }
+                            } else {
+                                items(topPicks, key = { (g, _) -> "pick-" + g.league.name + g.id }) { (g, lean) ->
+                                    PickCard(g, lean, Modifier.rememberFocus("pick-${g.league}-${g.id}", focusMemory)) { onGame(g) }
+                                }
                             }
                         }
                     }
