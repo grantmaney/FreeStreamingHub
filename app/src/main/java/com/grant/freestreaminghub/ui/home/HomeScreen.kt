@@ -1,5 +1,9 @@
 package com.grant.freestreaminghub.ui.home
 
+import com.grant.freestreaminghub.data.Game
+import com.grant.freestreaminghub.data.GameState
+import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.ui.sports.GameCard
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -109,10 +113,13 @@ fun HomeScreen(
     onClassicsClick: () -> Unit,
     onSportsClick: () -> Unit,
     onClassicClick: (ClassicItem, String) -> Unit,
+    onGameClick: (Game) -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val liveCount by viewModel.liveCount.collectAsStateWithLifecycle()
+    val teamGames by viewModel.teamGames.collectAsStateWithLifecycle()
+    val favs by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
     // Set by a long-press on a Continue watching card: (title, classic id, streaming key).
     var removing by remember { mutableStateOf<Triple<String, String?, String?>?>(null) }
     HubBackground {
@@ -129,6 +136,9 @@ fun HomeScreen(
                 onItemClick = onItemClick,
                 onClassicClick = onClassicClick,
                 onLongPress = { removing = it },
+                teamGames = teamGames,
+                favs = favs,
+                onGameClick = onGameClick,
                 nav = NavActions(onSearchClick, onBrowseClick, onClassicsClick, onSportsClick, onSettingsClick, onSurprise = { viewModel.surprise()?.let(onItemClick) }),
                 liveCount = liveCount,
             )
@@ -165,6 +175,9 @@ private fun HomeContent(
     onItemClick: (TmdbItem) -> Unit,
     onClassicClick: (ClassicItem, String) -> Unit,
     onLongPress: (Triple<String, String?, String?>) -> Unit,
+    teamGames: List<Game>,
+    favs: Set<String>,
+    onGameClick: (Game) -> Unit,
     nav: NavActions,
     liveCount: Int = 0,
 ) {
@@ -195,8 +208,16 @@ private fun HomeContent(
                     contentPadding = PaddingValues(bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(rows, key = { it.title }) { row ->
-                        MediaRow(row, onItemClick, onClassicClick, onLongPress, onFocused = { focused = it }, focusMemory = focusMemory)
+                    rows.forEachIndexed { i, row ->
+                        item(key = row.title) {
+                            MediaRow(row, onItemClick, onClassicClick, onLongPress, onFocused = { focused = it }, focusMemory = focusMemory)
+                        }
+                        // Your teams' games today, right under the first row (only when they play).
+                        if (i == 0 && teamGames.isNotEmpty()) {
+                            item(key = "your-teams") {
+                                TeamGamesRow(teamGames, favs, focusMemory, onGameClick, onFocused = { focused = it })
+                            }
+                        }
                     }
                     item(key = "attribution") {
                         Text(
@@ -264,6 +285,41 @@ private fun TopBar(nav: NavActions, focusMemory: FocusMemory, liveCount: Int) {
         SearchButton(nav.onSearch, Modifier.rememberFocus("nav-search", focusMemory))
     }
 }
+
+/** "Your teams today": today's games for followed teams, as Sports-page score cards. OK opens the game. */
+@Composable
+private fun TeamGamesRow(games: List<Game>, favs: Set<String>, focusMemory: FocusMemory, onGameClick: (Game) -> Unit, onFocused: (Featured) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("\u2605  Your teams today", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 56.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(games, key = { it.league.name + it.id }) { g ->
+                GameCard(
+                    g,
+                    favs = favs,
+                    showLeague = true,
+                    modifier = Modifier
+                        .rememberFocus("game-${g.league}-${g.id}", focusMemory)
+                        .onFocusChanged { if (it.isFocused) onFocused(g.toFeatured()) },
+                ) { onGameClick(g) }
+            }
+        }
+    }
+}
+
+/** The hero text for a focused game: "Dodgers at Braves", "MLB · Final · 4-1 · On FS1". */
+private fun Game.toFeatured() = Featured(
+    title = "${away.shortName} at ${home.shortName}",
+    meta = listOfNotNull(
+        league.label,
+        when (state) {
+            GameState.Upcoming -> start?.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
+            else -> "${detail.ifBlank { state.name }} \u00B7 ${away.score ?: 0}\u2013${home.score ?: 0}"
+        },
+        broadcasts.firstOrNull()?.let { "On $it" },
+    ).joinToString("  \u00B7  "),
+    overview = note.orEmpty(),
+    imageUrl = null,
+)
 
 /** Time of day, updated each minute. */
 @Composable

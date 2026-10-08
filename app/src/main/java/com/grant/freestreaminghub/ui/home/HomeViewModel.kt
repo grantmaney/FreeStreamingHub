@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import com.grant.freestreaminghub.data.GameState
-import com.grant.freestreaminghub.data.League
+import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.SavedTitle
 
@@ -141,13 +141,27 @@ class HomeViewModel : ViewModel() {
         retries.value++
     }
 
-    /** How many games in our leagues are live right now (for the top-bar chip). Checked every 2 minutes. */
-    val liveCount: StateFlow<Int> = kotlinx.coroutines.flow.flow {
+    /** Today's games (all leagues), refreshed every minute while Home is on screen. */
+    private val sportsToday: StateFlow<List<Game>> = kotlinx.coroutines.flow.flow {
         while (true) {
-            emit(runCatching { Sports.games(League.entries).count { it.state == GameState.Live } }.getOrDefault(0))
-            kotlinx.coroutines.delay(120_000)
+            emit(runCatching { Sports.games() }.getOrDefault(emptyList()))
+            kotlinx.coroutines.delay(60_000)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** How many games are live right now (the badge on the Sports tab). */
+    val liveCount: StateFlow<Int> = sportsToday.map { games -> games.count { it.state == GameState.Live } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /**
+     * Games today for teams you follow (live first), for a "Your teams today" row on Home. Empty
+     * when none of them play today, so the row only appears when it's useful.
+     */
+    val teamGames: StateFlow<List<Game>> = combine(sportsToday, HubApp.settings.favoriteTeams) { games, favs ->
+        val today = java.time.LocalDate.now()
+        games.filter { it.involves(favs) && (it.state == GameState.Live || it.start?.toLocalDate() == today) }
+            .sortedWith(compareBy<Game> { it.state.ordinal }.thenBy { it.start })
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * "Surprise me": a random well-rated title from what Home is showing (so it's on your

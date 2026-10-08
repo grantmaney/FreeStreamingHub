@@ -94,6 +94,7 @@ fun AppNavigation() {
                 onClassicsClick = { navController.navigate(ClassicsRoute) },
                 onSportsClick = { navController.navigate(SportsRoute) },
                 onClassicClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) },
+                onGameClick = { navController.navigate(GameRoute(it.league.name, it.id)) },
             )
         }
         composable<SportsRoute> {

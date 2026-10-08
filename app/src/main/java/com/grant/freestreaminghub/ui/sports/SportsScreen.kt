@@ -375,7 +375,7 @@ private fun GameRow(title: String, subtitle: String?, games: List<Game>, card: @
  * red; a ▶ tag means a stream from the feed matches this game.
  */
 @Composable
-private fun GameCard(
+internal fun GameCard(
     g: Game,
     big: Boolean = false,
     favs: Set<String> = emptySet(),
