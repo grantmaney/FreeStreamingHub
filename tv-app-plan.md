@@ -90,6 +90,12 @@ Each phase ends with something that works, checked on the emulator during develo
     - Display size setting (Settings → Display & playback): Standard (new default) is 86% of the old size; Compact and Large (old size) available
     - Home: the separate LIVE chip is gone; the live count is a badge on the Sports tab
     - Fixed: release build crashed at start-up (R8 rule, 90c0e43)
+    - Live score bug (score, inning/quarter, outs or down) in the corner of a stream that matches a game, and in each Multi-View box
+    - Home: "Your teams today" row (only on days a followed team plays)
+    - Settings → Sports teams: follow/unfollow any team by logo (all 8 leagues; college = FBS only)
+    - Sports/game pages only poll while on screen (no background refreshing during a stream)
+    - Where to watch folds rent/buy away when a title is included with your service or free
+    - Multi-View: pick games that have a ▶ stream; games without one are dimmed
   - Multi-View and live-first streams (2026-10-07, 35bc249): feed entries with a media-file URL (.m3u8/.mpd/.mp4/.ts) are live broadcasts and sort first (rows with a live one come first too); web-page URLs show as dimmed "Upcoming" placeholders (OK re-checks the feed). Sports → Multi-View: pick 2–4 live streams and watch them side by side, 1 big + 2 small, or 2×2; the box you're on is the one you hear (others muted and capped at 720p); OK = full screen, Back = grid/leave. Tested on the emulator with public test streams
   - Live streams on the Sports page (2026-10-07, 6d3f0a2): reads a playlist (extended M3U or "Category | Title | URL" lines) from SPORTS_STREAM_FEED_URL, shows "Live streams · NFL/NBA/…" rows, and plays the .m3u8 full-screen in the app (OK pauses / rejoins live). Tested on the emulator with a public HLS test stream; the rows stay hidden when no feed URL is set
   - Where to watch as a ranked list (2026-10-07): one line per option, best first and matching Play ("✓ Included with Hulu" → free → free with ads → rent/buy cheapest first with prices from the availability API, movies only → other subscriptions); BEST tag; "More options (N)" after 5. Play now prefers your own service over a free one
@@ -108,6 +114,8 @@ Each phase ends with something that works, checked on the emulator during develo
   - Redesign (ee5c64d, 948cffe): Manrope font, Hub palette, immersive Home with hero
   - Phases 3–7: where to watch, My Services, Browse filters, exact Play links (needs key), Classics player, watchlist and recommendations
 - **TV check list (Grant, when the TV is free):**
+  - Display size: is Standard (new default, 86%) right on the TV? Settings → Display & playback → Display size (Compact / Standard / Large = old size)
+  - During a live game: Sports page "Live now" row, scores updating within ~15 s, game page diamond/field matching the broadcast, game marked Final right after it ends
   - Install the release build (`./gradlew installRelease` with ANDROID_SERIAL set to the TV)
   - The new "hub" banner in the Google TV apps row; pin it to the front if you like
   - Play opens your installed apps (Netflix, Hulu, ...); Continue returns there
