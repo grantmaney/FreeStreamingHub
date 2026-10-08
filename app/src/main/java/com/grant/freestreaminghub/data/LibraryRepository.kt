@@ -33,8 +33,8 @@ data class Started(val title: SavedTitle, val provider: String, val season: Int?
 private val Context.libraryStore by preferencesDataStore(name = "library")
 
 /**
- * Personal data kept only on this TV: watchlist, recently opened titles (which drive "For you"),
- * and resume points for classics. Each record is one tab-separated string in a string set.
+ * Personal data kept only on this TV: watchlist, titles you started in a streaming app (which
+ * drive "Top picks for you" and Continue watching), and resume points for classics. Each record is one tab-separated string in a string set.
  */
 class LibraryRepository(private val context: Context) {
     private val progressKey = stringSetPreferencesKey("progress")
@@ -78,15 +78,11 @@ class LibraryRepository(private val context: Context) {
         if (on) rest + encodeTitle(item) else rest
     }
 
-    // ---- Recently opened (drives recommendations) ----
-
-    val history: Flow<List<SavedTitle>> = context.libraryStore.data.map { p -> titles(p, historyKey) }
-
-    /** Records that a title's page was opened; keeps the most recent 40. */
-    suspend fun recordOpened(item: SavedTitle) = edit(historyKey) { set ->
-        val rest = set.mapNotNull(::decodeTitle).filterNot { it.key == item.key }
-        (rest + item).sortedByDescending { it.at }.take(40).map(::encodeTitle).toSet()
-    }
+    /**
+     * Opened-title history isn't kept anymore (recommendations come from what you play). This
+     * clears any left over from older versions; it runs once at start-up.
+     */
+    suspend fun clearOpenedHistory() = edit(historyKey) { emptySet() }
 
     // ---- helpers ----
 

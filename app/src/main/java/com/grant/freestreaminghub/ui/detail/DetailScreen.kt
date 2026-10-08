@@ -38,6 +38,7 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.data.serviceName
 import com.grant.freestreaminghub.data.TmdbDetail
 import com.grant.freestreaminghub.data.rankChoices
 import com.grant.freestreaminghub.data.TmdbImages
@@ -288,8 +289,8 @@ private fun DetailContent(
                             episodes = episodes,
                             playHint = when {
                                 bestProvider == null -> "Not available to stream right now"
-                                links != null -> "OK plays the episode on ${bestProvider.name}"
-                                else -> "OK opens ${bestProvider.name}"
+                                links != null -> "OK plays the episode on ${bestProvider.serviceName}"
+                                else -> "OK opens ${bestProvider.serviceName}"
                             },
                             onSeasonClick = viewModel::selectSeason,
                             onEpisodeClick = { ep ->

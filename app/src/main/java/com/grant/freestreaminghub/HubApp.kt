@@ -21,6 +21,8 @@ class HubApp : Application() {
         library = LibraryRepository(this)
         SoundFx.init(this)
         appScope.launch { settings.playback.collect { SoundFx.enabled = it.uiSounds } }
+        // Old builds kept every title page you opened; that history is no longer used.
+        appScope.launch { library.clearOpenedHistory() }
     }
 
     companion object {

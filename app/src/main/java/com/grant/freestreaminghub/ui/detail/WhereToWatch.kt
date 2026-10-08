@@ -35,6 +35,7 @@ import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.TmdbImages
 import com.grant.freestreaminghub.data.WatchChoice
 import com.grant.freestreaminghub.data.WatchOption
+import com.grant.freestreaminghub.data.serviceName
 import com.grant.freestreaminghub.ui.components.Badge
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
@@ -103,12 +104,12 @@ fun WhereToWatch(
 
 /** The words for one line, e.g. "✓ Included with Hulu" or "Rent $3.99 on Apple TV". */
 private fun choiceText(choice: WatchChoice, price: String?): String {
-    val name = choice.provider.name
+    val name = choice.provider.serviceName
     return when (choice.option) {
         // The tick marks your own services; other subscriptions read the same, but dimmer.
         WatchOption.Subscription -> if (choice.isMine) "✓  Included with $name" else "Included with $name"
         WatchOption.Free -> "Free on $name"
-        WatchOption.FreeWithAds -> "Free with ads on $name"
+        WatchOption.FreeWithAds -> "Free on $name"
         WatchOption.RentOrBuy -> "${price ?: "Rent or buy"} on $name"
     }
 }

@@ -200,9 +200,10 @@ class HomeViewModel : ViewModel() {
 
         val forYou = async {
             runCatching {
-                val history = HubApp.library.history.first()
+                // Based only on what you watch: titles you pressed Play on (most recent first).
+                val watched = HubApp.library.started.first().map { it.title }
                 val watchlist = HubApp.library.watchlist.first()
-                if (history.isEmpty() && watchlist.isEmpty()) null else Recommender.build(history, watchlist, services)
+                if (watched.isEmpty()) null else Recommender.build(watched, exclude = watchlist.map { it.key }.toSet())
             }.getOrNull()
         }
         val trending = async { watchable(api.trending().results.filter { it.mediaType != "person" }) }
@@ -243,12 +244,10 @@ class HomeViewModel : ViewModel() {
         // Match scores are shown on a title's page, not on the posters.
         fy?.topPicks?.forEach { MatchScores.byKey["${it.item.mediaType}-${it.item.id}"] = it.match }
         val picks = fy?.topPicks?.map { it.item }?.let { watchable(it) }.orEmpty()
-        val because = fy?.because?.let { watchable(it) }.orEmpty()
         buildList {
             if (picks.isNotEmpty()) add(HomeRow("Top picks for you", items = picks))
             add(HomeRow(if (mine) TRENDING_MINE else TRENDING, trending.await()))
             newest.await()?.takeIf { !it.isEmpty }?.let(::add)
-            if (because.isNotEmpty() && fy?.becauseTitle != null) add(HomeRow("Because you looked at ${fy.becauseTitle}", because))
             serviceRows.awaitAll().filterNotNull().filter { !it.isEmpty }.forEach(::add)
             free.await()?.takeIf { !it.isEmpty }?.let(::add)
             classics.await()?.takeIf { !it.isEmpty }?.let(::add)

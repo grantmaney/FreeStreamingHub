@@ -64,6 +64,29 @@ fun RegionProviders.toGroups(): List<WatchGroup> {
     ).filter { it.providers.isNotEmpty() }
 }
 
+private val AD_TIER = Regex("(?i)\\s+(standard |basic |premium )?with ads$")
+private val CHANNEL = Regex("(?i)\\s+(amazon channel|apple tv channel|roku premium channel)$")
+
+/**
+ * Which service a provider is, ignoring ad tiers and add-on channels, so "Amazon Prime Video",
+ * "Amazon Prime Video with Ads" and "Amazon Video" (rent) are all Prime Video, and "Paramount+
+ * Amazon Channel" is Paramount+. Used to show one line per service.
+ */
+fun serviceKey(p: WatchProvider): String {
+    val base = p.name.replace(CHANNEL, "").replace(AD_TIER, "").trim()
+    return StreamingApps.appFor(base)?.packageName ?: base.lowercase()
+}
+
+/** The name to show for a provider: its app's name ("Prime Video", "Netflix"), no ad-tier wording. */
+val WatchProvider.serviceName: String
+    get() {
+        val base = name.replace(CHANNEL, "").replace(AD_TIER, "").trim()
+        val app = StreamingApps.appFor(base)?.appName ?: base
+        // An add-on channel plays inside another app: "Paramount+ via Prime Video".
+        val host = if (CHANNEL.containsMatchIn(name)) StreamingApps.appFor(name)?.appName else null
+        return if (host != null && host != app) "$app via $host" else app
+    }
+
 /** One way to watch a title, as listed on its page: who offers it, how, and whether it's yours. */
 data class WatchChoice(val provider: WatchProvider, val option: WatchOption, val isMine: Boolean)
 
@@ -71,7 +94,8 @@ data class WatchChoice(val provider: WatchProvider, val option: WatchOption, val
  * Every way to watch, best first: included with your services, free, free with ads, rent or buy
  * (cheapest first when [priceOf] knows prices), then subscriptions you don't have. Before any
  * services are picked in Settings, subscriptions come ahead of paying to rent.
- * Rent/buy is dropped for a service that already includes the title for you.
+ * Rent/buy is dropped for a service that already includes the title for you, and each service
+ * appears once (its best option).
  */
 fun rankChoices(
     groups: List<WatchGroup>?,
@@ -79,10 +103,8 @@ fun rankChoices(
     priceOf: (WatchProvider) -> Double? = { null },
 ): List<WatchChoice> {
     if (groups.isNullOrEmpty()) return emptyList()
-    // Prime Video (included) and Amazon Video (rent) are different providers but the same app.
-    fun appKey(p: WatchProvider) = StreamingApps.appFor(p.name)?.packageName ?: "id-${p.id}"
     val all = groups.flatMap { g -> g.providers.map { WatchChoice(it, g.option, mine.covers(it)) } }
-    val includedForMe = all.filter { it.isMine && it.option != WatchOption.RentOrBuy }.map { appKey(it.provider) }.toSet()
+    val includedForMe = all.filter { it.isMine && it.option != WatchOption.RentOrBuy }.map { serviceKey(it.provider) }.toSet()
     fun rank(c: WatchChoice) = when (c.option) {
         WatchOption.Subscription -> if (c.isMine) 0 else if (mine.isEmpty()) 3 else 4
         WatchOption.Free -> 1
@@ -91,8 +113,17 @@ fun rankChoices(
     }
     // sortedWith is stable, so TMDB's display order is kept among equals.
     return all
-        .filterNot { it.option == WatchOption.RentOrBuy && appKey(it.provider) in includedForMe }
-        .sortedWith(compareBy({ rank(it) }, { if (it.option == WatchOption.RentOrBuy) priceOf(it.provider) ?: Double.MAX_VALUE else 0.0 }))
+        .filterNot { it.option == WatchOption.RentOrBuy && serviceKey(it.provider) in includedForMe }
+        .sortedWith(
+            compareBy(
+                { rank(it) },
+                // The service's own app before the same service as an add-on channel in another app.
+                { if (CHANNEL.containsMatchIn(it.provider.name)) 1 else 0 },
+                { if (it.option == WatchOption.RentOrBuy) priceOf(it.provider) ?: Double.MAX_VALUE else 0.0 },
+            ),
+        )
+        // One line per service: its best way (e.g. Prime Video, not also "Prime Video with Ads").
+        .distinctBy { serviceKey(it.provider) }
 }
 
 /**

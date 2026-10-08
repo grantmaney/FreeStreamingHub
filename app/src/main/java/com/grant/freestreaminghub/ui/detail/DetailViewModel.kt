@@ -150,8 +150,6 @@ class DetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                         }.getOrNull()
                     }
                     val loaded = detail.await()
-                    // Remember that this title was opened; it feeds "For you" on Home.
-                    HubApp.appScope.launch { HubApp.library.recordOpened(loaded.toSaved(route.mediaType)) }
                     // Exact links load in the background; Play works (opening the app) until they arrive.
                     if (_links.value == null) {
                         viewModelScope.launch { _links.value = Availability.links(HubApp.appContext, route.mediaType, route.id) }
