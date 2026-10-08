@@ -17,10 +17,16 @@ data class LiveEvent(
     val id: String,
     val title: String,
     val category: String,
-    /** The HLS playlist (.m3u8) for the live stream. */
+    /** The stream's address: an HLS playlist (.m3u8) or similar for a broadcast, a web page for a placeholder. */
     val streamUrl: String,
     /** Optional logo from the feed (tvg-logo). */
     val logo: String?,
+    /**
+     * True when [streamUrl] points straight at a media file the in-app player can open
+     * (.m3u8, .mpd, .mp4, .ts): an active broadcast. False for a web-page wrapper, which
+     * usually means the event hasn't started yet: a placeholder that can't be played here.
+     */
+    val isBroadcast: Boolean = true,
 )
 
 /** What the Sports page gets back from the feed. */
@@ -122,7 +128,17 @@ object LiveSportsFeedRepository {
         val lines = text.lineSequence().map { it.trim().removePrefix("﻿") }.filter { it.isNotEmpty() }.toList()
         val events = if (lines.any { it.startsWith("#EXTINF", ignoreCase = true) }) parseM3u(lines) else parsePipes(lines)
         // Same stream listed twice (common in merged feeds): keep the first.
-        return events.distinctBy { it.streamUrl }
+        // Active broadcasts go first, placeholders after (stable sort keeps the feed's own order otherwise).
+        return events.distinctBy { it.streamUrl }.sortedByDescending { it.isBroadcast }
+    }
+
+    /** File endings that mean "this is the media itself", not a page that wraps a player. */
+    private val mediaExtensions = listOf(".m3u8", ".m3u", ".mpd", ".mp4", ".ts", ".m4s")
+
+    /** True if [url]'s path (query and fragment ignored) ends in a media file, or names one mid-path (e.g. …/index.m3u8/token). */
+    internal fun isDirectMedia(url: String): Boolean {
+        val path = url.substringBefore('#').substringBefore('?').lowercase()
+        return mediaExtensions.any { path.endsWith(it) } || ".m3u8/" in path || ".mpd/" in path
     }
 
     private fun parseM3u(lines: List<String>): List<LiveEvent> {
@@ -168,6 +184,7 @@ object LiveSportsFeedRepository {
         category = normalizeCategory(category),
         streamUrl = url,
         logo = logo,
+        isBroadcast = isDirectMedia(url),
     )
 
     /** "nfl" → "NFL", "american football | nfl" → "NFL", blank → "Live". Unknown names keep their own spelling. */

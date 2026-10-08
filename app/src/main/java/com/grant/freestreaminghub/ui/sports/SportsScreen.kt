@@ -73,6 +73,8 @@ import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveFeedResult
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
+import com.grant.freestreaminghub.data.MediaDataSources
+import androidx.activity.compose.BackHandler
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.WatchProvider
@@ -111,6 +113,10 @@ data class SportsUiState(
     val updatedAt: Long = 0,
     /** Live streams from SPORTS_STREAM_FEED_URL; null until the first fetch finishes. */
     val streams: LiveFeedResult? = null,
+    /** Multi-View pick mode: OK on a live stream card adds it to [picked] instead of playing it. */
+    val picking: Boolean = false,
+    /** Event ids picked for Multi-View, in the order they were picked (that's their box order). */
+    val picked: List<String> = emptyList(),
 )
 
 class SportsViewModel : ViewModel() {
@@ -130,12 +136,36 @@ class SportsViewModel : ViewModel() {
         // feed never holds up the scores.
         viewModelScope.launch {
             while (true) {
-                val result = LiveSportsFeedRepository.events(force = _state.value.streams != null)
-                _state.update { it.copy(streams = result) }
-                if (result is LiveFeedResult.NotConfigured) break
+                loadStreams(force = _state.value.streams != null)
+                if (_state.value.streams is LiveFeedResult.NotConfigured) break
                 delay(5 * 60_000)
             }
         }
+    }
+
+    private suspend fun loadStreams(force: Boolean) {
+        val result = LiveSportsFeedRepository.events(force = force)
+        val liveIds = (result as? LiveFeedResult.Loaded)?.events.orEmpty().filter { it.isBroadcast }.map { it.id }.toSet()
+        // A picked stream that dropped out of the feed (or went back to a placeholder) is un-picked.
+        _state.update { it.copy(streams = result, picked = it.picked.filter { id -> id in liveIds }) }
+    }
+
+    /** OK on a placeholder: check the feed again now, in case its stream has gone live. */
+    fun refreshStreams() {
+        viewModelScope.launch { loadStreams(force = true) }
+    }
+
+    /** Turns Multi-View pick mode on or off. Turning it off forgets the picks. */
+    fun setPicking(on: Boolean) {
+        _state.update { it.copy(picking = on, picked = if (on) it.picked else emptyList()) }
+    }
+
+    /** Adds or removes a stream from the Multi-View picks (at most 4). Returns false if it was already full. */
+    fun togglePick(id: String): Boolean {
+        val current = _state.value.picked
+        if (id !in current && current.size >= MediaDataSources.MAX_MULTI_VIEW) return false
+        _state.update { it.copy(picked = if (id in it.picked) it.picked - id else it.picked + id) }
+        return true
     }
 
     /** Teams you follow: their games get a row of their own at the top, and a star. */
@@ -165,7 +195,11 @@ private val DayFmt = DateTimeFormatter.ofPattern("EEE MMM d")
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun SportsScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: SportsViewModel = viewModel()) {
+fun SportsScreen(
+    onPlayStream: (LiveEvent) -> Unit,
+    onMultiView: (List<LiveEvent>) -> Unit,
+    viewModel: SportsViewModel = viewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<Game?>(null) }
@@ -184,7 +218,17 @@ fun SportsScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: SportsViewModel =
         .filter { e -> state.league.let { it == null || e.category.equals(it.label, ignoreCase = true) || e.category.equals(it.name, ignoreCase = true) } }
         .groupBy { it.category }
         .toList()
-        .sortedBy { (cat, _) -> League.entries.indexOfFirst { it.label.equals(cat, true) || it.name.equals(cat, true) }.let { if (it < 0) Int.MAX_VALUE else it } }
+        // Rows with something live right now come first; then the usual league order.
+        .sortedWith(
+            compareByDescending<Pair<String, List<LiveEvent>>> { (_, events) -> events.any { it.isBroadcast } }
+                .thenBy { (cat, _) -> League.entries.indexOfFirst { it.label.equals(cat, true) || it.name.equals(cat, true) }.let { if (it < 0) Int.MAX_VALUE else it } },
+        )
+        // Inside a row: live broadcasts first, placeholders after.
+        .map { (cat, events) -> cat to events.sortedByDescending { it.isBroadcast } }
+    val allStreams = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
+    val broadcastCount = allStreams.count { it.isBroadcast }
+    // Back leaves pick mode before it leaves the page.
+    BackHandler(enabled = state.picking) { viewModel.setPicking(false) }
 
     val firstChip = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstChip.requestFocus() } }
@@ -220,6 +264,19 @@ fun SportsScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: SportsViewModel =
                             ) { Text(l?.label ?: "All sports") }
                         }
                     }
+                    if (broadcastCount >= 2) {
+                        MultiViewBar(
+                            picking = state.picking,
+                            pickedCount = state.picked.size,
+                            onStart = { viewModel.setPicking(true) },
+                            onCancel = { viewModel.setPicking(false) },
+                            onWatch = {
+                                val events = state.picked.mapNotNull { id -> allStreams.firstOrNull { it.id == id } }
+                                viewModel.setPicking(false)
+                                onMultiView(events)
+                            },
+                        )
+                    }
                 }
             }
             when {
@@ -237,7 +294,15 @@ fun SportsScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: SportsViewModel =
                             contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(22.dp),
                         ) {
-                            items(events, key = { it.id }) { e -> StreamCard(e) { onPlayStream(e) } }
+                            items(events, key = { it.id }) { e ->
+                                StreamCard(e, pickNumber = if (state.picking) state.picked.indexOf(e.id) else null) {
+                                    when {
+                                        !e.isBroadcast -> if (!state.picking) viewModel.refreshStreams()
+                                        state.picking -> viewModel.togglePick(e.id)
+                                        else -> onPlayStream(e)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -289,10 +354,15 @@ private fun GameRow(title: String, games: List<Game>, card: @Composable (Game) -
     }
 }
 
-/** A live stream from the feed: category, LIVE pill, the feed's logo if it has one, and the title. OK plays it. */
+/**
+ * A stream from the feed. A live broadcast shows the LIVE pill and plays on OK. A placeholder
+ * (a web page, usually an event that hasn't started) is dimmed with an "Upcoming" tag; OK re-checks the feed.
+ * [pickNumber] is set in Multi-View pick mode: -1 = not picked, 0..3 = its box.
+ */
 @Composable
-private fun StreamCard(e: LiveEvent, onClick: () -> Unit) {
+private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
+    val picked = pickNumber != null && pickNumber >= 0
     Card(
         onClick = {
             SoundFx.select()
@@ -301,16 +371,25 @@ private fun StreamCard(e: LiveEvent, onClick: () -> Unit) {
         modifier = Modifier.size(width = 340.dp, height = 176.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Text), shape = shape)),
+        border = CardDefaults.border(
+            border = if (picked) Border(BorderStroke(3.dp, Hub.Red), shape = shape) else Border.None,
+            focusedBorder = Border(BorderStroke(3.dp, if (picked) Hub.Red else Hub.Text), shape = shape),
+        ),
         glow = hubCardGlow(),
         colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Red.copy(alpha = 0.18f), Color.Transparent), center = Offset(0f, 0f), radius = 700f)))
+            if (e.isBroadcast) {
+                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Red.copy(alpha = 0.18f), Color.Transparent), center = Offset(0f, 0f), radius = 700f)))
+            }
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(e.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    LivePill("LIVE")
+                    when {
+                        picked -> Badge("\u2713  Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
+                        e.isBroadcast -> LivePill("LIVE")
+                        else -> Badge("UPCOMING", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
+                    }
                 }
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -318,10 +397,50 @@ private fun StreamCard(e: LiveEvent, onClick: () -> Unit) {
                         AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(44.dp))
                         Spacer(Modifier.width(14.dp))
                     }
-                    Text(e.title, style = MaterialTheme.typography.titleLarge, color = Hub.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(e.title, style = MaterialTheme.typography.titleLarge, color = if (e.isBroadcast) Hub.Text else Hub.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text("▶  Watch here", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, modifier = Modifier.padding(top = 8.dp))
+                Text(
+                    when {
+                        !e.isBroadcast -> if (pickNumber != null) "Not streaming yet" else "Not streaming yet  \u00B7  OK to check again"
+                        pickNumber == null -> "\u25B6  Watch here"
+                        picked -> "OK to remove from Multi-View"
+                        else -> "OK to add to Multi-View"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Hub.TextFaint,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
+        }
+    }
+}
+
+/**
+ * The Multi-View controls under the league chips. Off: a "Multi-View" button. Picking:
+ * "Watch N together" (from 2 picks), Cancel, and how many are picked.
+ */
+@Composable
+private fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit, onCancel: () -> Unit, onWatch: () -> Unit) {
+    // The buttons swap when pick mode turns on or off; keep focus on the bar's first button
+    // so it doesn't jump back to the league chips.
+    val first = remember { FocusRequester() }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(picking) {
+        if (settled) runCatching { first.requestFocus() }
+        settled = true
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!picking) {
+            SecondaryButton("\u229E  Multi-View", onStart, Modifier.focusRequester(first))
+            Text("Watch 2 to 4 live streams at once", style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint)
+        } else {
+            if (pickedCount >= 2) PrimaryButton("Watch $pickedCount together", onWatch, Modifier.focusRequester(first))
+            SecondaryButton("Cancel", onCancel, if (pickedCount >= 2) Modifier else Modifier.focusRequester(first))
+            Text(
+                "Pick up to ${MediaDataSources.MAX_MULTI_VIEW} live streams below  \u00B7  $pickedCount picked",
+                style = MaterialTheme.typography.bodySmall,
+                color = Hub.TextDim,
+            )
         }
     }
 }

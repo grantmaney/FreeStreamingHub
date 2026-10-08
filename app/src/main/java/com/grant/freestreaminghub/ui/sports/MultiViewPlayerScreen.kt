@@ -1,0 +1,334 @@
+package com.grant.freestreaminghub.ui.sports
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.grant.freestreaminghub.data.LiveEvent
+import com.grant.freestreaminghub.data.LiveSportsFeedRepository
+import com.grant.freestreaminghub.data.MediaDataSources
+import com.grant.freestreaminghub.ui.classics.Spinner
+import com.grant.freestreaminghub.ui.components.PrimaryButton
+import com.grant.freestreaminghub.ui.components.SoundFx
+import com.grant.freestreaminghub.ui.theme.Hub
+import kotlinx.coroutines.delay
+
+/**
+ * Multi-View: 2 to 4 live streams on screen at once (side by side, one big + two small, or a
+ * 2×2 grid). Move between boxes with the D-pad; the box you're on is the one you hear (the
+ * others play muted). OK makes the box full screen; OK or Back goes back to the grid.
+ *
+ * [eventIds] are the feed's event ids, comma-separated, in box order.
+ */
+@Composable
+fun MultiViewPlayerScreen(eventIds: String, onExit: () -> Unit) {
+    val ids = remember(eventIds) { eventIds.split(',').filter { it.isNotBlank() }.take(MediaDataSources.MAX_MULTI_VIEW) }
+    // Look the events up from the feed's last fetch, or fetch again if the app was restarted.
+    val events by produceState<List<LiveEvent>?>(null, ids) {
+        if (ids.any { LiveSportsFeedRepository.find(it) == null }) LiveSportsFeedRepository.events()
+        value = ids.mapNotNull { LiveSportsFeedRepository.find(it) }.filter { it.isBroadcast }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val list = events
+        when {
+            list == null -> Spinner(Modifier.align(Alignment.Center))
+            list.isEmpty() -> NoStreams(onExit)
+            else -> MultiView(list, onExit)
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val players = remember(events) {
+        MediaDataSources.buildMultiViewPlayers(context, events.map { it.streamUrl to it.title })
+    }
+    val buffering = remember(events) { mutableStateListOf(*Array(players.size) { true }) }
+    val failed = remember(events) { mutableStateListOf(*Array(players.size) { false }) }
+    val focus = remember(events) { List(players.size) { FocusRequester() } }
+
+    // The box you're on (and hear). Starts on the first one.
+    var active by remember { mutableIntStateOf(0) }
+    // The box shown full screen, or -1 for the grid.
+    var expanded by remember { mutableIntStateOf(-1) }
+    var hintVisible by remember { mutableStateOf(true) }
+
+    DisposableEffect(players) {
+        val listeners = players.mapIndexed { i, player ->
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) { buffering[i] = state == Player.STATE_BUFFERING }
+                override fun onPlayerError(e: PlaybackException) {
+                    if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                        // Fell behind the broadcast: jump back to live.
+                        player.seekToDefaultPosition()
+                        player.prepare()
+                    } else {
+                        failed[i] = true
+                    }
+                }
+            }.also { player.addListener(it) }
+        }
+        // Leaving the app pauses everything; coming back rejoins each stream at the live edge.
+        val observer = LifecycleEventObserver { _, ev ->
+            when (ev) {
+                Lifecycle.Event.ON_PAUSE -> players.forEach { it.pause() }
+                Lifecycle.Event.ON_RESUME -> players.forEach { it.seekToDefaultPosition(); it.play() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            players.forEachIndexed { i, p -> p.removeListener(listeners[i]); p.release() }
+        }
+    }
+
+    // Sound follows focus: unmute the box you're on, mute the rest.
+    LaunchedEffect(active, players) { MediaDataSources.setMultiViewFocus(players, active) }
+    // Put focus back on the right box whenever the layout changes (start, full screen, back to grid).
+    LaunchedEffect(expanded) { runCatching { focus[active].requestFocus() } }
+    LaunchedEffect(Unit) {
+        delay(6_000)
+        hintVisible = false
+    }
+
+    BackHandler(enabled = expanded >= 0) { expanded = -1 }
+    BackHandler(enabled = expanded < 0) { onExit() }
+
+    val retry = { i: Int ->
+        failed[i] = false
+        players[i].seekToDefaultPosition()
+        players[i].prepare()
+        players[i].play()
+    }
+    val tile = @Composable { i: Int, modifier: Modifier ->
+        Tile(
+            event = events[i],
+            player = players[i],
+            focused = active == i,
+            showFocus = expanded < 0 && players.size > 1,
+            buffering = buffering[i],
+            failed = failed[i],
+            modifier = modifier.focusRequester(focus[i]),
+            onFocused = { if (active != i) { active = i; SoundFx.move() } },
+            onOk = {
+                SoundFx.select()
+                when {
+                    failed[i] -> retry(i)
+                    expanded >= 0 -> expanded = -1
+                    else -> expanded = i
+                }
+            },
+        )
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (expanded >= 0) {
+            // Only the full-screen box is drawn; the others keep playing (muted) and reappear on Back.
+            tile(expanded, Modifier.fillMaxSize())
+        } else {
+            MultiViewGrid(players.size, tile)
+        }
+
+        AnimatedVisibility(
+            visible = hintVisible,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(400)),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Text(
+                "Multi-View  ·  move to a box to hear it  ·  OK for full screen  ·  Back to leave",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .padding(top = 20.dp)
+                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(50))
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The grid for 2, 3 or 4 boxes on a 16:9 screen:
+ *  - Double: two 16:9 boxes side by side, centered.
+ *  - Triple: one big box (2/3 of the width) and two small ones stacked on the right.
+ *  - Quad: 2×2.
+ */
+@Composable
+private fun MultiViewGrid(count: Int, tile: @Composable (Int, Modifier) -> Unit) {
+    val gap = 4.dp
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        when (count) {
+            1 -> tile(0, Modifier.fillMaxSize())
+            2 -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                tile(0, Modifier.weight(1f).aspectRatio(16f / 9f))
+                tile(1, Modifier.weight(1f).aspectRatio(16f / 9f))
+            }
+            3 -> Row(Modifier.fillMaxWidth().aspectRatio(8f / 3f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                tile(0, Modifier.weight(2f).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    tile(1, Modifier.weight(1f).fillMaxWidth())
+                    tile(2, Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+            else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    tile(0, Modifier.weight(1f).fillMaxHeight())
+                    tile(1, Modifier.weight(1f).fillMaxHeight())
+                }
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    tile(2, Modifier.weight(1f).fillMaxHeight())
+                    tile(3, Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
+    }
+}
+
+/** One box: the video, a white frame and title strip when it's the one you're on, and its own spinner/error. */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun Tile(
+    event: LiveEvent,
+    player: ExoPlayer,
+    focused: Boolean,
+    showFocus: Boolean,
+    buffering: Boolean,
+    failed: Boolean,
+    modifier: Modifier,
+    onFocused: () -> Unit,
+    onOk: () -> Unit,
+) {
+    Box(
+        modifier
+            .background(Color.Black)
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .onKeyEvent { e ->
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                if (ok && e.type == KeyEventType.KeyUp) onOk()
+                ok
+            }
+            .focusable(),
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    keepScreenOn = true
+                    isFocusable = false
+                }
+            },
+            // Set in update (not factory) so a box re-attached after full screen gets its player back.
+            update = { it.player = player },
+            onRelease = { it.player = null },
+        )
+
+        when {
+            failed -> Column(
+                Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(12.dp)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("This stream stopped", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                Text(if (focused) "OK to try again" else "Move here and press OK to retry", style = MaterialTheme.typography.labelSmall, color = Hub.TextDim)
+            }
+            buffering -> Spinner(Modifier.align(Alignment.Center))
+        }
+
+        if (showFocus && focused) {
+            Box(Modifier.fillMaxSize().border(3.dp, Color.White))
+        }
+        // Title strip: always on the box you're hearing, faint on the others.
+        Row(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = if (focused) 0.85f else 0.6f)))
+                .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (focused) {
+                LivePill("🔊 LIVE")
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                event.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White.copy(alpha = if (focused) 1f else 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoStreams(onExit: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Text("These streams are no longer live in the feed.", style = MaterialTheme.typography.headlineSmall)
+            PrimaryButton("Back", onExit, Modifier.focusRequester(focus))
+        }
+    }
+}

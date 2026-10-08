@@ -42,4 +42,37 @@ object MediaDataSources {
                 playWhenReady = true
             }
     }
+
+    /** Most streams the Multi-View screen plays at once. TV chips have a few hardware video decoders; 4 is the safe top. */
+    const val MAX_MULTI_VIEW = 4
+
+    /**
+     * Players for the Multi-View grid, one per URL (at most [MAX_MULTI_VIEW]). They all start
+     * muted (the screen unmutes the focused one) and capped at 720p, so four live streams fit
+     * the TV's decoders and bandwidth. [setMultiViewFocus] lifts the cap for the box you're on.
+     * The caller owns the players and must release() each one.
+     */
+    @OptIn(UnstableApi::class)
+    fun buildMultiViewPlayers(context: Context, streams: List<Pair<String, String>>): List<ExoPlayer> =
+        streams.take(MAX_MULTI_VIEW).map { (url, title) ->
+            buildPlayer(context, url, title).apply {
+                volume = 0f
+                trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(1280, 720).build()
+            }
+        }
+
+    /**
+     * Makes [active] the one you hear: volume up and full resolution for it; the rest muted and
+     * back to the 720p cap. A negative [active] mutes all of them.
+     */
+    @OptIn(UnstableApi::class)
+    fun setMultiViewFocus(players: List<ExoPlayer>, active: Int) {
+        players.forEachIndexed { i, p ->
+            val on = i == active
+            p.volume = if (on) 1f else 0f
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .apply { if (on) clearVideoSizeConstraints() else setMaxVideoSize(1280, 720) }
+                .build()
+        }
+    }
 }
