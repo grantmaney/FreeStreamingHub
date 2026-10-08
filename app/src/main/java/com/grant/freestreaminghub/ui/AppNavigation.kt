@@ -14,6 +14,7 @@ import com.grant.freestreaminghub.ui.detail.DetailScreen
 import com.grant.freestreaminghub.ui.home.HomeScreen
 import com.grant.freestreaminghub.ui.search.SearchScreen
 import com.grant.freestreaminghub.ui.settings.SettingsScreen
+import com.grant.freestreaminghub.ui.sports.LivePlayerScreen
 import com.grant.freestreaminghub.ui.sports.SportsScreen
 import kotlinx.serialization.Serializable
 import androidx.compose.animation.core.tween
@@ -41,6 +42,10 @@ object SportsRoute
 
 @Serializable
 object ClassicsRoute
+
+/** A live stream from the Sports page's feed (looked up by id, so the stream URL stays out of the route). */
+@Serializable
+data class LiveStreamRoute(val eventId: String)
 
 @Serializable
 /** [queue]: ids of the films to auto-play after this one, joined with "|". */
@@ -82,7 +87,10 @@ fun AppNavigation() {
             )
         }
         composable<SportsRoute> {
-            SportsScreen()
+            SportsScreen(onPlayStream = { navController.navigate(LiveStreamRoute(it.id)) })
+        }
+        composable<LiveStreamRoute> { entry ->
+            LivePlayerScreen(entry.toRoute<LiveStreamRoute>().eventId, onExit = { navController.popBackStack() })
         }
         composable<ClassicsRoute> {
             ClassicsScreen(onItemClick = { item, queue -> navController.navigate(ClassicRoute(item.id, queue)) })

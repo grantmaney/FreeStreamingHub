@@ -70,6 +70,9 @@ import com.grant.freestreaminghub.data.Channel
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.League
+import com.grant.freestreaminghub.data.LiveEvent
+import com.grant.freestreaminghub.data.LiveFeedResult
+import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.WatchProvider
@@ -106,6 +109,8 @@ data class SportsUiState(
     val games: List<Game> = emptyList(),
     val loading: Boolean = true,
     val updatedAt: Long = 0,
+    /** Live streams from SPORTS_STREAM_FEED_URL; null until the first fetch finishes. */
+    val streams: LiveFeedResult? = null,
 )
 
 class SportsViewModel : ViewModel() {
@@ -119,6 +124,16 @@ class SportsViewModel : ViewModel() {
             while (true) {
                 refresh()
                 delay(30_000)
+            }
+        }
+        // The stream feed changes less often: every 5 minutes, in its own loop so a slow
+        // feed never holds up the scores.
+        viewModelScope.launch {
+            while (true) {
+                val result = LiveSportsFeedRepository.events(force = _state.value.streams != null)
+                _state.update { it.copy(streams = result) }
+                if (result is LiveFeedResult.NotConfigured) break
+                delay(5 * 60_000)
             }
         }
     }
@@ -150,7 +165,7 @@ private val DayFmt = DateTimeFormatter.ofPattern("EEE MMM d")
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
+fun SportsScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: SportsViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<Game?>(null) }
@@ -163,6 +178,13 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
     // Your teams: live first, then the next games, then recent results.
     val mine = state.games.filter { it.home in favs || it.away in favs }
         .sortedWith(compareBy<Game> { it.state.ordinal }.thenBy { (it.start?.toEpochSecond() ?: 0L) * (if (it.state == GameState.Final) -1 else 1) })
+
+    // Live streams, one row per category, filtered by the league chip when it matches.
+    val streamRows = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
+        .filter { e -> state.league.let { it == null || e.category.equals(it.label, ignoreCase = true) || e.category.equals(it.name, ignoreCase = true) } }
+        .groupBy { it.category }
+        .toList()
+        .sortedBy { (cat, _) -> League.entries.indexOfFirst { it.label.equals(cat, true) || it.name.equals(cat, true) }.let { if (it < 0) Int.MAX_VALUE else it } }
 
     val firstChip = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstChip.requestFocus() } }
@@ -207,6 +229,20 @@ fun SportsScreen(viewModel: SportsViewModel = viewModel()) {
                 live.isEmpty() && todayGames.isEmpty() && later.isEmpty() && results.isEmpty() ->
                     item { Hint("No games today or tomorrow for this selection.") }
             }
+            streamRows.forEach { (category, events) ->
+                item(key = "streams-$category") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle("Live streams · $category", Modifier.padding(start = 56.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(22.dp),
+                        ) {
+                            items(events, key = { it.id }) { e -> StreamCard(e) { onPlayStream(e) } }
+                        }
+                    }
+                }
+            }
+            (state.streams as? LiveFeedResult.Failed)?.let { f -> item(key = "streams-error") { Hint("Live streams: ${f.message}") } }
             if (mine.isNotEmpty()) {
                 item(key = "mine") {
                     GameRow("\u2605  Your teams", mine) { g -> Scoreboard(g, big = g.state == GameState.Live, favs = favs) { selected = g } }
@@ -253,9 +289,46 @@ private fun GameRow(title: String, games: List<Game>, card: @Composable (Game) -
     }
 }
 
+/** A live stream from the feed: category, LIVE pill, the feed's logo if it has one, and the title. OK plays it. */
+@Composable
+private fun StreamCard(e: LiveEvent, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Card(
+        onClick = {
+            SoundFx.select()
+            onClick()
+        },
+        modifier = Modifier.size(width = 340.dp, height = 176.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
+        shape = CardDefaults.shape(shape),
+        scale = CardDefaults.scale(focusedScale = 1.05f),
+        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Text), shape = shape)),
+        glow = hubCardGlow(),
+        colors = CardDefaults.colors(containerColor = Hub.Surface),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Red.copy(alpha = 0.18f), Color.Transparent), center = Offset(0f, 0f), radius = 700f)))
+            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(e.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    LivePill("LIVE")
+                }
+                Spacer(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    e.logo?.let {
+                        AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(44.dp))
+                        Spacer(Modifier.width(14.dp))
+                    }
+                    Text(e.title, style = MaterialTheme.typography.titleLarge, color = Hub.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text("▶  Watch here", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
 /** A red "LIVE" pill with a softly pulsing dot. */
 @Composable
-private fun LivePill(text: String) {
+internal fun LivePill(text: String) {
     val pulse = rememberInfiniteTransition(label = "pulse")
     val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
     Row(

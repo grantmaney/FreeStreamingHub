@@ -756,7 +756,7 @@ private fun SkipBubble(direction: Int, seconds: Int, pressedAt: Long, modifier: 
 
 /** A thin spinning ring while video loads. */
 @Composable
-private fun Spinner(modifier: Modifier = Modifier) {
+internal fun Spinner(modifier: Modifier = Modifier) {
     val t = rememberInfiniteTransition(label = "spin")
     val angle by t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "angle")
     Canvas(modifier.size(46.dp)) {

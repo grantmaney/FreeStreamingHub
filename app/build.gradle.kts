@@ -19,6 +19,10 @@ val streamingApiKey: String = localProps.getProperty("STREAMING_API_KEY", "").tr
 val streamingApiSource: String = localProps.getProperty("STREAMING_API_SOURCE", "direct").trim()
 // Optional: personal TheSportsDB key. Blank = TheSportsDB's public free key (Sports.kt).
 val sportsDbKey: String = localProps.getProperty("SPORTSDB_KEY", "").trim()
+// Optional: URL of a live-stream playlist (extended M3U) for the Sports page's "Live streams" rows.
+// Treated like a key: it can carry an access token, so it's never logged. Escaped for the Java string.
+val sportsStreamFeedUrl: String = localProps.getProperty("SPORTS_STREAM_FEED_URL", "").trim()
+    .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -39,6 +43,7 @@ android {
         buildConfigField("String", "STREAMING_API_KEY", "\"$streamingApiKey\"")
         buildConfigField("String", "STREAMING_API_SOURCE", "\"$streamingApiSource\"")
         buildConfigField("String", "SPORTSDB_KEY", "\"$sportsDbKey\"")
+        buildConfigField("String", "SPORTS_STREAM_FEED_URL", "\"$sportsStreamFeedUrl\"")
     }
 
     buildTypes {
@@ -78,6 +83,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.exoplayer.hls)   // HLS (.m3u8) live streams
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
     implementation(libs.okhttp)
@@ -85,6 +91,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     androidTestImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)

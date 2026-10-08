@@ -1,0 +1,180 @@
+package com.grant.freestreaminghub.data
+
+import com.grant.freestreaminghub.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+
+/** One live broadcast from the stream feed: "Team A vs Team B" in "NFL", playable from [streamUrl]. */
+data class LiveEvent(
+    /** Stable id for navigation (a hash, so the stream URL itself never goes into a route). */
+    val id: String,
+    val title: String,
+    val category: String,
+    /** The HLS playlist (.m3u8) for the live stream. */
+    val streamUrl: String,
+    /** Optional logo from the feed (tvg-logo). */
+    val logo: String?,
+)
+
+/** What the Sports page gets back from the feed. */
+sealed interface LiveFeedResult {
+    /** SPORTS_STREAM_FEED_URL isn't set in local.properties. */
+    data object NotConfigured : LiveFeedResult
+    data class Loaded(val events: List<LiveEvent>) : LiveFeedResult
+    /** [message] is safe to show: it never contains the feed URL. */
+    data class Failed(val message: String) : LiveFeedResult
+}
+
+/**
+ * Fetches and parses the live-stream manifest whose URL is in local.properties
+ * (SPORTS_STREAM_FEED_URL). The URL is treated like a key: it may carry an access token,
+ * so it's never logged, shown, or put into error messages, and it has its own OkHttp client
+ * with no interceptors (no other API's keys are ever sent to it).
+ *
+ * Feed formats understood:
+ *  - Extended M3U, the usual live-playlist format:
+ *      #EXTINF:-1 tvg-logo="https://…/logo.png" group-title="NFL",Team A vs Team B
+ *      https://example.com/live/abc.m3u8
+ *    (a `#EXTGRP:NFL` line before the URL also sets the category)
+ *  - Simple lines:  NFL | Team A vs Team B | https://example.com/live/abc.m3u8
+ */
+object LiveSportsFeedRepository {
+    private val feedUrl: String = BuildConfig.SPORTS_STREAM_FEED_URL
+    val isConfigured: Boolean get() = feedUrl.isNotBlank()
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Re-fetch at most every 2 minutes; the page itself asks every 5. */
+    private const val CACHE_MS = 2 * 60_000L
+    /** Feeds are small text files; anything bigger than this is not a playlist. */
+    private const val MAX_BYTES = 2L * 1024 * 1024
+
+    private val lock = Mutex()
+    private var cached: List<LiveEvent> = emptyList()
+    private var cachedAt = 0L
+
+    /** The events, from cache when fresh. [force] skips the cache (pull-to-refresh style). */
+    suspend fun events(force: Boolean = false): LiveFeedResult {
+        if (!isConfigured) return LiveFeedResult.NotConfigured
+        return lock.withLock {
+            val fresh = System.currentTimeMillis() - cachedAt < CACHE_MS
+            if (!force && fresh) return@withLock LiveFeedResult.Loaded(cached)
+            try {
+                val events = parse(download())
+                cached = events
+                cachedAt = System.currentTimeMillis()
+                LiveFeedResult.Loaded(events)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // Keep showing the last good list if there is one.
+                if (cached.isNotEmpty()) LiveFeedResult.Loaded(cached) else LiveFeedResult.Failed(safeMessage(e))
+            }
+        }
+    }
+
+    /** Looks up an event from the last fetch (the player screen uses this). */
+    fun find(id: String): LiveEvent? = cached.firstOrNull { it.id == id }
+
+    private suspend fun download(): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(feedUrl).header("Accept", "*/*").build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw FeedHttpException(response.code)
+            val body = response.body
+            if (body.contentLength() > MAX_BYTES) throw IOException("too large")
+            val source = body.source()
+            source.request(MAX_BYTES + 1)
+            if (source.buffer.size > MAX_BYTES) throw IOException("too large")
+            source.buffer.readUtf8()
+        }
+    }
+
+    private class FeedHttpException(val code: Int) : IOException("HTTP $code")
+
+    /** Error text for the screen, built only from the error type (never from the URL or the exception message). */
+    private fun safeMessage(e: Exception): String = when (e) {
+        is FeedHttpException -> "The stream feed answered with error ${e.code}."
+        is UnknownHostException -> "Couldn't find the stream feed's server. Check the URL or the TV's internet."
+        is java.net.UnknownServiceException -> "The stream feed uses http://, which Android blocks. Use an https:// URL."
+        is IllegalArgumentException -> "SPORTS_STREAM_FEED_URL isn't a valid http(s) URL."
+        is java.net.SocketTimeoutException -> "The stream feed took too long to answer."
+        is javax.net.ssl.SSLException -> "Secure connection to the stream feed failed (check the TV's clock)."
+        else -> "Couldn't load the stream feed (${e::class.simpleName})."
+    }
+
+    // ---- Parsing ----
+
+    private val attrRegex = Regex("""([A-Za-z0-9_-]+)="([^"]*)"""")
+
+    /** Parses either feed format into events, skipping anything without an http(s) stream URL. */
+    internal fun parse(text: String): List<LiveEvent> {
+        val lines = text.lineSequence().map { it.trim().removePrefix("﻿") }.filter { it.isNotEmpty() }.toList()
+        val events = if (lines.any { it.startsWith("#EXTINF", ignoreCase = true) }) parseM3u(lines) else parsePipes(lines)
+        // Same stream listed twice (common in merged feeds): keep the first.
+        return events.distinctBy { it.streamUrl }
+    }
+
+    private fun parseM3u(lines: List<String>): List<LiveEvent> {
+        val out = mutableListOf<LiveEvent>()
+        var title: String? = null
+        var category: String? = null
+        var logo: String? = null
+        for (line in lines) {
+            when {
+                line.startsWith("#EXTINF", ignoreCase = true) -> {
+                    val info = line.substringAfter(':')
+                    val attrs = attrRegex.findAll(info).associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
+                    // The title is after the first comma that isn't inside a quoted attribute.
+                    title = info.replace(attrRegex, "").substringAfter(',', "").trim().ifEmpty { attrs["tvg-name"] }
+                    category = attrs["group-title"]
+                    logo = attrs["tvg-logo"]?.takeIf { it.startsWith("http") }
+                }
+                line.startsWith("#EXTGRP:", ignoreCase = true) -> category = line.substringAfter(':').trim()
+                line.startsWith("#") -> Unit // other tags (#EXTM3U, #EXTVLCOPT, …)
+                else -> {
+                    val t = title
+                    if (t != null && isStreamUrl(line)) out += event(t, category, line, logo)
+                    title = null; category = null; logo = null
+                }
+            }
+        }
+        return out
+    }
+
+    private fun parsePipes(lines: List<String>): List<LiveEvent> = lines
+        .filterNot { it.startsWith("#") }
+        .mapNotNull { line ->
+            val parts = line.split('|').map { it.trim() }
+            if (parts.size < 3 || !isStreamUrl(parts.last())) return@mapNotNull null
+            event(title = parts[1], category = parts[0], url = parts.last(), logo = null)
+        }
+
+    private fun isStreamUrl(s: String) = s.startsWith("https://", ignoreCase = true) || s.startsWith("http://", ignoreCase = true)
+
+    private fun event(title: String, category: String?, url: String, logo: String?) = LiveEvent(
+        id = Integer.toHexString(url.hashCode()) + Integer.toHexString(title.hashCode()),
+        title = title.ifBlank { "Live event" },
+        category = normalizeCategory(category),
+        streamUrl = url,
+        logo = logo,
+    )
+
+    /** "nfl" → "NFL", "american football | nfl" → "NFL", blank → "Live". Unknown names keep their own spelling. */
+    private fun normalizeCategory(raw: String?): String {
+        val c = raw?.substringAfterLast('|')?.substringAfterLast(';')?.trim().orEmpty()
+        if (c.isEmpty()) return "Live"
+        val known = listOf("NFL", "NBA", "MLB", "NHL", "NCAAF", "NCAAB", "MLS", "WNBA", "UFC", "F1", "NASCAR", "PGA")
+        return known.firstOrNull { it.equals(c, ignoreCase = true) } ?: c
+    }
+}
