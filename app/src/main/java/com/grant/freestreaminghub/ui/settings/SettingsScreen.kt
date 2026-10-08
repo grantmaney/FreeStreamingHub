@@ -253,7 +253,7 @@ private fun About() {
             "Where-to-watch data from JustWatch, via TMDB.",
             "Exact play links from the Streaming Availability API by Movie of the Night.",
             "Classic films and captions from the Internet Archive (archive.org). Public domain.",
-            "Scores and schedules from TheSportsDB.com.",
+            "Scores, schedules and game data from ESPN (espn.com). Team logos © their teams.",
             "Font: Manrope (SIL Open Font License).",
             "Streaming titles play in their own apps. This app doesn't host or stream paid content.",
         ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint) }
