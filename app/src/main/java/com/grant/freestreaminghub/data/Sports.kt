@@ -35,13 +35,15 @@ enum class League(
     val usuallyOn: List<String>,
     /** NFL and college football list a whole week at a time instead of one day. */
     val weekly: Boolean = false,
+    /** Extra scoreboard query: college football needs groups=80 (all FBS), or ESPN returns only ranked teams' games. */
+    val boardQuery: String = "",
     val aliases: List<String> = emptyList(),
 ) {
     NFL("NFL", "football/nfl", Sport.Football, listOf("YouTube TV", "Prime Video", "Peacock", "Paramount+", "ESPN"), weekly = true),
     MLB("MLB", "baseball/mlb", Sport.Baseball, listOf("ESPN", "Apple TV", "YouTube TV", "Peacock")),
     NBA("NBA", "basketball/nba", Sport.Basketball, listOf("ESPN", "Prime Video", "Peacock", "YouTube TV")),
     NHL("NHL", "hockey/nhl", Sport.Hockey, listOf("ESPN", "YouTube TV", "HBO Max")),
-    CFB("College Football", "football/college-football", Sport.Football, listOf("ESPN", "YouTube TV", "Peacock", "Paramount+"), weekly = true, aliases = listOf("NCAAF", "CFB", "NCAA Football")),
+    CFB("College Football", "football/college-football", Sport.Football, listOf("ESPN", "YouTube TV", "Peacock", "Paramount+"), weekly = true, boardQuery = "groups=80&limit=300", aliases = listOf("NCAAF", "CFB", "NCAA Football")),
     WNBA("WNBA", "basketball/wnba", Sport.Basketball, listOf("ESPN", "Prime Video", "Peacock")),
     MLS("MLS", "soccer/usa.1", Sport.Soccer, listOf("Apple TV")),
     EPL("Premier League", "soccer/eng.1", Sport.Soccer, listOf("Peacock", "YouTube TV"), aliases = listOf("EPL", "English Premier League")),
@@ -73,6 +75,8 @@ data class Team(
     val winner: Boolean,
     /** Baseball: the probable starting pitcher before the game. */
     val probable: String? = null,
+    /** AP/CFP ranking (1-25) for college teams, null when unranked. */
+    val rank: Int? = null,
 )
 
 /**
@@ -214,7 +218,8 @@ object Sports {
         val cached = boards[key]
         val now = System.currentTimeMillis()
         if (cached != null && now - cached.at < cached.ttl) return cached.value
-        val url = BASE + l.path + "/scoreboard" + (date?.let { "?dates=" + it.format(DateTimeFormatter.BASIC_ISO_DATE) } ?: "")
+        val query = listOfNotNull(date?.let { "dates=" + it.format(DateTimeFormatter.BASIC_ISO_DATE) }, l.boardQuery.ifBlank { null })
+        val url = BASE + l.path + "/scoreboard" + (if (query.isEmpty()) "" else "?" + query.joinToString("&"))
         // Parsed off the main thread so scrolling stays smooth while scores refresh.
         val fresh = runCatching { fetch(url).let { withContext(Dispatchers.Default) { parseBoard(it, l) } } }.getOrNull()
         if (fresh != null) {
@@ -358,6 +363,7 @@ object Sports {
             periods = c.arr("linescores").orEmpty().map { it.str("displayValue") ?: it.str("value")?.substringBefore(".").orEmpty() },
             winner = c.bool("winner") == true,
             probable = c.arr("probables")?.firstOrNull().obj("athlete").str("shortName"),
+            rank = c.obj("curatedRank").int("current")?.takeIf { it in 1..25 },
         )
     }
 

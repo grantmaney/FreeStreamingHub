@@ -147,8 +147,10 @@ class SportsViewModel : ViewModel() {
             // Start the moment the first scores arrive, not on a timer.
             state.first { !it.loading }
             while (true) {
+                // Football: every unplayed game on this week's board (ESPN lists the week, Tue-Mon).
+                // Other sports: the next day and a half.
                 val soon = ZonedDateTime.now().plusHours(36)
-                val games = _state.value.games.filter { it.state != GameState.Final && (it.start == null || it.start.isBefore(soon)) }
+                val games = _state.value.games.filter { it.state != GameState.Final && (it.league.weekly || it.start == null || it.start.isBefore(soon)) }
                 if (games.isNotEmpty() && showBetting.value) {
                     val picks = runCatching { Betting.forGames(games) }.getOrNull()
                     _state.update { it.copy(picks = picks ?: it.picks, picksLoaded = true) }
@@ -264,13 +266,21 @@ fun SportsScreen(
     // Lines and picks (Settings can turn them off).
     val showBetting by viewModel.showBetting.collectAsStateWithLifecycle()
     val lineFor: (Game) -> String? = { g -> if (showBetting) lineSummary(g, state.picks[Betting.key(g)]) else null }
-    val topPicks = remember(games, state.picks, showBetting) {
-        if (!showBetting) emptyList() else games
-            .filter { it.state != GameState.Final }
-            .mapNotNull { g -> state.picks[Betting.key(g)]?.let { p -> bestLean(g, p)?.let { g to it } } }
-            .filter { (_, lean) -> lean.strength >= 0.15 }
-            .sortedByDescending { (_, lean) -> lean.strength }
-            .take(12)
+    val footballWeek = state.league?.weekly == true
+    val topPicks = remember(games, state.picks, showBetting, footballWeek) {
+        if (!showBetting) emptyList() else {
+            val leans = games.filter { it.state != GameState.Final }.mapNotNull { g ->
+                val p = state.picks[Betting.key(g)]
+                if (g.league.weekly) {
+                    // Football: against the spread only; a game with no clear lean still shows its line.
+                    (p?.let { Betting.spreadLean(g, it) } ?: lineOnlyLean(g, p))?.let { g to it }
+                } else {
+                    p?.let { bestLean(g, it) }?.let { g to it }
+                }
+            }.sortedByDescending { (_, lean) -> lean.strength }
+            // NFL / college filter: every unplayed game this week. Elsewhere: the strongest dozen.
+            if (footballWeek) leans else leans.filter { (_, lean) -> lean.strength >= 0.15 }.take(12)
+        }
     }
 
     // Back leaves pick mode before it leaves the page.
@@ -342,10 +352,21 @@ fun SportsScreen(
                 games.isEmpty() && Sports.lastFetchFailed -> item(key = "failed") { Hint("Couldn't reach the scores service. Trying again shortly.") }
                 games.isEmpty() -> item(key = "empty") { Hint("No games today or tomorrow${state.league?.let { " in ${it.label}" } ?: ""}.") }
             }
-            if (live.isNotEmpty()) {
+            if (live.isNotEmpty() && state.league != League.CFB) {
                 item(key = "live") {
                     GameRow("Live now", "${live.size} on now", live) { g ->
                         GameCard(g, big = true, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, modifier = Modifier.rememberFocus("live-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                    }
+                }
+            }
+            // College football: Top 25 first, then every other FBS game (live games lead each row).
+            if (state.league == League.CFB) {
+                val (top25, rest) = games.sortedWith(cardOrder).partition { g -> g.teams.any { it.rank != null } }
+                listOf("Top 25" to top25, "FBS" to rest).filter { it.second.isNotEmpty() }.forEach { (title, list) ->
+                    item(key = "cfb-$title") {
+                        GameRow(title, leagueSummary(list, today), list) { g ->
+                            GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, line = lineFor(g), modifier = Modifier.rememberFocus("cfb-${g.id}", focusMemory)) { onCard(g) }
+                        }
                     }
                 }
             }
@@ -355,7 +376,12 @@ fun SportsScreen(
             if ((topPicks.isNotEmpty() || picksPending) && !state.picking) {
                 item(key = "picks") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SectionTitle("Top picks", Modifier.padding(start = 56.dp), subtitle = "Where the experts, bettors and computer models agree")
+                        SectionTitle(
+                            "Top picks",
+                            Modifier.padding(start = 56.dp),
+                            subtitle = if (footballWeek) "Every game this week against the spread, strongest lean first"
+                            else "Where the experts, bettors and computer models agree",
+                        )
                         LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             if (topPicks.isEmpty()) {
                                 items(4) { PickCardPlaceholder() }
@@ -375,7 +401,7 @@ fun SportsScreen(
                     }
                 }
             }
-            byLeague.forEach { (league, list) ->
+            byLeague.filter { (league, _) -> !(state.league == League.CFB && league == League.CFB) }.forEach { (league, list) ->
                 item(key = "league-${league.name}") {
                     GameRow(league.label, leagueSummary(list, today), list) { g ->
                         GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, line = lineFor(g), modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
@@ -567,6 +593,9 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
         TeamLogo(team, if (big) 40.dp else 32.dp)
         Spacer(Modifier.width(12.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            team.rank?.let { r ->
+                Text("$r ", style = MaterialTheme.typography.labelLarge, color = Hub.TextFaint)
+            }
             Text(
                 team.shortName,
                 style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,

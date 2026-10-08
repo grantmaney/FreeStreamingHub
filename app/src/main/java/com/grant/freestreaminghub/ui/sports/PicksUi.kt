@@ -54,6 +54,17 @@ internal fun lineSummary(g: Game, p: GamePicks?): String? {
     return listOfNotNull(spread, l.total?.let { "O/U ${Betting.fmtNum(it)}" }).joinToString(" · ").ifBlank { g.odds }
 }
 
+/**
+ * For football weeks: a card for a game the sources don't agree on (or haven't picked yet),
+ * showing the line itself with no lean. Null if there's no line either.
+ */
+internal fun lineOnlyLean(g: Game, p: GamePicks?): Lean? {
+    val l = p?.lines?.consensus ?: p?.lines?.books?.firstOrNull()
+    val spread = l?.spreadHome ?: return null
+    val label = if (spread <= 0) "${g.home.abbr} ${Betting.fmtSpread(spread)}" else "${g.away.abbr} ${Betting.fmtSpread(-spread)}"
+    return Lean(label, null, listOf("Line only \u00B7 no clear lean yet"), 0.0)
+}
+
 /** The strongest lean for a game (spread or total), for Top picks. */
 internal fun bestLean(g: Game, p: GamePicks): Lean? =
     listOfNotNull(Betting.spreadLean(g, p), Betting.totalLean(g, p)).maxByOrNull { it.strength }
@@ -336,7 +347,8 @@ internal fun PickCard(g: Game, lean: Lean, modifier: Modifier = Modifier, onClic
                     if (g.state == GameState.Live) LivePill("LIVE") else Badge(startLabel(g), color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                 }
                 Spacer(Modifier.weight(1f))
-                Text(lean.label, style = MaterialTheme.typography.headlineMedium, color = Hub.Text, maxLines = 1)
+                // A line with no lean is dimmed so it doesn't read as a pick.
+                Text(lean.label, style = MaterialTheme.typography.headlineMedium, color = if (lean.strength > 0) Hub.Text else Hub.TextDim, maxLines = 1)
                 Text(lean.reasons.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {
