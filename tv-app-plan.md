@@ -81,7 +81,8 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** All phases (1–9) built. Overnight cleanup session 2026-10-07/08 (Sports overhaul, smaller UI), emulator only; nothing installed on the TV.
+- **Current phase:** All phases (1–9) built. Overnight cleanup session 2026-10-07/08 (Sports overhaul, smaller UI), emulator only; nothing installed on the TV yet.
+- **Next step:** Grant reviews on the TV (`./gradlew installRelease` with ANDROID_SERIAL set to the TV), especially Display size and a live game; then decide what's next
 - **Done (latest first):**
   - Overnight 2026-10-07/08 (d830292, dc5bc0c …):
     - Sports scores now from ESPN's free public API (no key): games go final within seconds (fixes games stuck "live" for hours), refresh every 15 s during games, TV channels per game, WNBA added. TheSportsDB removed
@@ -96,6 +97,10 @@ Each phase ends with something that works, checked on the emulator during develo
     - Sports/game pages only poll while on screen (no background refreshing during a stream)
     - Where to watch folds rent/buy away when a title is included with your service or free
     - Multi-View: pick games that have a ▶ stream; games without one are dimmed
+    - Game page: division standings and season series; Search finds teams ("dodgers" → today's game first)
+    - Score cards: mini diamond (runners, outs) for live baseball, possession ball for football
+    - Unit tests for the ESPN parser, stream matching and broadcast detection (`./gradlew testDebugUnitTest`)
+    - Release build re-checked on the emulator at the end of the session (no crashes)
   - Multi-View and live-first streams (2026-10-07, 35bc249): feed entries with a media-file URL (.m3u8/.mpd/.mp4/.ts) are live broadcasts and sort first (rows with a live one come first too); web-page URLs show as dimmed "Upcoming" placeholders (OK re-checks the feed). Sports → Multi-View: pick 2–4 live streams and watch them side by side, 1 big + 2 small, or 2×2; the box you're on is the one you hear (others muted and capped at 720p); OK = full screen, Back = grid/leave. Tested on the emulator with public test streams
   - Live streams on the Sports page (2026-10-07, 6d3f0a2): reads a playlist (extended M3U or "Category | Title | URL" lines) from SPORTS_STREAM_FEED_URL, shows "Live streams · NFL/NBA/…" rows, and plays the .m3u8 full-screen in the app (OK pauses / rejoins live). Tested on the emulator with a public HLS test stream; the rows stay hidden when no feed URL is set
   - Where to watch as a ranked list (2026-10-07): one line per option, best first and matching Play ("✓ Included with Hulu" → free → free with ads → rent/buy cheapest first with prices from the availability API, movies only → other subscriptions); BEST tag; "More options (N)" after 5. Play now prefers your own service over a free one
