@@ -58,6 +58,7 @@ import com.grant.freestreaminghub.data.LiveFeedResult
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.Sport
 import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.data.StandingsGroup
 import com.grant.freestreaminghub.data.Team
 import com.grant.freestreaminghub.data.WatchProvider
 import com.grant.freestreaminghub.data.findStream
@@ -343,6 +344,18 @@ private fun GameContent(
             }
         }
 
+        summary?.standings?.takeIf { it.isNotEmpty() }?.let { groups ->
+            item(key = "standings") {
+                Section("Standings") {
+                    summary.series?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = Hub.Gold) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+                        groups.take(2).forEach { grp -> StandingsTable(grp, g.teams.map { it.id }.toSet(), Modifier.weight(1f)) }
+                        if (groups.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
         item(key = "credit") {
             Text(
                 if (g.state == GameState.Live) "Game data from ESPN · updates every 15 seconds" else "Game data from ESPN",
@@ -374,6 +387,25 @@ private fun Preview(g: Game) {
             g.teams.forEach { t -> t.probable?.let { Text("${t.abbr}  $it", style = MaterialTheme.typography.bodyMedium) } }
         }
         g.odds?.let { Text("Line: $it", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, modifier = Modifier.padding(top = 6.dp)) }
+    }
+}
+
+/** A division table; this game's teams are bright, the rest dim. */
+@Composable
+private fun StandingsTable(group: StandingsGroup, highlight: Set<String>, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(group.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row {
+            Spacer(Modifier.weight(1f))
+            group.columns.forEach { c -> Text(c, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, textAlign = TextAlign.End, modifier = Modifier.width(52.dp)) }
+        }
+        group.rows.forEach { r ->
+            val on = r.teamId in highlight
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.team, style = if (on) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium, color = if (on) Hub.Text else Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                r.values.forEach { v -> Text(v, style = MaterialTheme.typography.bodyMedium, color = if (on) Hub.Text else Hub.TextDim, textAlign = TextAlign.End, modifier = Modifier.width(52.dp)) }
+            }
+        }
     }
 }
 

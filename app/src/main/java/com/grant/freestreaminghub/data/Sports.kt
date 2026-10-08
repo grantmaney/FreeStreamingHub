@@ -136,6 +136,12 @@ data class Leader(val teamId: String, val category: String, val athlete: String,
 /** A scoring or recent play. */
 data class PlayLine(val text: String, val period: String, val clock: String?, val awayScore: String?, val homeScore: String?, val teamId: String?)
 
+/** One division/conference table, e.g. "2026 NL West Standings". */
+data class StandingsGroup(val title: String, val columns: List<String>, val rows: List<StandingRow>)
+
+/** A team's line in a standings table; [values] line up with the group's columns. */
+data class StandingRow(val teamId: String, val team: String, val values: List<String>)
+
 /** The extras for a game's page: box-score stats, leaders, plays, win probability. */
 data class GameSummary(
     val stats: List<StatLine>,
@@ -146,6 +152,10 @@ data class GameSummary(
     /** Baseball decisions after the game, e.g. "W" to "A. Ashby". */
     val decisions: List<Pair<String, String>>,
     val attendance: Int?,
+    /** Both teams' division standings (one table if they share a division). */
+    val standings: List<StandingsGroup> = emptyList(),
+    /** "SD wins series 3-1", "LAD leads season series 2-1". */
+    val series: String? = null,
 )
 
 /**
@@ -417,6 +427,24 @@ object Sports {
             homeWinPct = root.arr("winprobability")?.lastOrNull().dbl("homeWinPercentage"),
             decisions = decisions,
             attendance = root.obj("gameInfo").int("attendance"),
+            standings = parseStandings(root.obj("standings")),
+            series = root.arr("seasonseries")?.firstOrNull()?.let { it.str("summary") ?: it.str("shortSummary") },
+        )
+    }
+
+    /** Columns worth showing, in this order, by ESPN's abbreviation. */
+    private val standingColumns = listOf("W", "L", "T", "PCT", "GB", "PF", "PA", "STRK")
+
+    private fun parseStandings(root: JsonObject?): List<StandingsGroup> = root.arr("groups").orEmpty().mapNotNull { g ->
+        val entries = g.obj("standings").arr("entries").orEmpty()
+        if (entries.isEmpty()) return@mapNotNull null
+        val stats = entries.map { e -> e.arr("stats").orEmpty().associate { (it.str("abbreviation") ?: "") to (it.str("displayValue") ?: "") } }
+        // Only columns every team has (and skip ties in leagues that never have any).
+        val columns = standingColumns.filter { c -> stats.all { c in it } && !(c == "T" && stats.all { it[c] == "0" }) }.take(6)
+        StandingsGroup(
+            title = (g.str("header") ?: "Standings").replace(Regex("^\\d{4}(-\\d{2})?\\s+"), ""),
+            columns = columns,
+            rows = entries.mapIndexed { i, e -> StandingRow(e.str("id").orEmpty(), e.str("team").orEmpty(), columns.map { stats[i][it].orEmpty() }) },
         )
     }
 
