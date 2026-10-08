@@ -13,3 +13,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+/list.txt
+/list.tmp
