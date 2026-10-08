@@ -6,7 +6,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,6 +33,9 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
+import com.grant.freestreaminghub.data.LiveEvent
+import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.data.findStream
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.Team
 import com.grant.freestreaminghub.ui.theme.Hub
@@ -133,4 +139,63 @@ internal fun channelApp(channel: String): String? {
         "youtube" in c || "nfl network" in c || "nba tv" in c -> "YouTube TV"
         else -> null
     }.takeIf { it == null || StreamingApps.appFor(it) != null }
+}
+
+/**
+ * The game a feed stream is showing, kept fresh: looked up on ESPN's boards by matching team
+ * names, then refreshed every 15 s while live (every minute otherwise). Null if no game matches.
+ */
+@Composable
+internal fun rememberGameFor(event: LiveEvent): Game? {
+    val game by produceState<Game?>(null, event.id) {
+        while (true) {
+            value = Sports.games().firstOrNull { it.findStream(listOf(event)) != null }
+            delay(if (value?.state == GameState.Live) 15_000 else 60_000)
+        }
+    }
+    return game
+}
+
+/**
+ * A TV-style score bug for the corner of a live stream: both teams with logos and scores, and
+ * the inning/quarter plus outs or down and distance. [compact] drops the situation line (for
+ * small Multi-View boxes).
+ */
+@Composable
+internal fun ScoreBug(g: Game, modifier: Modifier = Modifier, compact: Boolean = false) {
+    Column(
+        modifier
+            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf(g.away, g.home).forEachIndexed { i, t ->
+                if (i == 1) Spacer(Modifier.width(14.dp))
+                TeamLogo(t, if (compact) 20.dp else 26.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(t.abbr, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    t.score ?: "0",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White,
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(
+                when (g.state) {
+                    GameState.Final -> "FINAL"
+                    GameState.Upcoming -> startLabel(g)
+                    GameState.Live -> g.detail.uppercase()
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (g.state == GameState.Live) Hub.Gold else Hub.TextDim,
+                maxLines = 1,
+            )
+        }
+        if (!compact) situationLine(g)?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1)
+        }
+    }
 }

@@ -200,6 +200,9 @@ private fun LivePlayer(event: LiveEvent, onRetry: () -> Unit, onExit: () -> Unit
 
         if (buffering) Spinner(Modifier.align(Alignment.Center))
 
+        // The game's live score in the corner, like a TV broadcast's score bug.
+        rememberGameFor(event)?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 36.dp)) }
+
         AnimatedVisibility(visible = controlsVisible || !playing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
             Box(Modifier.fillMaxSize()) {
                 Column(

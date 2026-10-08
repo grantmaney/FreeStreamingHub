@@ -393,7 +393,9 @@ private fun Header(g: Game, favs: Set<String>) {
                 Spacer(Modifier.size(6.dp))
                 when (g.state) {
                     GameState.Live -> LivePill(g.detail.ifBlank { "LIVE" }.uppercase())
-                    else -> Text(g.detail.ifBlank { g.state.name }, style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
+                    // ESPN's pre-game text is the start time in Eastern; we already show it in local time.
+                    GameState.Upcoming -> g.broadcasts.firstOrNull()?.let { Text("On $it", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim) }
+                    GameState.Final -> Text(g.detail.ifBlank { "Final" }, style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
                 }
             }
             HeaderTeam(g.home, fav = g.home.name in favs, Modifier.weight(1f), alignEnd = true)
