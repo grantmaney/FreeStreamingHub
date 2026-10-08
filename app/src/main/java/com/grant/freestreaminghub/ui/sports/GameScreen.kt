@@ -52,6 +52,9 @@ import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.GameSummary
+import com.grant.freestreaminghub.data.GamePicks
+import com.grant.freestreaminghub.data.Betting
+import kotlinx.coroutines.flow.map
 import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveFeedResult
@@ -93,6 +96,8 @@ data class GameUiState(
     val stream: LiveEvent? = null,
     /** True once we've looked and the game isn't on ESPN's current boards. */
     val missing: Boolean = false,
+    /** Sportsbook lines and picks (null until loaded, or when turned off in Settings). */
+    val picks: GamePicks? = null,
 )
 
 /**
@@ -108,6 +113,10 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 
     val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Settings → Betting lines & picks. */
+    val showBetting: StateFlow<Boolean> = HubApp.settings.playback.map { it.showBetting }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /**
      * Keeps the game fresh while its page is on screen (the page runs this with
@@ -138,6 +147,17 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 delay(if (game == null) 2_000 else 120_000)
             }
         }
+        // Lines and picks: every minute (lines move, especially live); pick pages are cached longer.
+        launch {
+            while (true) {
+                val game = _state.value.game
+                if (game != null && showBetting.value && game.state != GameState.Final) {
+                    val picks = runCatching { Betting.forGame(game) }.getOrNull()
+                    if (picks != null) _state.update { it.copy(picks = picks) }
+                }
+                delay(if (game == null) 2_000 else 60_000)
+            }
+        }
     }
 
     fun toggleFavorite(team: String) {
@@ -160,6 +180,7 @@ fun GameScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: GameViewModel = vie
     LaunchedEffect(viewModel) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
+    val showBetting by viewModel.showBetting.collectAsStateWithLifecycle()
     val g = state.game
 
     HubBackground {
@@ -170,7 +191,7 @@ fun GameScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: GameViewModel = vie
                 modifier = Modifier.align(Alignment.Center),
             )
             g == null -> Spinner(Modifier.align(Alignment.Center))
-            else -> GameContent(g, state.summary, state.stream, favs, onPlayStream, viewModel::toggleFavorite)
+            else -> GameContent(g, state.summary, state.stream, state.picks?.takeIf { showBetting && !it.isEmpty }, favs, onPlayStream, viewModel::toggleFavorite)
         }
     }
 }
@@ -181,6 +202,7 @@ private fun GameContent(
     g: Game,
     summary: GameSummary?,
     stream: LiveEvent?,
+    picks: GamePicks?,
     favs: Set<String>,
     onPlayStream: (LiveEvent) -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -254,6 +276,19 @@ private fun GameContent(
                     g.situation?.lastPlay?.takeIf { g.state == GameState.Live }?.let {
                         Text("Last play: $it", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
                     }
+                }
+            }
+        }
+
+        picks?.let { p ->
+            item(key = "picks") {
+                Section(if (g.state == GameState.Live) "Live lines & picks" else "Lines & picks") {
+                    LinesAndPicks(g, p, summary?.predictorHome?.takeIf { g.state == GameState.Upcoming })
+                }
+            }
+            if (hasExpertsOrTrends(p)) {
+                item(key = "experts") {
+                    Section("Experts & trends") { ExpertsAndTrends(g, p, summary?.predictorHome?.takeIf { g.state == GameState.Upcoming }) }
                 }
             }
         }

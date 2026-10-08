@@ -156,6 +156,8 @@ data class GameSummary(
     val standings: List<StandingsGroup> = emptyList(),
     /** "SD wins series 3-1", "LAD leads season series 2-1". */
     val series: String? = null,
+    /** ESPN's matchup predictor before the game: the home team's chance to win, 0..1. */
+    val predictorHome: Double? = null,
 )
 
 /**
@@ -429,6 +431,7 @@ object Sports {
             attendance = root.obj("gameInfo").int("attendance"),
             standings = parseStandings(root.obj("standings")),
             series = root.arr("seasonseries")?.firstOrNull()?.let { it.str("summary") ?: it.str("shortSummary") },
+            predictorHome = root.obj("predictor").obj("homeTeam").dbl("gameProjection")?.div(100),
         )
     }
 
@@ -549,9 +552,9 @@ fun Game.findStream(events: List<LiveEvent>): LiveEvent? {
 
 // ---- Small helpers for reading ESPN's JSON without a schema ----
 
-private fun JsonElement?.obj(key: String): JsonObject? = (this as? JsonObject)?.get(key) as? JsonObject
-private fun JsonElement?.arr(key: String): JsonArray? = (this as? JsonObject)?.get(key) as? JsonArray
-private fun JsonElement?.str(key: String): String? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.contentOrNull
-private fun JsonElement?.int(key: String): Int? = str(key)?.toDoubleOrNull()?.toInt()
-private fun JsonElement?.dbl(key: String): Double? = str(key)?.toDoubleOrNull()
-private fun JsonElement?.bool(key: String): Boolean? = str(key)?.toBooleanStrictOrNull()
+internal fun JsonElement?.obj(key: String): JsonObject? = (this as? JsonObject)?.get(key) as? JsonObject
+internal fun JsonElement?.arr(key: String): JsonArray? = (this as? JsonObject)?.get(key) as? JsonArray
+internal fun JsonElement?.str(key: String): String? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.contentOrNull
+internal fun JsonElement?.int(key: String): Int? = str(key)?.toDoubleOrNull()?.toInt()
+internal fun JsonElement?.dbl(key: String): Double? = str(key)?.toDoubleOrNull()
+internal fun JsonElement?.bool(key: String): Boolean? = str(key)?.toBooleanStrictOrNull()

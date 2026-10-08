@@ -67,6 +67,10 @@ import com.grant.freestreaminghub.data.MediaDataSources
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.Team
 import com.grant.freestreaminghub.data.findStream
+import com.grant.freestreaminghub.data.Betting
+import com.grant.freestreaminghub.data.GamePicks
+import kotlinx.coroutines.flow.map
+import java.time.ZonedDateTime
 import com.grant.freestreaminghub.ui.components.Badge
 import com.grant.freestreaminghub.ui.components.HubBackground
 import com.grant.freestreaminghub.ui.components.PrimaryButton
@@ -103,6 +107,8 @@ data class SportsUiState(
     val picking: Boolean = false,
     /** Stream ids picked for Multi-View, in the order they were picked (that's their box order). */
     val picked: List<String> = emptyList(),
+    /** Lines and picks per game (Betting.key), for upcoming and live games. */
+    val picks: Map<String, GamePicks> = emptyMap(),
 )
 
 class SportsViewModel : ViewModel() {
@@ -132,7 +138,24 @@ class SportsViewModel : ViewModel() {
                 delay(5 * 60_000)
             }
         }
+        // Lines and picks for games that haven't finished, in the next day and a half. Lines are
+        // cached a minute and pick pages 20, so this mostly reads from memory.
+        launch {
+            while (true) {
+                val soon = ZonedDateTime.now().plusHours(36)
+                val games = _state.value.games.filter { it.state != GameState.Final && (it.start == null || it.start.isBefore(soon)) }
+                if (games.isNotEmpty() && showBetting.value) {
+                    val picks = runCatching { Betting.forGames(games) }.getOrNull()
+                    if (picks != null) _state.update { it.copy(picks = picks) }
+                }
+                delay(if (games.isEmpty()) 5_000 else 120_000)
+            }
+        }
     }
+
+    /** Settings → Betting lines & picks. */
+    val showBetting: StateFlow<Boolean> = HubApp.settings.playback.map { it.showBetting }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /** Teams you follow: their games get a row of their own near the top, and a star. */
     val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
@@ -224,6 +247,16 @@ fun SportsScreen(
         .sortedByDescending { it.isBroadcast }
     val playableCount = allStreams.count { it.isBroadcast }
 
+    // Lines and picks (Settings can turn them off).
+    val showBetting by viewModel.showBetting.collectAsStateWithLifecycle()
+    val lineFor: (Game) -> String? = { g -> if (showBetting) lineSummary(g, state.picks[Betting.key(g)]) else null }
+    val topPicks = if (!showBetting) emptyList() else games
+        .filter { it.state != GameState.Final }
+        .mapNotNull { g -> state.picks[Betting.key(g)]?.let { p -> bestLean(g, p)?.let { g to it } } }
+        .filter { (_, lean) -> lean.strength >= 0.15 }
+        .sortedByDescending { (_, lean) -> lean.strength }
+        .take(12)
+
     // Back leaves pick mode before it leaves the page.
     BackHandler(enabled = state.picking) { viewModel.setPicking(false) }
 
@@ -300,17 +333,29 @@ fun SportsScreen(
                     }
                 }
             }
+            if (topPicks.isNotEmpty() && !state.picking) {
+                item(key = "picks") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionTitle("Top picks", Modifier.padding(start = 56.dp), subtitle = "Where the experts, bettors and computer models agree")
+                        LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            items(topPicks, key = { (g, _) -> "pick-" + g.league.name + g.id }) { (g, lean) ->
+                                PickCard(g, lean, Modifier.rememberFocus("pick-${g.league}-${g.id}", focusMemory)) { onGame(g) }
+                            }
+                        }
+                    }
+                }
+            }
             if (mine.isNotEmpty()) {
                 item(key = "mine") {
                     GameRow("★  Your teams", null, mine) { g ->
-                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, modifier = Modifier.rememberFocus("mine-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, line = lineFor(g), modifier = Modifier.rememberFocus("mine-${g.league}-${g.id}", focusMemory)) { onCard(g) }
                     }
                 }
             }
             byLeague.forEach { (league, list) ->
                 item(key = "league-${league.name}") {
                     GameRow(league.label, leagueSummary(list, today), list) { g ->
-                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, line = lineFor(g), modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
                     }
                 }
             }
@@ -397,6 +442,8 @@ internal fun GameCard(
     /** True in Multi-View pick mode (games without a stream are dimmed). */
     picking: Boolean = pickNumber != null,
     showLeague: Boolean = false,
+    /** "DAL -8.5 · O/U 48.5", shown on upcoming games when betting lines are on. */
+    line: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -449,7 +496,7 @@ internal fun GameCard(
                 Spacer(Modifier.weight(1f))
                 val footer = when (g.state) {
                     GameState.Live -> situationLine(g) ?: g.broadcasts.firstOrNull()
-                    GameState.Upcoming -> listOfNotNull(g.broadcasts.take(2).joinToString(", ").ifBlank { null }, g.note).joinToString(" · ")
+                    GameState.Upcoming -> listOfNotNull(line, g.broadcasts.firstOrNull(), g.note.takeIf { line == null }).joinToString(" · ")
                     GameState.Final -> g.note ?: listOfNotNull(g.away.record, g.home.record).takeIf { it.size == 2 }?.let { "Records ${it[0]} / ${it[1]}" }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

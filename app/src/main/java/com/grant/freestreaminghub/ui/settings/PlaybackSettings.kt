@@ -55,6 +55,7 @@ fun PlaybackSettings(prefs: PlaybackPrefs, onChange: ((PlaybackPrefs) -> Playbac
         Text("Display & playback", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 8.dp))
         GroupLabel("GENERAL")
         SettingRow("Display size", "How big text and posters are on the TV", value = prefs.displaySize.label) { onChange { it.copy(displaySize = it.displaySize.next()) } }
+        SettingRow("Betting lines & picks", "Odds and expert picks on the Sports and game pages", on = prefs.showBetting) { onChange { it.copy(showBetting = !it.showBetting) } }
         SettingRow("UI sounds", "Soft clicks as you move and select", on = prefs.uiSounds) { onChange { it.copy(uiSounds = !it.uiSounds) } }
         SettingRow("Auto-play next classic", "Counts down 5 seconds after a film ends", on = prefs.autoplayNext) { onChange { it.copy(autoplayNext = !it.autoplayNext) } }
         GroupLabel("CAPTIONS (CLASSICS)")
