@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,7 +77,7 @@ fun Wordmark(modifier: Modifier = Modifier) {
  * so the bar stays quiet until you're on it.
  */
 @Composable
-fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
+fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, badge: String? = null) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = { SoundFx.select(); onClick() },
@@ -94,7 +95,19 @@ fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                // A small red count, e.g. live games on the Sports tab.
+                badge?.let {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.background(Hub.Red, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
             Box(
                 Modifier.padding(top = 3.dp).width(18.dp).height(3.dp)
                     .background(if (selected && !focused) Hub.Accent else SolidColor(Color.Transparent), CircleShape),

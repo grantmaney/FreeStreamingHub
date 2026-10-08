@@ -7,6 +7,12 @@ import com.grant.freestreaminghub.ui.AppNavigation
 import com.grant.freestreaminghub.ui.theme.FreeStreamingHubTheme
 import android.view.KeyEvent
 import com.grant.freestreaminghub.ui.components.SoundFx
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grant.freestreaminghub.data.PlaybackPrefs
 
 class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -19,9 +25,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            // Always dark: every screen has a black background, and TV apps are viewed in dim rooms.
-            FreeStreamingHubTheme {
-                AppNavigation()
+            // Display size (Settings): scale the whole UI by shrinking dp. Starts at Standard until
+            // the saved choice loads (a few ms), so there's no visible jump on a default install.
+            val prefs by HubApp.settings.playback.collectAsStateWithLifecycle(PlaybackPrefs())
+            val base = LocalDensity.current
+            val scale = prefs.displaySize.scale
+            CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {
+                // Always dark: every screen has a black background, and TV apps are viewed in dim rooms.
+                FreeStreamingHubTheme {
+                    AppNavigation()
+                }
             }
         }
     }

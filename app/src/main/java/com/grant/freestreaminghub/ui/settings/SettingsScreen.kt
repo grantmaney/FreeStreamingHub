@@ -71,7 +71,7 @@ import com.grant.freestreaminghub.ui.theme.Hub
 private val LogoShape = RoundedCornerShape(14.dp)
 private val SelectedGreen = Hub.Mint
 
-private enum class Section(val title: String) { Services("My services"), Playback("Playback & sounds"), About("About") }
+private enum class Section(val title: String) { Services("My services"), Playback("Display & playback"), About("About") }
 
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {

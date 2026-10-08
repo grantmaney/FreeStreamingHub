@@ -20,6 +20,12 @@ enum class CaptionBackground(val label: String, val argb: Long) {
     None("None (outline)", 0x00000000), Translucent("See-through", 0x99000000), Solid("Solid black", 0xFF000000)
 }
 
+/**
+ * How big everything on screen is. Compose lays a 1080p TV out as 960x540 "dp"; these shrink
+ * the app's dp so more fits. Large is the original size.
+ */
+enum class DisplaySize(val label: String, val scale: Float) { Compact("Compact", 0.78f), Standard("Standard", 0.86f), Large("Large", 1f) }
+
 /** Player settings. Defaults: auto-play on, captions off, medium white text with a see-through box. */
 data class PlaybackPrefs(
     val autoplayNext: Boolean = true,
@@ -29,6 +35,8 @@ data class PlaybackPrefs(
     val captionBackground: CaptionBackground = CaptionBackground.Translucent,
     /** Soft clicks when moving around and selecting. */
     val uiSounds: Boolean = true,
+    /** Size of the whole interface (not a playback setting, but it lives on the same Settings page). */
+    val displaySize: DisplaySize = DisplaySize.Standard,
 )
 
 /** One of the viewer's streaming services, as TMDB lists it. */
@@ -50,9 +58,10 @@ class SettingsRepository(private val context: Context) {
     private val captionColorKey = stringPreferencesKey("caption_color")
     private val captionBgKey = stringPreferencesKey("caption_background")
     private val uiSoundsKey = booleanPreferencesKey("ui_sounds")
+    private val displaySizeKey = stringPreferencesKey("display_size")
     private val teamsKey = stringSetPreferencesKey("favorite_teams")
 
-    /** Teams the viewer follows on the Sports page, by name as TheSportsDB spells them. */
+    /** Teams the viewer follows on the Sports page, by full name (e.g. "San Diego Padres"). */
     val favoriteTeams: Flow<Set<String>> = context.dataStore.data.map { it[teamsKey].orEmpty() }
 
     suspend fun setFavoriteTeam(team: String, follow: Boolean) {
@@ -74,6 +83,7 @@ class SettingsRepository(private val context: Context) {
             p[captionColorKey] = n.captionColor.name
             p[captionBgKey] = n.captionBackground.name
             p[uiSoundsKey] = n.uiSounds
+            p[displaySizeKey] = n.displaySize.name
         }
     }
 
@@ -91,6 +101,7 @@ class SettingsRepository(private val context: Context) {
             captionColor = CaptionColor.entries.firstOrNull { it.name == p[captionColorKey] } ?: d.captionColor,
             captionBackground = CaptionBackground.entries.firstOrNull { it.name == p[captionBgKey] } ?: d.captionBackground,
             uiSounds = p[uiSoundsKey] ?: d.uiSounds,
+            displaySize = DisplaySize.entries.firstOrNull { it.name == p[displaySizeKey] } ?: d.displaySize,
         )
     }
 

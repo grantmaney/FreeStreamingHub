@@ -252,39 +252,16 @@ private fun TopBar(nav: NavActions, focusMemory: FocusMemory, liveCount: Int) {
         Spacer(Modifier.width(20.dp))
         NavItem("Home", onClick = {}, selected = true, modifier = Modifier.rememberFocus("nav-home", focusMemory))
         NavItem("Browse", nav.onBrowse, Modifier.rememberFocus("nav-browse", focusMemory))
-        NavItem("Sports", nav.onSports, Modifier.rememberFocus("nav-sports", focusMemory))
+        // The live-game count rides on the Sports tab (one way in, not two).
+        NavItem("Sports", nav.onSports, Modifier.rememberFocus("nav-sports", focusMemory), badge = liveCount.takeIf { it > 0 }?.toString())
         NavItem("Classics", nav.onClassics, Modifier.rememberFocus("nav-classics", focusMemory))
         NavItem("Settings", nav.onSettings, Modifier.rememberFocus("nav-settings", focusMemory))
         Spacer(Modifier.weight(1f))
-        if (liveCount > 0) {
-            LiveChip(liveCount, nav.onSports, Modifier.rememberFocus("nav-live", focusMemory))
-            Spacer(Modifier.width(18.dp))
-        }
         Clock()
         Spacer(Modifier.width(18.dp))
         RoundIconButton("\uD83C\uDFB2", nav.onSurprise, Modifier.rememberFocus("nav-surprise", focusMemory))
         Spacer(Modifier.width(14.dp))
         SearchButton(nav.onSearch, Modifier.rememberFocus("nav-search", focusMemory))
-    }
-}
-
-/** "● 3 LIVE": games on now. Opens Sports. The dot pulses. */
-@Composable
-private fun LiveChip(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val pulse = rememberInfiniteTransition(label = "live")
-    val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
-    Surface(
-        onClick = { SoundFx.select(); onClick() },
-        modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Hub.Red.copy(alpha = 0.18f), focusedContainerColor = Hub.Red),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(9.dp).background(Hub.Red.copy(alpha = a), CircleShape))
-            Spacer(Modifier.width(8.dp))
-            Text("$count LIVE", style = MaterialTheme.typography.labelMedium, color = Color.White)
-        }
     }
 }
 
