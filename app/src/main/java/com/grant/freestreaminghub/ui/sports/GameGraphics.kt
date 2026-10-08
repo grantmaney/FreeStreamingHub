@@ -355,3 +355,27 @@ private fun statNumber(s: String): Float? {
     Regex("^(\\d+):(\\d{2})$").find(t)?.let { return it.groupValues[1].toFloat() + it.groupValues[2].toFloat() / 60f }
     return Regex("-?\\d*\\.?\\d+").find(t)?.value?.toFloatOrNull()?.let { kotlin.math.abs(it) }
 }
+
+/** A tiny diamond for score cards: three bases (gold = runner on) and up to three out dots. */
+@Composable
+internal fun MiniDiamond(s: Situation, modifier: Modifier = Modifier) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(modifier) {
+            val w = size.width
+            val b = w * 0.3f
+            fun base(cx: Float, cy: Float, on: Boolean) {
+                rotate(45f, Offset(cx, cy)) {
+                    val tl = Offset(cx - b / 2, cy - b / 2)
+                    if (on) drawRect(Hub.Gold, tl, Size(b, b)) else drawRect(Color.White.copy(alpha = 0.45f), tl, Size(b, b), style = Stroke(1.5f))
+                }
+            }
+            base(w * 0.78f, w * 0.55f, s.onFirst)
+            base(w * 0.5f, w * 0.25f, s.onSecond)
+            base(w * 0.22f, w * 0.55f, s.onThird)
+        }
+        Spacer(Modifier.width(5.dp))
+        repeat(3) { i ->
+            Box(Modifier.padding(end = 3.dp).size(6.dp).background(if (i < (s.outs ?: 0)) Hub.Red else Color.White.copy(alpha = 0.18f), CircleShape))
+        }
+    }
+}

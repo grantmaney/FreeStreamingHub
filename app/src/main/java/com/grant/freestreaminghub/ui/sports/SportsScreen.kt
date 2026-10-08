@@ -2,6 +2,7 @@ package com.grant.freestreaminghub.ui.sports
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -408,7 +409,7 @@ internal fun GameCard(
             onClick()
         },
         modifier = modifier
-            .size(width = if (big) 380.dp else 320.dp, height = if (big) 196.dp else 168.dp)
+            .size(width = if (big) 380.dp else 320.dp, height = if (big) 216.dp else 172.dp)
             .onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.05f),
@@ -440,34 +441,43 @@ internal fun GameCard(
                 val showScores = g.state != GameState.Upcoming
                 val a = g.away.score?.toIntOrNull()
                 val h = g.home.score?.toIntOrNull()
-                TeamScoreLine(g.away, if (showScores) (g.away.score ?: "0") else null, leading = a == null || h == null || a >= h, big = big, fav = g.away.name in favs, dim = dimmed)
+                // Football: a small ball marks the team with possession.
+                val ball = g.situation?.possessionTeamId?.takeIf { g.state == GameState.Live }
+                TeamScoreLine(g.away, if (showScores) (g.away.score ?: "0") else null, leading = a == null || h == null || a >= h, big = big, fav = g.away.name in favs, dim = dimmed, hasBall = ball == g.away.id)
                 Spacer(Modifier.height(if (big) 8.dp else 5.dp))
-                TeamScoreLine(g.home, if (showScores) (g.home.score ?: "0") else null, leading = a == null || h == null || h >= a, big = big, fav = g.home.name in favs, dim = dimmed)
+                TeamScoreLine(g.home, if (showScores) (g.home.score ?: "0") else null, leading = a == null || h == null || h >= a, big = big, fav = g.home.name in favs, dim = dimmed, hasBall = ball == g.home.id)
                 Spacer(Modifier.weight(1f))
                 val footer = when (g.state) {
                     GameState.Live -> situationLine(g) ?: g.broadcasts.firstOrNull()
                     GameState.Upcoming -> listOfNotNull(g.broadcasts.take(2).joinToString(", ").ifBlank { null }, g.note).joinToString(" · ")
                     GameState.Final -> g.note ?: listOfNotNull(g.away.record, g.home.record).takeIf { it.size == 2 }?.let { "Records ${it[0]} / ${it[1]}" }
                 }
-                Text(
-                    when {
-                        dimmed -> "No live stream for this game"
-                        picked -> "OK to remove from Multi-View"
-                        pickNumber != null -> "OK to add to Multi-View"
-                        else -> footer.orEmpty()
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Hub.TextFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Live baseball: a tiny diamond with runners and outs before the text.
+                    g.situation?.takeIf { g.state == GameState.Live && it.outs != null && pickNumber == null }?.let { s ->
+                        MiniDiamond(s, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        when {
+                            dimmed -> "No live stream for this game"
+                            picked -> "OK to remove from Multi-View"
+                            pickNumber != null -> "OK to add to Multi-View"
+                            else -> footer.orEmpty()
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Hub.TextFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boolean, fav: Boolean, dim: Boolean) {
+private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boolean, fav: Boolean, dim: Boolean, hasBall: Boolean = false) {
     val base = when {
         dim -> Hub.TextFaint.copy(alpha = 0.6f)
         leading -> Hub.Text
@@ -496,6 +506,10 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (fav) Text("  ★", color = Hub.Gold, style = MaterialTheme.typography.titleSmall)
+            if (hasBall) {
+                Spacer(Modifier.width(8.dp))
+                Canvas(Modifier.size(width = 14.dp, height = 9.dp)) { drawOval(Color(0xFFB45309)) }
+            }
             if (score == null && team.record != null) {
                 Text("  ${team.record}", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, maxLines = 1)
             }
