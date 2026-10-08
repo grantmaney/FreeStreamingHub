@@ -295,21 +295,21 @@ fun SportsScreen(
             if (live.isNotEmpty()) {
                 item(key = "live") {
                     GameRow("Live now", "${live.size} on now", live) { g ->
-                        GameCard(g, big = true, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), showLeague = true, modifier = Modifier.rememberFocus("live-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                        GameCard(g, big = true, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, modifier = Modifier.rememberFocus("live-${g.league}-${g.id}", focusMemory)) { onCard(g) }
                     }
                 }
             }
             if (mine.isNotEmpty()) {
                 item(key = "mine") {
                     GameRow("★  Your teams", null, mine) { g ->
-                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), showLeague = true, modifier = Modifier.rememberFocus("mine-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, modifier = Modifier.rememberFocus("mine-${g.league}-${g.id}", focusMemory)) { onCard(g) }
                     }
                 }
             }
             byLeague.forEach { (league, list) ->
                 item(key = "league-${league.name}") {
                     GameRow(league.label, leagueSummary(list, today), list) { g ->
-                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
                     }
                 }
             }
@@ -393,13 +393,15 @@ internal fun GameCard(
     stream: LiveEvent? = null,
     /** Multi-View pick mode: null = not picking, -1 = not picked, 0..3 = its box. */
     pickNumber: Int? = null,
+    /** True in Multi-View pick mode (games without a stream are dimmed). */
+    picking: Boolean = pickNumber != null,
     showLeague: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(18.dp)
     val picked = pickNumber != null && pickNumber >= 0
-    val dimmed = pickNumber != null && stream?.isBroadcast != true
+    val dimmed = picking && stream?.isBroadcast != true
     Card(
         onClick = {
             SoundFx.select()
@@ -449,7 +451,7 @@ internal fun GameCard(
                 }
                 Text(
                     when {
-                        pickNumber != null && stream?.isBroadcast != true -> "No live stream for this game"
+                        dimmed -> "No live stream for this game"
                         picked -> "OK to remove from Multi-View"
                         pickNumber != null -> "OK to add to Multi-View"
                         else -> footer.orEmpty()
