@@ -1,0 +1,136 @@
+package com.grant.freestreaminghub.ui.sports
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import com.grant.freestreaminghub.data.Game
+import com.grant.freestreaminghub.data.GameState
+import com.grant.freestreaminghub.data.StreamingApps
+import com.grant.freestreaminghub.data.Team
+import com.grant.freestreaminghub.ui.theme.Hub
+import kotlinx.coroutines.delay
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val TimeFmt = DateTimeFormatter.ofPattern("h:mm a")
+private val DayFmt = DateTimeFormatter.ofPattern("EEE MMM d")
+
+/** A red "LIVE" pill with a softly pulsing dot. */
+@Composable
+internal fun LivePill(text: String, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+    Row(
+        modifier.background(Hub.Red, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(Color.White.copy(alpha = a), CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+    }
+}
+
+/** "Updated 12s ago", ticking every second. */
+@Composable
+internal fun UpdatedAgo(at: Long) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    if (at <= 0) return
+    val secs = ((now - at) / 1000).coerceAtLeast(0)
+    Text(
+        if (secs < 60) "Updated ${secs}s ago" else "Updated ${secs / 60}m ago",
+        style = MaterialTheme.typography.labelMedium,
+        color = Hub.TextFaint,
+    )
+}
+
+/** A team logo on a faint round backdrop (dark logos stay visible on the dark cards). */
+@Composable
+internal fun TeamLogo(team: Team, size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).background(Color.White.copy(alpha = 0.07f), CircleShape), contentAlignment = Alignment.Center) {
+        AsyncImage(model = team.logo, contentDescription = team.name, modifier = Modifier.size(size * 0.78f))
+    }
+}
+
+/** "7:05 PM", "TMRW 1:10 PM", or "SAT OCT 10 12:30 PM". */
+internal fun startLabel(g: Game): String {
+    val s = g.start ?: return "SOON"
+    val today = LocalDate.now()
+    val day = when (s.toLocalDate()) {
+        today -> ""
+        today.plusDays(1) -> "TMRW "
+        else -> s.format(DayFmt).uppercase() + " "
+    }
+    return day + s.format(TimeFmt)
+}
+
+/** A one-line "what's going on" for cards: "Top 7th · 2 on, 1 out", "3rd & 4 at NE 35", "Q3 5:32". */
+internal fun situationLine(g: Game): String? {
+    if (g.state != GameState.Live) return null
+    val s = g.situation
+    val bases = s?.let { listOf(it.onFirst, it.onSecond, it.onThird).count { b -> b } } ?: 0
+    return when {
+        s?.outs != null -> buildString {
+            append(if (bases == 0) "Bases empty" else "$bases on")
+            append(", ${s.outs} out")
+            if (s.outs != 1) append("s")
+        }
+        s?.downDistance != null -> s.downDistance
+        else -> null
+    }
+}
+
+/** Apps to offer for a game: those implied by its TV listings first, then the league's usual homes. */
+internal fun appsFor(g: Game): List<String> =
+    (g.broadcasts.mapNotNull(::channelApp) + g.league.usuallyOn).distinct()
+
+/** Maps a US TV channel or service to the app that streams it, when there's an obvious one. */
+internal fun channelApp(channel: String): String? {
+    val c = channel.lowercase()
+    return when {
+        "espn" in c || c == "abc" -> "ESPN"
+        "prime" in c || "amazon" in c -> "Prime Video"
+        "peacock" in c || c.startsWith("nbc") -> "Peacock"
+        c.startsWith("cbs") || "paramount" in c -> "Paramount+"
+        "apple" in c -> "Apple TV"
+        c in setOf("tnt", "tbs", "trutv", "max", "hbo max") -> "HBO Max"
+        "mlb" in c -> "MLB"
+        "nba" in c && "tv" !in c -> "NBA"
+        "nhl" in c -> "NHL"
+        "nfl+" in c -> "NFL"
+        c.startsWith("fox") || c.startsWith("fs1") || c.startsWith("fs2") -> "FOX Sports"
+        "netflix" in c -> "Netflix"
+        "youtube" in c || "nfl network" in c || "nba tv" in c -> "YouTube TV"
+        else -> null
+    }.takeIf { it == null || StreamingApps.appFor(it) != null }
+}

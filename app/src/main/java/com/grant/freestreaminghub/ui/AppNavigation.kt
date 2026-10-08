@@ -16,6 +16,7 @@ import com.grant.freestreaminghub.ui.search.SearchScreen
 import com.grant.freestreaminghub.ui.settings.SettingsScreen
 import com.grant.freestreaminghub.ui.sports.LivePlayerScreen
 import com.grant.freestreaminghub.ui.sports.MultiViewPlayerScreen
+import com.grant.freestreaminghub.ui.sports.GameScreen
 import com.grant.freestreaminghub.ui.sports.SportsScreen
 import kotlinx.serialization.Serializable
 import androidx.compose.animation.core.tween
@@ -47,6 +48,10 @@ object ClassicsRoute
 /** A live stream from the Sports page's feed (looked up by id, so the stream URL stays out of the route). */
 @Serializable
 data class LiveStreamRoute(val eventId: String)
+
+/** One game's page (situation, stats, Play). [league] is a League enum name; [id] is ESPN's event id. */
+@Serializable
+data class GameRoute(val league: String, val id: String)
 
 /** Multi-View: 2–4 live streams from the feed at once. [eventIds] are comma-separated, in box order. */
 @Serializable
@@ -93,9 +98,13 @@ fun AppNavigation() {
         }
         composable<SportsRoute> {
             SportsScreen(
+                onGame = { navController.navigate(GameRoute(it.league.name, it.id)) },
                 onPlayStream = { navController.navigate(LiveStreamRoute(it.id)) },
                 onMultiView = { events -> navController.navigate(MultiViewRoute(events.joinToString(",") { it.id })) },
             )
+        }
+        composable<GameRoute> {
+            GameScreen(onPlayStream = { navController.navigate(LiveStreamRoute(it.id)) })
         }
         composable<MultiViewRoute> { entry ->
             MultiViewPlayerScreen(entry.toRoute<MultiViewRoute>().eventIds, onExit = { navController.popBackStack() })

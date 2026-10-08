@@ -1,6 +1,9 @@
 package com.grant.freestreaminghub.ui.sports
 
-import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,38 +27,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.Offset
-import com.grant.freestreaminghub.ui.theme.Manrope
-import androidx.tv.material3.Border
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.core.net.toUri
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
@@ -66,7 +55,7 @@ import androidx.tv.material3.FilterChipDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import com.grant.freestreaminghub.data.Channel
+import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.League
@@ -74,37 +63,29 @@ import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveFeedResult
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.MediaDataSources
-import androidx.activity.compose.BackHandler
 import com.grant.freestreaminghub.data.Sports
-import com.grant.freestreaminghub.data.StreamingApps
-import com.grant.freestreaminghub.data.WatchProvider
+import com.grant.freestreaminghub.data.Team
+import com.grant.freestreaminghub.data.findStream
 import com.grant.freestreaminghub.ui.components.Badge
 import com.grant.freestreaminghub.ui.components.HubBackground
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SectionTitle
-import com.grant.freestreaminghub.ui.components.hubCardBorder
+import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.components.hubCardGlow
-import com.grant.freestreaminghub.ui.detail.AppLauncher
-import com.grant.freestreaminghub.ui.detail.LaunchResult
+import com.grant.freestreaminghub.ui.components.rememberFocus
+import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.Manrope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.ui.focus.onFocusChanged
-import com.grant.freestreaminghub.HubApp
-import com.grant.freestreaminghub.ui.components.SoundFx
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.stateIn
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 
 data class SportsUiState(
     val league: League? = null,
@@ -113,9 +94,9 @@ data class SportsUiState(
     val updatedAt: Long = 0,
     /** Live streams from SPORTS_STREAM_FEED_URL; null until the first fetch finishes. */
     val streams: LiveFeedResult? = null,
-    /** Multi-View pick mode: OK on a live stream card adds it to [picked] instead of playing it. */
+    /** Multi-View pick mode: OK on a card with a live stream adds it to [picked] instead of opening it. */
     val picking: Boolean = false,
-    /** Event ids picked for Multi-View, in the order they were picked (that's their box order). */
+    /** Stream ids picked for Multi-View, in the order they were picked (that's their box order). */
     val picked: List<String> = emptyList(),
 )
 
@@ -124,16 +105,16 @@ class SportsViewModel : ViewModel() {
     val state: StateFlow<SportsUiState> = _state.asStateFlow()
 
     init {
-        // Live scores: refresh every 30 s while the page is open (the live feed updates about
-        // that often). Stops automatically when you leave the page.
+        // Scores: ask every 15 s while something is live, every minute otherwise. Sports caches
+        // each league separately, so a quiet league isn't downloaded again that often anyway.
         viewModelScope.launch {
             while (true) {
                 refresh()
-                delay(30_000)
+                delay(if (_state.value.games.any { it.state == GameState.Live }) 15_000 else 60_000)
             }
         }
-        // The stream feed changes less often: every 5 minutes, in its own loop so a slow
-        // feed never holds up the scores.
+        // The stream feed changes less often: every 5 minutes, in its own loop so a slow feed
+        // never holds up the scores.
         viewModelScope.launch {
             while (true) {
                 loadStreams(force = _state.value.streams != null)
@@ -141,6 +122,20 @@ class SportsViewModel : ViewModel() {
                 delay(5 * 60_000)
             }
         }
+    }
+
+    /** Teams you follow: their games get a row of their own near the top, and a star. */
+    val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun setLeague(league: League?) {
+        _state.update { it.copy(league = league) }
+    }
+
+    private suspend fun refresh() {
+        val games = Sports.games()
+        // "Updated Xs ago" only moves forward when the fetch actually worked.
+        _state.update { it.copy(games = games, loading = false, updatedAt = if (Sports.lastFetchFailed) it.updatedAt else System.currentTimeMillis()) }
     }
 
     private suspend fun loadStreams(force: Boolean) {
@@ -160,86 +155,88 @@ class SportsViewModel : ViewModel() {
         _state.update { it.copy(picking = on, picked = if (on) it.picked else emptyList()) }
     }
 
-    /** Adds or removes a stream from the Multi-View picks (at most 4). Returns false if it was already full. */
-    fun togglePick(id: String): Boolean {
+    /** Adds or removes a stream from the Multi-View picks (at most 4). */
+    fun togglePick(id: String) {
         val current = _state.value.picked
-        if (id !in current && current.size >= MediaDataSources.MAX_MULTI_VIEW) return false
+        if (id !in current && current.size >= MediaDataSources.MAX_MULTI_VIEW) return
         _state.update { it.copy(picked = if (id in it.picked) it.picked - id else it.picked + id) }
-        return true
-    }
-
-    /** Teams you follow: their games get a row of their own at the top, and a star. */
-    val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
-
-    fun toggleFavorite(team: String) {
-        val follow = team !in favorites.value
-        viewModelScope.launch { HubApp.settings.setFavoriteTeam(team, follow) }
-    }
-
-    fun setLeague(league: League?) {
-        _state.update { it.copy(league = league, loading = true) }
-        viewModelScope.launch { refresh() }
-    }
-
-    private suspend fun refresh() {
-        val leagues = _state.value.league?.let { listOf(it) } ?: League.entries
-        val games = Sports.games(leagues)
-        // "Updated Xs ago" only moves forward when the fetch actually worked.
-        _state.update { it.copy(games = games, loading = false, updatedAt = if (Sports.lastFetchFailed) it.updatedAt else System.currentTimeMillis()) }
     }
 }
 
-private val TimeFmt = DateTimeFormatter.ofPattern("h:mm a")
-private val DayFmt = DateTimeFormatter.ofPattern("EEE MMM d")
-
+/**
+ * The Sports page, top to bottom:
+ *  - "Live now": every live game, all sports
+ *  - "Your teams": games of teams you follow
+ *  - one row per sport: its live games first, then upcoming (soonest first), then final scores
+ *  - "More live streams": feed streams that didn't match a game
+ * OK on a game opens its page (situation, stats, Play). Multi-View picks 2–4 live streams.
+ */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SportsScreen(
+    onGame: (Game) -> Unit,
     onPlayStream: (LiveEvent) -> Unit,
     onMultiView: (List<LiveEvent>) -> Unit,
     viewModel: SportsViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<Game?>(null) }
     val today = LocalDate.now()
 
-    val live = state.games.filter { it.state == GameState.Live }
-    val todayGames = state.games.filter { it.state == GameState.Upcoming && (it.start?.toLocalDate() ?: today) == today }.sortedBy { it.start }
-    val later = state.games.filter { it.state == GameState.Upcoming && it.start?.toLocalDate()?.isAfter(today) == true }.sortedBy { it.start }
-    val results = state.games.filter { it.state == GameState.Final }.sortedByDescending { it.start }
-    // Your teams: live first, then the next games, then recent results.
-    val mine = state.games.filter { it.home in favs || it.away in favs }
-        .sortedWith(compareBy<Game> { it.state.ordinal }.thenBy { (it.start?.toEpochSecond() ?: 0L) * (if (it.state == GameState.Final) -1 else 1) })
-
-    // Live streams, one row per category, filtered by the league chip when it matches.
-    val streamRows = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
-        .filter { e -> state.league.let { it == null || e.category.equals(it.label, ignoreCase = true) || e.category.equals(it.name, ignoreCase = true) } }
-        .groupBy { it.category }
+    val games = state.games.filter { state.league == null || it.league == state.league }
+    val live = games.filter { it.state == GameState.Live }.sortedBy { it.league.ordinal }
+    val mine = games.filter { it.involves(favs) }.sortedWith(cardOrder)
+    val byLeague = games.groupBy { it.league }
+        .mapValues { (_, list) -> list.sortedWith(cardOrder) }
         .toList()
-        // Rows with something live right now come first; then the usual league order.
+        // Sports with something on now first, then those with games later today, then the rest.
         .sortedWith(
-            compareByDescending<Pair<String, List<LiveEvent>>> { (_, events) -> events.any { it.isBroadcast } }
-                .thenBy { (cat, _) -> League.entries.indexOfFirst { it.label.equals(cat, true) || it.name.equals(cat, true) }.let { if (it < 0) Int.MAX_VALUE else it } },
+            compareBy<Pair<League, List<Game>>> { (_, list) ->
+                when {
+                    list.any { it.state == GameState.Live } -> 0
+                    list.any { it.state == GameState.Upcoming && it.start?.toLocalDate() == today } -> 1
+                    else -> 2
+                }
+            }.thenBy { it.first.ordinal },
         )
-        // Inside a row: live broadcasts first, placeholders after.
-        .map { (cat, events) -> cat to events.sortedByDescending { it.isBroadcast } }
+
+    // Feed streams: matched to games where the titles line up; the rest get their own row.
     val allStreams = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
-    val broadcastCount = allStreams.count { it.isBroadcast }
+    val matched = games.associate { g -> (g.league to g.id) to g.findStream(allStreams) }
+    val matchedIds = matched.values.mapNotNull { it?.id }.toSet()
+    // A stream still listed for a game that's over is stale: don't offer it.
+    val streamFor = matched.filterKeys { key -> games.firstOrNull { (it.league to it.id) == key }?.state != GameState.Final }
+    val otherStreams = allStreams
+        .filter { it.id !in matchedIds }
+        .filter { e -> state.league.let { it == null || it.matches(e.category) } }
+        .sortedByDescending { it.isBroadcast }
+    val playableCount = allStreams.count { it.isBroadcast }
+
     // Back leaves pick mode before it leaves the page.
     BackHandler(enabled = state.picking) { viewModel.setPicking(false) }
 
-    val firstChip = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { firstChip.requestFocus() } }
+    // Back from a game lands on that game's card again (first visit: the "All sports" chip).
+    val focusMemory = rememberFocusMemory(initialKey = "chip-0")
+
+    // OK on a game: its page, or in pick mode, add/remove its stream.
+    val onCard: (Game) -> Unit = { g ->
+        val stream = streamFor[g.league to g.id]
+        when {
+            !state.picking -> onGame(g)
+            stream != null && stream.isBroadcast -> viewModel.togglePick(stream.id)
+        }
+    }
+    val pickNumber: (Game) -> Int? = { g ->
+        if (!state.picking) null else streamFor[g.league to g.id]?.takeIf { it.isBroadcast }?.let { state.picked.indexOf(it.id) }
+    }
 
     HubBackground {
-        LazyColumn(contentPadding = PaddingValues(vertical = 36.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        LazyColumn(contentPadding = PaddingValues(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             item(key = "header") {
-                Column(Modifier.padding(horizontal = 56.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.padding(horizontal = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Sports", style = MaterialTheme.typography.displaySmall)
-                        Spacer(Modifier.width(20.dp))
+                        Spacer(Modifier.width(18.dp))
                         if (live.isNotEmpty()) LivePill("${live.size} LIVE")
                         Spacer(Modifier.weight(1f))
                         UpdatedAgo(Sports.liveUpdatedAt.takeIf { it > 0 } ?: state.updatedAt)
@@ -260,11 +257,11 @@ fun SportsScreen(
                                     focusedSelectedContainerColor = Hub.Text,
                                     focusedSelectedContentColor = Hub.Ink,
                                 ),
-                                modifier = if (i == 0) Modifier.focusRequester(firstChip) else Modifier,
+                                modifier = Modifier.rememberFocus("chip-$i", focusMemory),
                             ) { Text(l?.label ?: "All sports") }
                         }
                     }
-                    if (broadcastCount >= 2) {
+                    if (playableCount >= 2) {
                         MultiViewBar(
                             picking = state.picking,
                             pickedCount = state.picked.size,
@@ -280,22 +277,38 @@ fun SportsScreen(
                 }
             }
             when {
-                state.loading && state.games.isEmpty() -> item { Hint("Loading scores…") }
-                live.isEmpty() && todayGames.isEmpty() && later.isEmpty() && results.isEmpty() && Sports.lastFetchFailed ->
-                    item { Hint("Couldn't reach the scores service. Trying again in 30 seconds.") }
-                live.isEmpty() && todayGames.isEmpty() && later.isEmpty() && results.isEmpty() ->
-                    item { Hint("No games today or tomorrow for this selection.") }
+                state.loading && state.games.isEmpty() -> item(key = "loading") { Hint("Loading scores…") }
+                games.isEmpty() && Sports.lastFetchFailed -> item(key = "failed") { Hint("Couldn't reach the scores service. Trying again shortly.") }
+                games.isEmpty() -> item(key = "empty") { Hint("No games today or tomorrow${state.league?.let { " in ${it.label}" } ?: ""}.") }
             }
-            streamRows.forEach { (category, events) ->
-                item(key = "streams-$category") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionTitle("Live streams · $category", Modifier.padding(start = 56.dp))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(22.dp),
-                        ) {
-                            items(events, key = { it.id }) { e ->
-                                StreamCard(e, pickNumber = if (state.picking) state.picked.indexOf(e.id) else null) {
+            if (live.isNotEmpty()) {
+                item(key = "live") {
+                    GameRow("Live now", "${live.size} on now", live) { g ->
+                        GameCard(g, big = true, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), showLeague = true, modifier = Modifier.rememberFocus("live-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                    }
+                }
+            }
+            if (mine.isNotEmpty()) {
+                item(key = "mine") {
+                    GameRow("★  Your teams", null, mine) { g ->
+                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), showLeague = true, modifier = Modifier.rememberFocus("mine-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                    }
+                }
+            }
+            byLeague.forEach { (league, list) ->
+                item(key = "league-${league.name}") {
+                    GameRow(league.label, leagueSummary(list, today), list) { g ->
+                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
+                    }
+                }
+            }
+            if (otherStreams.isNotEmpty()) {
+                item(key = "streams") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionTitle("More live streams", Modifier.padding(start = 56.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            items(otherStreams, key = { it.id }) { e ->
+                                StreamCard(e, pickNumber = if (state.picking) state.picked.indexOf(e.id) else null, modifier = Modifier.rememberFocus("stream-${e.id}", focusMemory)) {
                                     when {
                                         !e.isBroadcast -> if (!state.picking) viewModel.refreshStreams()
                                         state.picking -> viewModel.togglePick(e.id)
@@ -308,24 +321,9 @@ fun SportsScreen(
                 }
             }
             (state.streams as? LiveFeedResult.Failed)?.let { f -> item(key = "streams-error") { Hint("Live streams: ${f.message}") } }
-            if (mine.isNotEmpty()) {
-                item(key = "mine") {
-                    GameRow("\u2605  Your teams", mine) { g -> Scoreboard(g, big = g.state == GameState.Live, favs = favs) { selected = g } }
-                }
-            } else if (favs.isNotEmpty() && !state.loading) {
-                item(key = "mine-empty") { Hint("\u2605  Your teams (${favs.size}) have no games today or tomorrow${state.league?.let { " in ${it.label}" } ?: ""}.") }
-            }
-            if (live.isNotEmpty()) {
-                item(key = "live") {
-                    GameRow("Live now", live) { g -> Scoreboard(g, big = true, favs = favs) { selected = g } }
-                }
-            }
-            if (todayGames.isNotEmpty()) item(key = "today") { GameRow("Later today", todayGames) { g -> Scoreboard(g, favs = favs) { selected = g } } }
-            if (later.isNotEmpty()) item(key = "later") { GameRow("Coming up", later) { g -> Scoreboard(g, favs = favs) { selected = g } } }
-            if (results.isNotEmpty()) item(key = "final") { GameRow("Final scores", results) { g -> Scoreboard(g, favs = favs) { selected = g } } }
             item(key = "credit") {
                 Text(
-                    "Scores from TheSportsDB.com · live scores refresh every 30 seconds · open a game to follow its teams",
+                    "Scores and game data from ESPN · updates every 15 seconds during games",
                     style = MaterialTheme.typography.bodySmall,
                     color = Hub.TextFaint,
                     modifier = Modifier.padding(horizontal = 56.dp),
@@ -333,42 +331,193 @@ fun SportsScreen(
             }
         }
     }
+}
 
-    selected?.let { sel ->
-        // Keep the dialog's score live too.
-        val fresh = state.games.firstOrNull { it.id == sel.id } ?: sel
-        GameDialog(fresh, favs, onToggleFavorite = viewModel::toggleFavorite, onDismiss = { selected = null })
+/** Live first, then later today (soonest first), then finals (most recent first), then future days. */
+private val cardOrder = compareBy<Game> { g ->
+    when {
+        g.state == GameState.Live -> 0
+        g.state == GameState.Upcoming && g.start?.toLocalDate() == LocalDate.now() -> 1
+        g.state == GameState.Final -> 2
+        else -> 3
     }
+}.thenBy { g -> (g.start?.toEpochSecond() ?: 0L) * (if (g.state == GameState.Final) -1 else 1) }
+
+/** "2 live · 3 later today" for a sport's row title. */
+private fun leagueSummary(list: List<Game>, today: LocalDate): String? {
+    val live = list.count { it.state == GameState.Live }
+    val later = list.count { it.state == GameState.Upcoming && it.start?.toLocalDate() == today }
+    val finals = list.count { it.state == GameState.Final }
+    return listOfNotNull(
+        live.takeIf { it > 0 }?.let { "$it live" },
+        later.takeIf { it > 0 }?.let { "$it later today" },
+        finals.takeIf { it > 0 && live == 0 && later == 0 }?.let { "$it final" },
+    ).joinToString(" · ").ifBlank { null }
 }
 
 @Composable
-private fun GameRow(title: String, games: List<Game>, card: @Composable (Game) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(title, Modifier.padding(start = 56.dp))
+private fun GameRow(title: String, subtitle: String?, games: List<Game>, card: @Composable (Game) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionTitle(title, Modifier.padding(start = 56.dp), subtitle = subtitle)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(games, key = { it.id }) { card(it) }
+            items(games, key = { it.league.name + it.id }) { card(it) }
         }
     }
 }
 
 /**
- * A stream from the feed. A live broadcast shows the LIVE pill and plays on OK. A placeholder
- * (a web page, usually an event that hasn't started) is dimmed with an "Upcoming" tag; OK re-checks the feed.
- * [pickNumber] is set in Multi-View pick mode: -1 = not picked, 0..3 = its box.
+ * A scoreboard card: league and status on top, team logos, names and big scores, and a line
+ * about what's happening (bases and outs, down and distance) or when/where it's on. The leading
+ * team is bright and the other dimmed; a score that just changed flashes gold. Live games glow
+ * red; a ▶ tag means a stream from the feed matches this game.
  */
 @Composable
-private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
+private fun GameCard(
+    g: Game,
+    big: Boolean = false,
+    favs: Set<String> = emptySet(),
+    stream: LiveEvent? = null,
+    /** Multi-View pick mode: null = not picking, -1 = not picked, 0..3 = its box. */
+    pickNumber: Int? = null,
+    showLeague: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val picked = pickNumber != null && pickNumber >= 0
+    val dimmed = pickNumber != null && stream?.isBroadcast != true
+    Card(
+        onClick = {
+            SoundFx.select()
+            onClick()
+        },
+        modifier = modifier
+            .size(width = if (big) 380.dp else 320.dp, height = if (big) 196.dp else 168.dp)
+            .onFocusChanged { if (it.isFocused) SoundFx.move() },
+        shape = CardDefaults.shape(shape),
+        scale = CardDefaults.scale(focusedScale = 1.05f),
+        border = CardDefaults.border(
+            border = if (picked) Border(BorderStroke(3.dp, Hub.Red), shape = shape) else Border.None,
+            focusedBorder = Border(BorderStroke(3.dp, if (picked) Hub.Red else Hub.Text), shape = shape),
+        ),
+        glow = hubCardGlow(),
+        colors = CardDefaults.colors(containerColor = Hub.Surface),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            val tint = if (g.state == GameState.Live) Hub.Red else Hub.Violet
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = 650f)))
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when (g.state) {
+                        GameState.Live -> LivePill(g.detail.ifBlank { "LIVE" }.uppercase())
+                        GameState.Final -> Badge(g.detail.ifBlank { "Final" }.uppercase(), color = Hub.SurfaceHigh, textColor = Hub.Text)
+                        GameState.Upcoming -> Badge(startLabel(g), color = Hub.Cyan)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    when {
+                        picked -> Badge("✓  BOX ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
+                        stream?.isBroadcast == true -> Badge("▶ STREAM", color = Hub.Text, textColor = Hub.Ink)
+                        showLeague -> Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                val showScores = g.state != GameState.Upcoming
+                val a = g.away.score?.toIntOrNull()
+                val h = g.home.score?.toIntOrNull()
+                TeamScoreLine(g.away, if (showScores) (g.away.score ?: "0") else null, leading = a == null || h == null || a >= h, big = big, fav = g.away.name in favs, dim = dimmed)
+                Spacer(Modifier.height(if (big) 8.dp else 5.dp))
+                TeamScoreLine(g.home, if (showScores) (g.home.score ?: "0") else null, leading = a == null || h == null || h >= a, big = big, fav = g.home.name in favs, dim = dimmed)
+                Spacer(Modifier.weight(1f))
+                val footer = when (g.state) {
+                    GameState.Live -> situationLine(g) ?: g.broadcasts.firstOrNull()
+                    GameState.Upcoming -> listOfNotNull(g.broadcasts.take(2).joinToString(", ").ifBlank { null }, g.note).joinToString(" · ")
+                    GameState.Final -> g.note ?: listOfNotNull(g.away.record, g.home.record).takeIf { it.size == 2 }?.let { "Records ${it[0]} / ${it[1]}" }
+                }
+                Text(
+                    when {
+                        pickNumber != null && stream?.isBroadcast != true -> "No live stream for this game"
+                        picked -> "OK to remove from Multi-View"
+                        pickNumber != null -> "OK to add to Multi-View"
+                        else -> footer.orEmpty()
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Hub.TextFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boolean, fav: Boolean, dim: Boolean) {
+    val base = when {
+        dim -> Hub.TextFaint.copy(alpha = 0.6f)
+        leading -> Hub.Text
+        else -> Hub.TextFaint
+    }
+    // Flash gold when the score changes.
+    var last by remember { mutableStateOf(score) }
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(score) {
+        if (score != null && last != null && score != last) {
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(1800))
+        }
+        last = score
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TeamLogo(team, if (big) 40.dp else 32.dp)
+        Spacer(Modifier.width(12.dp))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                team.shortName,
+                style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                color = base,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (fav) Text("  ★", color = Hub.Gold, style = MaterialTheme.typography.titleSmall)
+            if (score == null && team.record != null) {
+                Text("  ${team.record}", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, maxLines = 1)
+            }
+        }
+        if (score != null) {
+            Text(
+                score,
+                style = TextStyle(
+                    fontFamily = Manrope,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = if (big) 44.sp else 32.sp,
+                    lineHeight = if (big) 46.sp else 34.sp,
+                    fontFeatureSettings = "tnum", // digits all the same width, so scores don't wobble
+                ),
+                color = lerp(base, Hub.Gold, flash.value),
+            )
+        }
+    }
+}
+
+/**
+ * A feed stream that didn't match a game. A live broadcast shows the LIVE pill and plays on OK.
+ * A placeholder (a web page, usually an event that hasn't started) is dimmed with an "Upcoming"
+ * tag; OK re-checks the feed. [pickNumber] is set in Multi-View pick mode: -1 = not picked, 0..3 = its box.
+ */
+@Composable
+private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
     val picked = pickNumber != null && pickNumber >= 0
     Card(
         onClick = {
             SoundFx.select()
             onClick()
         },
-        modifier = Modifier.size(width = 340.dp, height = 176.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
+        modifier = modifier.size(width = 300.dp, height = 150.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.05f),
         border = CardDefaults.border(
@@ -380,13 +529,13 @@ private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, onClick: () -> Uni
     ) {
         Box(Modifier.fillMaxSize()) {
             if (e.isBroadcast) {
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Red.copy(alpha = 0.18f), Color.Transparent), center = Offset(0f, 0f), radius = 700f)))
+                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Red.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = 600f)))
             }
-            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(e.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     when {
-                        picked -> Badge("\u2713  Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
+                        picked -> Badge("✓  BOX ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
                         e.isBroadcast -> LivePill("LIVE")
                         else -> Badge("UPCOMING", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                     }
@@ -394,21 +543,21 @@ private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, onClick: () -> Uni
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     e.logo?.let {
-                        AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(44.dp))
-                        Spacer(Modifier.width(14.dp))
+                        AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(36.dp))
+                        Spacer(Modifier.width(12.dp))
                     }
-                    Text(e.title, style = MaterialTheme.typography.titleLarge, color = if (e.isBroadcast) Hub.Text else Hub.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(e.title, style = MaterialTheme.typography.titleMedium, color = if (e.isBroadcast) Hub.Text else Hub.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
                     when {
-                        !e.isBroadcast -> if (pickNumber != null) "Not streaming yet" else "Not streaming yet  \u00B7  OK to check again"
-                        pickNumber == null -> "\u25B6  Watch here"
+                        !e.isBroadcast -> if (pickNumber != null) "Not streaming yet" else "Not streaming yet  ·  OK to check again"
+                        pickNumber == null -> "▶  Watch here"
                         picked -> "OK to remove from Multi-View"
                         else -> "OK to add to Multi-View"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = Hub.TextFaint,
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
@@ -431,283 +580,21 @@ private fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!picking) {
-            SecondaryButton("\u229E  Multi-View", onStart, Modifier.focusRequester(first))
+            SecondaryButton("⊞  Multi-View", onStart, Modifier.focusRequester(first))
             Text("Watch 2 to 4 live streams at once", style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint)
         } else {
             if (pickedCount >= 2) PrimaryButton("Watch $pickedCount together", onWatch, Modifier.focusRequester(first))
             SecondaryButton("Cancel", onCancel, if (pickedCount >= 2) Modifier else Modifier.focusRequester(first))
             Text(
-                "Pick up to ${MediaDataSources.MAX_MULTI_VIEW} live streams below  \u00B7  $pickedCount picked",
+                "Pick up to ${MediaDataSources.MAX_MULTI_VIEW} games with a ▶ stream  ·  $pickedCount picked",
                 style = MaterialTheme.typography.bodySmall,
                 color = Hub.TextDim,
             )
         }
     }
-}
-
-/** A red "LIVE" pill with a softly pulsing dot. */
-@Composable
-internal fun LivePill(text: String) {
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val a by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
-    Row(
-        Modifier.background(Hub.Red, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).background(Color.White.copy(alpha = a), CircleShape))
-        Spacer(Modifier.width(7.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = Color.White)
-    }
-}
-
-/** "Updated 12s ago", ticking every second. */
-@Composable
-private fun UpdatedAgo(at: Long) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            now = System.currentTimeMillis()
-        }
-    }
-    if (at <= 0) return
-    val secs = ((now - at) / 1000).coerceAtLeast(0)
-    Text(
-        if (secs < 60) "Updated ${secs}s ago" else "Updated ${secs / 60}m ago",
-        style = MaterialTheme.typography.labelMedium,
-        color = Hub.TextFaint,
-    )
-}
-
-/**
- * A scoreboard card: team logos and names on the left, big scores on the right. The leading
- * team is bright and the other dimmed; a score that just changed flashes gold for a moment.
- * [big] cards (live games) are larger with 54sp scores.
- */
-@Composable
-private fun Scoreboard(g: Game, big: Boolean = false, favs: Set<String> = emptySet(), onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val w = if (big) 440.dp else 340.dp
-    val h = if (big) 230.dp else 176.dp
-    Card(
-        onClick = {
-            SoundFx.select()
-            onClick()
-        },
-        modifier = Modifier.size(width = w, height = h).onFocusChanged { if (it.isFocused) SoundFx.move() },
-        shape = CardDefaults.shape(shape),
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Text), shape = shape)),
-        glow = hubCardGlow(),
-        colors = CardDefaults.colors(containerColor = Hub.Surface),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            // A clean dark card with a faint glow in the corner; live games glow red.
-            val tint = if (g.state == GameState.Live) Hub.Red else Hub.Violet
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.18f), Color.Transparent), center = Offset(0f, 0f), radius = 700f)))
-            Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
-                    Spacer(Modifier.weight(1f))
-                    when (g.state) {
-                        GameState.Live -> LivePill(listOfNotNull("LIVE", periodLabel(g.statusText)).joinToString(" · "))
-                        GameState.Final -> Badge("FINAL", color = Hub.SurfaceHigh, textColor = Hub.Text)
-                        GameState.Upcoming -> Badge(startLabel(g), color = Hub.Cyan)
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                val showScores = g.state != GameState.Upcoming
-                val a = g.awayScore?.toIntOrNull()
-                val hs = g.homeScore?.toIntOrNull()
-                TeamScoreLine(g.away, g.awayBadge, if (showScores) (g.awayScore ?: "0") else null, leading = a == null || hs == null || a >= hs, big = big, fav = g.away in favs)
-                Spacer(Modifier.height(if (big) 10.dp else 6.dp))
-                TeamScoreLine(g.home, g.homeBadge, if (showScores) (g.homeScore ?: "0") else null, leading = a == null || hs == null || hs >= a, big = big, fav = g.home in favs)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TeamScoreLine(name: String, badge: String?, score: String?, leading: Boolean, big: Boolean, fav: Boolean = false) {
-    val dim = if (leading) Hub.Text else Hub.TextFaint
-    // Flash gold when the score changes.
-    var last by remember { mutableStateOf(score) }
-    val flash = remember { Animatable(0f) }
-    LaunchedEffect(score) {
-        if (score != null && last != null && score != last) {
-            flash.snapTo(1f)
-            flash.animateTo(0f, tween(1800))
-        }
-        last = score
-    }
-    val scoreColor = lerp(dim, Hub.Gold, flash.value)
-    val logo = if (big) 46.dp else 36.dp
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(logo).background(Color.White.copy(alpha = 0.07f), CircleShape), contentAlignment = Alignment.Center) {
-            AsyncImage(model = badge, contentDescription = name, modifier = Modifier.size(logo - 8.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                name,
-                style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                color = dim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (fav) Text("  \u2605", color = Hub.Gold, style = if (big) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
-        }
-        if (score != null) {
-            Text(
-                score,
-                style = TextStyle(
-                    fontFamily = Manrope,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = if (big) 54.sp else 38.sp,
-                    lineHeight = if (big) 56.sp else 40.sp,
-                    fontFeatureSettings = "tnum", // digits all the same width, so scores don't wobble
-                ),
-                color = scoreColor,
-            )
-        }
-    }
-}
-
-/** Feed codes to short labels: "IN5" -> "INN 5", "Q3" -> "Q3", "P2" -> "P2", "HT" -> "HALF". Unknown codes are hidden. */
-private fun periodLabel(status: String): String? {
-    val s = status.uppercase().trim()
-    return when {
-        Regex("IN\\d+").matches(s) -> "INN " + s.removePrefix("IN")
-        Regex("Q\\d").matches(s) || Regex("P\\d").matches(s) || s == "OT" -> s
-        s == "HT" -> "HALF"
-        Regex("\\d+'?").matches(s) -> s.removeSuffix("'") + "'"
-        else -> null
-    }
-}
-
-private fun startLabel(g: Game): String {
-    val s = g.start ?: return "SOON"
-    val today = LocalDate.now()
-    val day = when (s.toLocalDate()) {
-        today -> ""
-        today.plusDays(1) -> "TMRW "
-        else -> s.format(DayFmt).uppercase() + " "
-    }
-    return day + s.format(TimeFmt)
-}
-
-/**
- * Where to watch a game. Shows any US channels TheSportsDB lists, then the apps that usually
- * carry the league. Each app button opens that app (or offers it on Google Play).
- */
-@Composable
-private fun GameDialog(g: Game, favs: Set<String>, onToggleFavorite: (String) -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    var channels by remember { mutableStateOf<List<Channel>?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(g.id) { channels = Sports.channels(g.id) }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-
-    val us = channels.orEmpty().filter { it.country == "United States" }
-    // Apps: those implied by US channels first, then the league's usual homes.
-    val apps = (us.mapNotNull { channelApp(it.name) } + g.league.usuallyOn).distinct()
-
-    // Wider than the platform default, so the app and follow buttons fit on fewer lines.
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier
-                .width(780.dp)
-                .background(Hub.Surface, RoundedCornerShape(24.dp))
-                .verticalScroll(rememberScrollState())
-                .padding(28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.Cyan)
-            Text("${g.away} at ${g.home}", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                listOfNotNull(
-                    when (g.state) {
-                        GameState.Live -> "Live now · ${g.awayScore ?: 0}–${g.homeScore ?: 0}"
-                        GameState.Final -> "Final · ${g.awayScore}–${g.homeScore}"
-                        GameState.Upcoming -> g.start?.format(DateTimeFormatter.ofPattern("EEEE, MMM d · h:mm a"))
-                    },
-                    g.venue,
-                ).joinToString("  ·  "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Hub.TextDim,
-            )
-            Text(
-                when {
-                    channels == null -> "Checking TV listings…"
-                    us.isNotEmpty() -> "On TV: " + us.joinToString(", ") { it.name }
-                    else -> "No US channel listed yet. These apps usually carry ${g.league.label}:"
-                },
-                style = MaterialTheme.typography.titleSmall,
-            )
-            // Wraps onto a second line instead of running off the edge.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(4.dp)) {
-                apps.forEachIndexed { i, name ->
-                    SecondaryButton(name, onClick = {
-                        when (val r = AppLauncher.open(context, WatchProvider(0, name))) {
-                            LaunchResult.Opened -> onDismiss()
-                            is LaunchResult.NotInstalled -> AppLauncher.openStorePage(context, r.app.packageName)
-                            is LaunchResult.UnknownApp -> message = "No TV app known for $name."
-                        }
-                    }, modifier = if (i == 0 && g.highlightsUrl == null) Modifier.focusRequester(focus) else Modifier)
-                }
-            }
-            Text("FOLLOW", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.padding(top = 4.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(4.dp)) {
-                listOf(g.away, g.home).forEach { team ->
-                    val on = team in favs
-                    SecondaryButton(if (on) "\u2605  $team" else "\u2606  $team", onClick = { onToggleFavorite(team) })
-                }
-            }
-            message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.Gold) }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                g.highlightsUrl?.let { url ->
-                    PrimaryButton("▶  Watch highlights", {
-                        // Official highlight videos on YouTube; open them in the YouTube app.
-                        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { context.startActivity(intent) }.onFailure { message = "Couldn't open YouTube." }
-                    }, Modifier.focusRequester(focus))
-                }
-                SecondaryButton("Close", onDismiss)
-            }
-            Text(
-                "Availability depends on your subscriptions and local blackouts.",
-                style = MaterialTheme.typography.bodySmall,
-                color = Hub.TextFaint,
-                textAlign = TextAlign.Start,
-            )
-        }
-    }
-}
-
-/** Maps a US TV channel to the app that streams it, when there's an obvious one. */
-private fun channelApp(channel: String): String? {
-    val c = channel.lowercase()
-    return when {
-        "espn" in c || c == "abc" -> "ESPN"
-        "prime" in c || "amazon" in c -> "Prime Video"
-        "peacock" in c || c.startsWith("nbc") -> "Peacock"
-        c.startsWith("cbs") || "paramount" in c -> "Paramount+"
-        "apple" in c -> "Apple TV"
-        c in setOf("tnt", "tbs", "trutv") -> "HBO Max"
-        "mlb" in c -> "MLB"
-        "nba" in c && "tv" !in c -> "NBA"
-        "nhl" in c -> "NHL"
-        "nfl+" in c -> "NFL"
-        c.startsWith("fox") || c.startsWith("fs1") -> "FOX Sports"
-        "youtube" in c || "nfl network" in c || "nba tv" in c -> "YouTube TV"
-        else -> null
-    }.takeIf { it == null || StreamingApps.appFor(it) != null }
 }
 
 @Composable
 private fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyLarge, color = Hub.TextDim, modifier = Modifier.padding(horizontal = 56.dp))
 }
-
