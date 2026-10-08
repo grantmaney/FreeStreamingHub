@@ -71,7 +71,11 @@ import com.grant.freestreaminghub.ui.detail.AppLauncher
 import com.grant.freestreaminghub.ui.detail.LaunchResult
 import com.grant.freestreaminghub.ui.theme.Hub
 import com.grant.freestreaminghub.ui.theme.Manrope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -104,8 +108,13 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
     val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    init {
-        viewModelScope.launch {
+    /**
+     * Keeps the game fresh while its page is on screen (the page runs this with
+     * repeatOnLifecycle, so it stops while you're watching the stream or the app is in the
+     * background, and picks up again when you come back).
+     */
+    suspend fun keepFresh(): Unit = coroutineScope {
+        launch {
             while (true) {
                 val game = Sports.game(league, route.id)
                 if (game == null) {
@@ -118,7 +127,7 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 delay(if (_state.value.game?.state == GameState.Live) 15_000 else 60_000)
             }
         }
-        viewModelScope.launch {
+        launch {
             while (true) {
                 val events = (LiveSportsFeedRepository.events() as? LiveFeedResult.Loaded)?.events.orEmpty()
                 val game = _state.value.game
@@ -146,6 +155,8 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GameScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: GameViewModel = viewModel()) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
     val g = state.game

@@ -77,7 +77,11 @@ import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 import com.grant.freestreaminghub.ui.theme.Hub
 import com.grant.freestreaminghub.ui.theme.Manrope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -104,10 +108,15 @@ class SportsViewModel : ViewModel() {
     private val _state = MutableStateFlow(SportsUiState())
     val state: StateFlow<SportsUiState> = _state.asStateFlow()
 
-    init {
+    /**
+     * Keeps scores and streams fresh while the page is on screen. The page runs this with
+     * repeatOnLifecycle, so nothing is fetched while you're on a game page, watching a stream,
+     * or out of the app; coming back refreshes right away.
+     */
+    suspend fun keepFresh(): Unit = coroutineScope {
         // Scores: ask every 15 s while something is live, every minute otherwise. Sports caches
         // each league separately, so a quiet league isn't downloaded again that often anyway.
-        viewModelScope.launch {
+        launch {
             while (true) {
                 refresh()
                 delay(if (_state.value.games.any { it.state == GameState.Live }) 15_000 else 60_000)
@@ -115,7 +124,7 @@ class SportsViewModel : ViewModel() {
         }
         // The stream feed changes less often: every 5 minutes, in its own loop so a slow feed
         // never holds up the scores.
-        viewModelScope.launch {
+        launch {
             while (true) {
                 loadStreams(force = _state.value.streams != null)
                 if (_state.value.streams is LiveFeedResult.NotConfigured) break
@@ -179,6 +188,8 @@ fun SportsScreen(
     onMultiView: (List<LiveEvent>) -> Unit,
     viewModel: SportsViewModel = viewModel(),
 ) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() } }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favs by viewModel.favorites.collectAsStateWithLifecycle()
     val today = LocalDate.now()
