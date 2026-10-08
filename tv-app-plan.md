@@ -84,6 +84,7 @@ Each phase ends with something that works, checked on the emulator during develo
 - **Current phase:** All phases (1–9) built. Overnight cleanup session 2026-10-07/08 (Sports overhaul, smaller UI), emulator only; nothing installed on the TV yet.
 - **Next step:** Grant reviews on the TV (`./gradlew installRelease` with ANDROID_SERIAL set to the TV), especially Display size and a live game; then decide what's next
 - **Done (latest first):**
+  - Betting lines & picks (2026-10-08, 52da87a): Action Network lines (consensus, open, DraftKings/FanDuel/BetMGM/BetRivers; live during games), CBS Sports expert picks (NFL/college), Covers bettor consensus, OddsShark computer projections, prediction-market odds, trends, ESPN predictor. Game page "Lines & picks" + "Experts & trends"; Sports page "Top picks" row; lines on upcoming score cards; Settings switch (on by default). Score bug removed from the full-screen player (kept in Multi-View)
   - Overnight 2026-10-07/08 (d830292, dc5bc0c …):
     - Sports scores now from ESPN's free public API (no key): games go final within seconds (fixes games stuck "live" for hours), refresh every 15 s during games, TV channels per game, WNBA added. TheSportsDB removed
     - Sports page: "Live now" row (all sports) on top, Your teams, then one row per sport (live → later today → finals → future); feed streams matched to games (▶ STREAM tag), leftovers in "More live streams"
@@ -119,6 +120,7 @@ Each phase ends with something that works, checked on the emulator during develo
   - Redesign (ee5c64d, 948cffe): Manrope font, Hub palette, immersive Home with hero
   - Phases 3–7: where to watch, My Services, Browse filters, exact Play links (needs key), Classics player, watchlist and recommendations
 - **TV check list (Grant, when the TV is free):**
+  - Betting: Top picks row and a game's Lines & picks; do the picks feel useful? During a live game, do the lines move?
   - Display size: is Standard (new default, 86%) right on the TV? Settings → Display & playback → Display size (Compact / Standard / Large = old size)
   - During a live game: Sports page "Live now" row, scores updating within ~15 s, game page diamond/field matching the broadcast, game marked Final right after it ends
   - Install the release build (`./gradlew installRelease` with ANDROID_SERIAL set to the TV)
@@ -133,6 +135,7 @@ Each phase ends with something that works, checked on the emulator during develo
   - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
   - SPORTS_STREAM_FEED_URL: playlist URL for the Live streams rows (must be https://; Android blocks plain http)
 - **Open issues:**
+  - Pick sources are public web pages (CBS, Covers); if a site changes its layout, that source disappears until its parser is updated (BettingParserTest shows which). Action Network's public-betting % is paywalled, so bettor % comes from Covers contest players. NBA picks are thin in preseason
   - The feed's live MLB stream answered HTTP 403 (its server refused the request) in Multi-View on 2026-10-07; the single-stream player makes the same request, so it likely fails there too (not tested)
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
   - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)
