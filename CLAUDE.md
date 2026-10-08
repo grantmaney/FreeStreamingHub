@@ -16,16 +16,15 @@ Read the Status section before starting any work, and update it at the end of ev
 ## Hard rules
 1. **Never read, print, log, or display any API key or token.**
    - Keys live in `local.properties` (e.g. `TMDB_READ_TOKEN`, and later keys for the availability and sports APIs) and reach code only via `BuildConfig`.
-   - Do not open `local.properties`, generated `BuildConfig` files, or anything under `app/build/`.
+   - Do not open `local.properties`, generated `BuildConfig` files, anything under `app/build/`, 'list.txt', or 'sync_sports_feed.py'
    - Do not run commands that would print them (`cat`, `type`, `Get-Content`, `grep`, `findstr`, etc.).
    - Never add logging (including OkHttp's logging interceptor at HEADERS/BODY level) that could output an `Authorization` header or a key.
    - To verify a key loaded, show only safe facts: loaded true/false, length.
    - Grant adds new keys to `local.properties` himself. Tell him the exact property name to use.
 2. **Keys go in headers added by an OkHttp interceptor**, never in a URL or query parameter, unless an API only accepts query-parameter keys. In that case, say so before using it and never log URLs for that client. Each API gets its own OkHttp client, so a key is only sent to its own host (Coil keeps its own client with no keys).
-3. **Legal sources only:** documented APIs with Grant's own free keys (TMDB, a streaming-availability API, a sports API), deep links into official streaming apps, and public-domain Internet Archive films. No scraping, undocumented/unofficial endpoints, add-ons, or unauthorized streams. Paid-service streams play in their own apps, never inside ours. Show TMDB and JustWatch attribution where their data appears.
-4. **$0 budget.** Free tiers only; cache responses to stay inside free-tier limits. No paid AI APIs.
-5. **Never commit secrets.** Before every commit, check that `local.properties` is not staged.
-6. **Keep minSdk = 28.** The TV is Android TV OS 14 (API 34).
+3. **$0 budget.** Free tiers only; cache responses to stay inside free-tier limits. No paid AI APIs.
+4. **Never commit secrets.** Before every commit, check that `local.properties` is not staged.
+5. **Keep minSdk = 28.** The TV is Android TV OS 14 (API 34).
 
 ## Stack (keep consistent)
 - Kotlin, Jetpack Compose for TV (`androidx.tv.material3`), ViewModel, Navigation Compose (type-safe routes)
