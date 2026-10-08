@@ -41,6 +41,20 @@ class LiveSportsFeedParserTest {
     }
 
     @Test
+    fun mediaUrlsAreBroadcastsAndSortFirst() {
+        val feed = """
+            NFL | Upcoming Game | https://site.example/watch/game-page
+            NFL | Live Game | https://cdn.example/live/index.m3u8?token=abc
+            NBA | Dash Game | https://cdn.example/live/manifest.mpd
+        """.trimIndent()
+        val events = LiveSportsFeedRepository.parse(feed)
+        assertEquals(listOf("Live Game", "Dash Game", "Upcoming Game"), events.map { it.title })
+        assertEquals(listOf(true, true, false), events.map { it.isBroadcast })
+        assertTrue(LiveSportsFeedRepository.isDirectMedia("https://x.example/a/b.m3u8/token"))
+        assertTrue(!LiveSportsFeedRepository.isDirectMedia("https://x.example/watch?v=m3u8"))
+    }
+
+    @Test
     fun emptyOrJunkGivesNothing() {
         assertTrue(LiveSportsFeedRepository.parse("").isEmpty())
         assertTrue(LiveSportsFeedRepository.parse("<html>not a feed</html>").isEmpty())

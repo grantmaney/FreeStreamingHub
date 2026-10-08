@@ -296,7 +296,7 @@ object Sports {
 
     // ---- Scoreboard ----
 
-    private fun parseBoard(root: JsonObject, league: League): List<Game> =
+    internal fun parseBoard(root: JsonObject, league: League): List<Game> =
         root.arr("events").orEmpty().mapNotNull { (it as? JsonObject)?.let { e -> runCatching { parseEvent(e, league) }.getOrNull() } }
 
     private fun parseEvent(e: JsonObject, league: League): Game? {
