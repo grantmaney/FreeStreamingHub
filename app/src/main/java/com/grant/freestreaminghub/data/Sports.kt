@@ -442,7 +442,7 @@ object Sports {
         // Only columns every team has (and skip ties in leagues that never have any).
         val columns = standingColumns.filter { c -> stats.all { c in it } && !(c == "T" && stats.all { it[c] == "0" }) }.take(6)
         StandingsGroup(
-            title = (g.str("header") ?: "Standings").replace(Regex("^\\d{4}(-\\d{2})?\\s+"), ""),
+            title = (g.str("header") ?: "Standings").replace(Regex("^\\d{4}(-\\d{2})?\\s+"), "").removeSuffix(" Standings"),
             columns = columns,
             rows = entries.mapIndexed { i, e -> StandingRow(e.str("id").orEmpty(), e.str("team").orEmpty(), columns.map { stats[i][it].orEmpty() }) },
         )

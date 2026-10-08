@@ -286,7 +286,7 @@ private fun GameContent(
 
         summary?.leaders?.takeIf { it.isNotEmpty() }?.let { leaders ->
             item(key = "leaders") {
-                Section("Top performers") {
+                Section(if (g.state == GameState.Upcoming) "Season leaders" else "Top performers") {
                     Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                         g.teams.forEach { t ->
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
