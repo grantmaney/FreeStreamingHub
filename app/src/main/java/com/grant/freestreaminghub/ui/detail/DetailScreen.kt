@@ -257,7 +257,7 @@ private fun DetailContent(
                             PlayButton(gp.second, gp.first.option, link, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }, verbOverride = "Continue" + (s.episodeLabel?.let { " $it" } ?: "")) {
                                 play(gp.second, link, ep)
                             }
-                        } else if (bestProvider != null && bestChoice != null) {
+                        } else if (bestProvider != null) {
                             PlayButton(bestProvider, bestChoice.option, bestLink, exactLinks = links != null, playFocus, lastPlayAt = viewModel.playedAt, onNotes = { playNotes = it }) {
                                 play(bestProvider, bestLink, null)
                             }
