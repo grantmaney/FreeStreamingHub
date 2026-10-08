@@ -81,8 +81,15 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** All phases (1–9) built; overnight polish and bug sweep done on the emulator (2026-10-07). Waiting on Grant's TV check.
+- **Current phase:** All phases (1–9) built. Overnight cleanup session 2026-10-07/08 (Sports overhaul, smaller UI), emulator only; nothing installed on the TV.
 - **Done (latest first):**
+  - Overnight 2026-10-07/08 (d830292, dc5bc0c …):
+    - Sports scores now from ESPN's free public API (no key): games go final within seconds (fixes games stuck "live" for hours), refresh every 15 s during games, TV channels per game, WNBA added. TheSportsDB removed
+    - Sports page: "Live now" row (all sports) on top, Your teams, then one row per sport (live → later today → finals → future); feed streams matched to games (▶ STREAM tag), leftovers in "More live streams"
+    - Game page: live situation (baseball diamond/count/outs/pitcher/batter, football field with ball spot and first-down line), line score, win probability, team stats bars, top performers, scoring plays; Watch live stream / Open app / Follow buttons
+    - Display size setting (Settings → Display & playback): Standard (new default) is 86% of the old size; Compact and Large (old size) available
+    - Home: the separate LIVE chip is gone; the live count is a badge on the Sports tab
+    - Fixed: release build crashed at start-up (R8 rule, 90c0e43)
   - Multi-View and live-first streams (2026-10-07, 35bc249): feed entries with a media-file URL (.m3u8/.mpd/.mp4/.ts) are live broadcasts and sort first (rows with a live one come first too); web-page URLs show as dimmed "Upcoming" placeholders (OK re-checks the feed). Sports → Multi-View: pick 2–4 live streams and watch them side by side, 1 big + 2 small, or 2×2; the box you're on is the one you hear (others muted and capped at 720p); OK = full screen, Back = grid/leave. Tested on the emulator with public test streams
   - Live streams on the Sports page (2026-10-07, 6d3f0a2): reads a playlist (extended M3U or "Category | Title | URL" lines) from SPORTS_STREAM_FEED_URL, shows "Live streams · NFL/NBA/…" rows, and plays the .m3u8 full-screen in the app (OK pauses / rejoins live). Tested on the emulator with a public HLS test stream; the rows stay hidden when no feed URL is set
   - Where to watch as a ranked list (2026-10-07): one line per option, best first and matching Play ("✓ Included with Hulu" → free → free with ads → rent/buy cheapest first with prices from the availability API, movies only → other subscriptions); BEST tag; "More options (N)" after 5. Play now prefers your own service over a free one
@@ -111,13 +118,13 @@ Each phase ends with something that works, checked on the emulator during develo
   - Multi-View with 4 streams: do all 4 play smoothly (the TV has a limited number of video decoders)? Does sound switch cleanly as you move? Do boxes stay full-size when a stream changes quality (the emulator drew one box small after a quality drop)?
 - **Optional keys (app works without them):**
   - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
-  - SPORTSDB_KEY for a personal TheSportsDB key (the public free key is used otherwise)
   - SPORTS_STREAM_FEED_URL: playlist URL for the Live streams rows (must be https://; Android blocks plain http)
 - **Open issues:**
   - The feed's live MLB stream answered HTTP 403 (its server refused the request) in Multi-View on 2026-10-07; the single-stream player makes the same request, so it likely fails there too (not tested)
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
   - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)
-  - TheSportsDB free key allows ~30 requests/min; rapid app restarts (testing) can hit it. The disk cache covers the gap
+  - ESPN's API is public but undocumented; if a field changes, that part of the game page just disappears (parsing is defensive)
+  - Live game situations (diamond/field) were tested with sample data on the emulator; check them during a real live game
   - Prime Video lands on its profile picker (no deep link on TV); Peacock deep link untested
   - Emulator clock drifts after the PC sleeps, which breaks HTTPS ("Chain validation failed"); restart the emulator
   - Claude's Bash commands can't name the token file (settings.json protection rules); pre-commit secret check lists staged files
