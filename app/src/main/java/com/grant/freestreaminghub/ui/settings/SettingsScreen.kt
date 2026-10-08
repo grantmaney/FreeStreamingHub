@@ -140,7 +140,7 @@ private fun SectionRail(current: Section, selectedCount: Int?, onSection: (Secti
         Section.entries.forEach { s ->
             val sub = when (s) {
                 Section.Services -> selectedCount?.let { if (it == 0) "None picked yet" else "$it selected" }
-                Section.Playback -> "Sounds, auto-play, captions"
+                Section.Playback -> "Display size, sounds, captions"
                 Section.About -> "Credits and version"
             }
             RailItem(
