@@ -1,0 +1,141 @@
+"""
+Runs the stream-feed sync and publishes the result to the GitHub gist the TV app reads.
+
+Windows Task Scheduler runs this (with pythonw, so no window pops up):
+  1. python scripts/sync_sports_feed.py   (unchanged; writes the list file in the repo root)
+  2. uploads that file to the gist via GitHub's API (PATCH /gists/{id})
+
+Settings come from local.properties in the repo root:
+  GIST_TOKEN              a fine-grained GitHub token with only "Gists: Read and write"
+  SPORTS_STREAM_FEED_URL  the gist's raw link the app already uses (gives the gist id and file name)
+
+Safety: the token, the gist link and the list's contents are never printed or logged. The log
+(feed_sync.log in the repo root, git-ignored) records only times, success/failure and sizes.
+"""
+import json
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LOG = ROOT / "feed_sync.log"
+SYNC_TIMEOUT_S = 15 * 60
+
+
+def log(msg: str) -> None:
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S}  {msg}\n"
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(line)
+    # Keep the log short: the last 300 lines.
+    lines = LOG.read_text(encoding="utf-8").splitlines(keepends=True)
+    if len(lines) > 300:
+        LOG.write_text("".join(lines[-300:]), encoding="utf-8")
+
+
+def read_properties() -> dict:
+    props = {}
+    path = ROOT / "local.properties"
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        props[key.strip()] = value.strip()
+    return props
+
+
+def gist_target(feed_url: str) -> tuple[str, str]:
+    """(gist id, file name) from https://gist.githubusercontent.com/<user>/<id>/raw[/<rev>]/<file>."""
+    parts = feed_url.split("?")[0].rstrip("/").split("/")
+    # ['https:', '', 'gist.githubusercontent.com', user, id, 'raw', ..., file]
+    if len(parts) < 7 or "gist.githubusercontent.com" not in parts[2] or parts[5] != "raw":
+        raise ValueError("SPORTS_STREAM_FEED_URL isn't a gist raw link")
+    return parts[4], parts[-1]
+
+
+def run_sync() -> bool:
+    started = time.time()
+    try:
+        # The sync script's own output isn't kept: it may contain stream links.
+        result = subprocess.run(
+            [sys.executable.replace("pythonw.exe", "python.exe"), "scripts/sync_sports_feed.py"],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=SYNC_TIMEOUT_S,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        log(f"sync: timed out after {SYNC_TIMEOUT_S // 60} min")
+        return False
+    log(f"sync: exit code {result.returncode} after {time.time() - started:.0f}s")
+    return result.returncode == 0
+
+
+def upload(token: str, gist_id: str, file_name: str, content: str) -> None:
+    body = json.dumps({"files": {file_name: {"content": content}}}).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://api.github.com/gists/{gist_id}",
+        data=body,
+        method="PATCH",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "FreeStreamingHub-feed-sync",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"GitHub answered {resp.status}")
+
+
+def main() -> int:
+    try:
+        props = read_properties()
+        token = props.get("GIST_TOKEN", "")
+        feed_url = props.get("SPORTS_STREAM_FEED_URL", "")
+        if not token:
+            log("skipped: GIST_TOKEN isn't set in local.properties")
+            return 1
+        gist_id, file_name = gist_target(feed_url)
+    except Exception as e:  # noqa: BLE001 - message never includes values
+        log(f"setup failed: {type(e).__name__}")
+        return 1
+
+    if not run_sync():
+        log("upload skipped: sync failed, the gist keeps the last good list")
+        return 1
+
+    list_file = ROOT / file_name
+    try:
+        content = list_file.read_text(encoding="utf-8")
+    except OSError as e:
+        log(f"upload skipped: couldn't read the list file ({type(e).__name__})")
+        return 1
+    entries = sum(1 for line in content.splitlines() if line.strip() and not line.startswith("#"))
+    if entries == 0:
+        # Don't wipe the gist with an empty list (e.g. a sync that found nothing).
+        log("upload skipped: the new list is empty, the gist keeps the last good list")
+        return 1
+
+    try:
+        upload(token, gist_id, file_name, content)
+    except urllib.error.HTTPError as e:
+        hint = {401: " (token wrong or expired)", 403: " (token lacks Gists: Read and write)", 404: " (gist not found for this token)"}.get(e.code, "")
+        log(f"upload failed: HTTP {e.code}{hint}")
+        return 1
+    except Exception as e:  # noqa: BLE001
+        log(f"upload failed: {type(e).__name__}")
+        return 1
+    log(f"uploaded: {entries} lines, {len(content.encode('utf-8'))} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
