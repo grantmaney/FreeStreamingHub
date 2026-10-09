@@ -169,7 +169,8 @@ object Betting {
         (cache[key])?.let { if (now - it.at < ttl) return it.value as T }
         return locks.getOrPut(key) { Mutex() }.withLock {
             cache[key]?.let { if (System.currentTimeMillis() - it.at < ttl) return@withLock it.value as T }
-            val fresh = runCatching { load() }.getOrNull()
+            // A cancelled load (you left the screen) isn't a failure: let it cancel, and keep the cache.
+            val fresh = runCatching { load() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
             if (fresh != null) {
                 cache[key] = Entry(System.currentTimeMillis(), fresh)
                 fresh

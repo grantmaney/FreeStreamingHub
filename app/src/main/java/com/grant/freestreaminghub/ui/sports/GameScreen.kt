@@ -149,7 +149,7 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
             while (true) {
                 val game = _state.value.game
                 if (game != null && showBetting.value && game.state != GameState.Final) {
-                    val picks = runCatching { Betting.forGame(game) }.getOrNull()
+                    val picks = runCatching { Betting.forGame(game) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                     if (picks != null) _state.update { it.copy(picks = picks) }
                 }
                 delay(if (game == null) 2_000 else 60_000)

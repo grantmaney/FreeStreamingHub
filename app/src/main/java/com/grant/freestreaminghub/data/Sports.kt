@@ -234,7 +234,7 @@ object Sports {
         val query = listOfNotNull(date?.let { "dates=" + it.format(DateTimeFormatter.BASIC_ISO_DATE) }, l.boardQuery.ifBlank { null })
         val url = BASE + l.path + "/scoreboard" + (if (query.isEmpty()) "" else "?" + query.joinToString("&"))
         // Parsed off the main thread so scrolling stays smooth while scores refresh.
-        val fresh = runCatching { fetch(url).let { withContext(Dispatchers.Default) { parseBoard(it, l) } } }.getOrNull()
+        val fresh = runCatching { fetch(url).let { withContext(Dispatchers.Default) { parseBoard(it, l) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
         if (fresh != null) {
             boards[key] = Cached(now, ttlFor(fresh, date), fresh)
             if (date == null) liveUpdatedAt = now
@@ -299,7 +299,7 @@ object Sports {
         val cached = summaries[key]
         val now = System.currentTimeMillis()
         if (cached != null && now - cached.at < cached.ttl) return cached.value
-        val fresh = runCatching { fetch(BASE + game.league.path + "/summary?event=" + game.id).let { withContext(Dispatchers.Default) { parseSummary(it, game) } } }.getOrNull()
+        val fresh = runCatching { fetch(BASE + game.league.path + "/summary?event=" + game.id).let { withContext(Dispatchers.Default) { parseSummary(it, game) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
         if (fresh != null) {
             summaries[key] = Cached(now, if (game.state == GameState.Live) 20_000 else 300_000, fresh)
             return fresh

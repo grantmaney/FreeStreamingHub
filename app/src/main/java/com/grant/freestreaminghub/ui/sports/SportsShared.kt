@@ -157,7 +157,8 @@ class SportsViewModel : ViewModel() {
                 val soon = ZonedDateTime.now().plusHours(36)
                 val games = _state.value.games.filter { it.state != GameState.Final && (it.league.weekly || it.start == null || it.start.isBefore(soon)) }
                 if (games.isNotEmpty() && showBetting.value) {
-                    val picks = runCatching { Betting.forGames(games) }.getOrNull()
+                    // Cancelled (screen left) = stop here; never save a half-done result over good picks.
+                    val picks = runCatching { Betting.forGames(games) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                     _state.update { it.copy(picks = picks ?: it.picks, picksLoaded = true) }
                 } else {
                     _state.update { it.copy(picksLoaded = true) }
