@@ -95,6 +95,19 @@ object LiveSportsFeedRepository {
         }
     }
 
+    /**
+     * The newest link for the same broadcast as [old] (same title), for when a stream dies
+     * mid-game because the feed moved it. Re-downloads the feed (at most every 20 s). Prefers a
+     * different link than [old]'s; returns [old]'s own entry if that's all there is, or null.
+     */
+    suspend fun freshFor(old: LiveEvent): LiveEvent? {
+        val r = events(force = System.currentTimeMillis() - cachedAt > 20_000)
+        val list = (r as? LiveFeedResult.Loaded)?.events ?: return null
+        fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
+        val same = list.filter { it.isBroadcast && norm(it.title) == norm(old.title) }
+        return same.firstOrNull { it.streamUrl != old.streamUrl } ?: same.firstOrNull()
+    }
+
     /** Looks up an event from the last fetch (the player screen uses this). */
     fun find(id: String): LiveEvent? = cached.firstOrNull { it.id == id }
 

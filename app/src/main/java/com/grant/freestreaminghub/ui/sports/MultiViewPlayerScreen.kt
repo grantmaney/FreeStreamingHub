@@ -65,6 +65,8 @@ import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 /**
  * Multi-View: 2 to 4 live streams on screen at once (side by side, one big + two small, or a
@@ -97,9 +99,11 @@ fun MultiViewPlayerScreen(eventIds: String, onExit: () -> Unit) {
 private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val players = remember(events) {
-        MediaDataSources.buildMultiViewPlayers(context, events)
-    }
+    // Stream k's current link and player; both can be replaced if its link dies mid-game.
+    val streams = remember(events) { mutableStateListOf(*events.toTypedArray()) }
+    val players = remember(events) { mutableStateListOf(*MediaDataSources.buildMultiViewPlayers(context, events).toTypedArray()) }
+    val failures = remember(events) { mutableStateListOf(*Array(players.size) { 0 }) }
+    val scope = rememberCoroutineScope()
     val buffering = remember(events) { mutableStateListOf(*Array(players.size) { true }) }
     val failed = remember(events) { mutableStateListOf(*Array(players.size) { false }) }
     val focus = remember(events) { List(players.size) { FocusRequester() } }
@@ -116,21 +120,49 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     var expanded by remember { mutableIntStateOf(-1) }
     var hintVisible by remember { mutableStateOf(true) }
 
-    DisposableEffect(players) {
-        val listeners = players.mapIndexed { i, player ->
-            object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) { buffering[i] = state == Player.STATE_BUFFERING }
-                override fun onPlayerError(e: PlaybackException) {
-                    if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                        // Fell behind the broadcast: jump back to live.
-                        player.seekToDefaultPosition()
-                        player.prepare()
-                    } else {
-                        failed[i] = true
-                    }
-                }
-            }.also { player.addListener(it) }
+    // Recovery for one box: look up the newest link for its game and swap in a new player
+    // (the other boxes keep playing); with no newer link, retry the same one. After 3 failures
+    // in a row the box shows "This stream stopped".
+    lateinit var recover: (Int) -> Unit
+    fun listen(i: Int, player: ExoPlayer) = player.addListener(object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) { if (players.getOrNull(i) === player) buffering[i] = state == Player.STATE_BUFFERING }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying && players.getOrNull(i) === player) failures[i] = 0 }
+        override fun onPlayerError(e: PlaybackException) {
+            if (players.getOrNull(i) !== player) return
+            if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                // Fell behind the broadcast: jump back to live.
+                player.seekToDefaultPosition()
+                player.prepare()
+            } else {
+                failures[i] = failures[i] + 1
+                if (failures[i] >= 3) failed[i] = true else recover(i)
+            }
         }
+    })
+    recover = { i ->
+        val old = streams[i]
+        buffering[i] = true
+        scope.launch {
+            val fresh = runCatching { LiveSportsFeedRepository.freshFor(old) }.getOrNull()
+            if (fresh != null && fresh.streamUrl != old.streamUrl) {
+                val next = MediaDataSources.buildMultiViewPlayers(context, listOf(fresh)).first()
+                val dead = players[i]
+                streams[i] = fresh
+                listen(i, next)
+                players[i] = next
+                dead.release()
+                MediaDataSources.setMultiViewFocus(players, order.getOrElse(active) { 0 })
+            } else {
+                delay(3_000)
+                players[i].seekToDefaultPosition()
+                players[i].prepare()
+                players[i].play()
+            }
+        }
+    }
+
+    DisposableEffect(events) {
+        players.forEachIndexed { i, player -> listen(i, player) }
         // Leaving the app pauses everything; coming back rejoins each stream at the live edge.
         val observer = LifecycleEventObserver { _, ev ->
             when (ev) {
@@ -142,7 +174,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            players.forEachIndexed { i, p -> p.removeListener(listeners[i]); p.release() }
+            players.forEach { it.release() }
         }
     }
 
@@ -165,17 +197,17 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     BackHandler(enabled = moving < 0 && expanded >= 0) { expanded = -1 }
     BackHandler(enabled = moving < 0 && expanded < 0) { onExit() }
 
+    // "Try again" on a box that gave up: start over, using the newest link.
     val retry = { i: Int ->
         failed[i] = false
-        players[i].seekToDefaultPosition()
-        players[i].prepare()
-        players[i].play()
+        failures[i] = 0
+        recover(i)
     }
     // i = the box (slot); k = the stream in it.
     val tile = @Composable { i: Int, modifier: Modifier ->
         val k = order[i]
         Tile(
-            event = events[k],
+            event = streams[k],
             player = players[k],
             focused = active == i,
             showFocus = expanded < 0 && players.size > 1,

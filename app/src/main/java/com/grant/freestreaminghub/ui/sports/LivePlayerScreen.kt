@@ -62,6 +62,8 @@ import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 
 /**
  * Full-screen live broadcast. Looks the event up by id (from the feed's last fetch, or a fresh
@@ -76,14 +78,57 @@ fun LivePlayerScreen(eventId: String, onExit: () -> Unit) {
             if (value == null) value = MISSING
         }
     }
-    // "Try again" rebuilds the player from scratch.
+    // The stream being played; replaced by a newer link for the same game if this one dies.
+    var current by remember { mutableStateOf<LiveEvent?>(null) }
+    LaunchedEffect(event) { if (current == null && event != null && event !== MISSING) current = event }
+    // Each attempt rebuilds the player from scratch.
     var attempt by remember { mutableIntStateOf(0) }
+    var failures by remember { mutableIntStateOf(0) }
+    var reconnecting by remember { mutableStateOf(false) }
+    var lastError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // A stream stopped: look up the newest link for this game and switch to it in place. With
+    // no newer link, retry the same one. After 3 failures in a row, show the error.
+    val recover: () -> Unit = recover@{
+        val old = current ?: return@recover
+        reconnecting = true
+        scope.launch {
+            val fresh = runCatching { LiveSportsFeedRepository.freshFor(old) }.getOrNull()
+            if (fresh == null || fresh.streamUrl == old.streamUrl) delay(3_000)
+            if (fresh != null) current = fresh
+            attempt++
+            reconnecting = false
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        when (val e = event) {
-            null -> Spinner(Modifier.align(Alignment.Center))
-            MISSING -> Problem("This stream is no longer in the feed.", null, onRetry = null, onExit = onExit)
-            else -> key(attempt) { LivePlayer(e, onRetry = { attempt++ }, onExit = onExit) }
+        val e = current
+        when {
+            event == null -> Spinner(Modifier.align(Alignment.Center))
+            event === MISSING -> Problem("This stream is no longer in the feed.", null, onRetry = null, onExit = onExit)
+            failures >= 3 -> Problem(
+                "This stream isn't playing right now.",
+                lastError,
+                onRetry = { failures = 0; recover() },
+                onExit = onExit,
+            )
+            reconnecting || e == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spinner()
+                Text("Reconnecting\u2026", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim, modifier = Modifier.padding(top = 12.dp))
+            }
+            else -> key(e.streamUrl, attempt) {
+                LivePlayer(
+                    e,
+                    onFailed = { name ->
+                        lastError = name
+                        failures++
+                        if (failures < 3) recover()
+                    },
+                    onPlaying = { failures = 0 },
+                    onExit = onExit,
+                )
+            }
         }
     }
 }
@@ -93,21 +138,23 @@ private val MISSING = LiveEvent("", "", "", "", null)
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun LivePlayer(event: LiveEvent, onRetry: () -> Unit, onExit: () -> Unit) {
+private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: () -> Unit, onExit: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title, event.headers) }
 
     var buffering by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<PlaybackException?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val rootFocus = remember { FocusRequester() }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+                if (isPlaying) onPlaying()
+            }
             override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING }
             override fun onPlayerError(e: PlaybackException) {
                 if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -115,7 +162,8 @@ private fun LivePlayer(event: LiveEvent, onRetry: () -> Unit, onExit: () -> Unit
                     player.seekToDefaultPosition()
                     player.prepare()
                 } else {
-                    error = e
+                    // The error's name only (e.g. "io bad http status"); its message can contain the stream URL.
+                    onFailed(e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' '))
                 }
             }
         }
@@ -146,21 +194,9 @@ private fun LivePlayer(event: LiveEvent, onRetry: () -> Unit, onExit: () -> Unit
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
 
     // Back hides the title bar first, but only while playing (when paused it stays up, so Back leaves).
-    val backHides = controlsVisible && playing && error == null
+    val backHides = controlsVisible && playing
     BackHandler(enabled = backHides) { controlsVisible = false }
     BackHandler(enabled = !backHides) { onExit() }
-
-    val err = error
-    if (err != null) {
-        Problem(
-            "This stream isn't playing right now.",
-            // The error's name only (e.g. ERROR_CODE_IO_BAD_HTTP_STATUS); its message can contain the stream URL.
-            err.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' '),
-            onRetry = onRetry,
-            onExit = onExit,
-        )
-        return
-    }
 
     Box(
         Modifier
