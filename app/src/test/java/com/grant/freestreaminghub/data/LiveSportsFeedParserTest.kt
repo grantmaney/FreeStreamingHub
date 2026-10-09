@@ -55,6 +55,28 @@ class LiveSportsFeedParserTest {
     }
 
     @Test
+    fun readsStreamHeaders() {
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1 group-title="NBA",Team A vs Team B
+            #EXTVLCOPT:http-referrer=https://player.example/
+            #EXTVLCOPT:http-user-agent=TestAgent
+            https://cdn.example/a/index.m3u8
+            #EXTINF:-1 group-title="NBA",Team C vs Team D
+            https://cdn.example/b/index.m3u8
+        """.trimIndent()
+        val (a, b) = LiveSportsFeedRepository.parse(m3u)
+        assertEquals(mapOf("Referer" to "https://player.example/", "User-Agent" to "TestAgent"), a.headers)
+        // Headers don't leak into the next entry.
+        assertTrue(b.headers.isEmpty())
+
+        val piped = LiveSportsFeedRepository.parse("NFL | Team E vs Team F | https://cdn.example/c/index.m3u8|Referer=https%3A%2F%2Fsite.example%2F&Origin=https://site.example").single()
+        assertEquals("https://cdn.example/c/index.m3u8", piped.streamUrl)
+        assertTrue(piped.isBroadcast)
+        assertEquals(mapOf("Referer" to "https://site.example/", "Origin" to "https://site.example"), piped.headers)
+    }
+
+    @Test
     fun emptyOrJunkGivesNothing() {
         assertTrue(LiveSportsFeedRepository.parse("").isEmpty())
         assertTrue(LiveSportsFeedRepository.parse("<html>not a feed</html>").isEmpty())

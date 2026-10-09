@@ -98,7 +98,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val players = remember(events) {
-        MediaDataSources.buildMultiViewPlayers(context, events.map { it.streamUrl to it.title })
+        MediaDataSources.buildMultiViewPlayers(context, events)
     }
     val buffering = remember(events) { mutableStateListOf(*Array(players.size) { true }) }
     val failed = remember(events) { mutableStateListOf(*Array(players.size) { false }) }

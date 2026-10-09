@@ -96,7 +96,7 @@ private val MISSING = LiveEvent("", "", "", "", null)
 private fun LivePlayer(event: LiveEvent, onRetry: () -> Unit, onExit: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title) }
+    val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title, event.headers) }
 
     var buffering by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(true) }

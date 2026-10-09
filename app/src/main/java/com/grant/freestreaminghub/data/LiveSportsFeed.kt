@@ -27,6 +27,11 @@ data class LiveEvent(
      * usually means the event hasn't started yet: a placeholder that can't be played here.
      */
     val isBroadcast: Boolean = true,
+    /**
+     * Request headers this stream needs (Referer, Origin, User-Agent), from the playlist's
+     * #EXTVLCOPT lines or a "link|Referer=..." suffix. Empty = the player's defaults.
+     */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 /** What the Sports page gets back from the feed. */
@@ -146,6 +151,7 @@ object LiveSportsFeedRepository {
         var title: String? = null
         var category: String? = null
         var logo: String? = null
+        var headers = mutableMapOf<String, String>()
         for (line in lines) {
             when {
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
@@ -157,11 +163,17 @@ object LiveSportsFeedRepository {
                     logo = attrs["tvg-logo"]?.takeIf { it.startsWith("http") }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> category = line.substringAfter(':').trim()
+                line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
+                    val opt = line.substringAfter(':')
+                    val name = opt.substringBefore('=').trim().lowercase()
+                    val value = opt.substringAfter('=', "").trim()
+                    VLC_HEADERS[name]?.let { if (value.isNotEmpty()) headers[it] = value }
+                }
                 line.startsWith("#") -> Unit // other tags (#EXTM3U, #EXTVLCOPT, …)
                 else -> {
                     val t = title
-                    if (t != null && isStreamUrl(line)) out += event(t, category, line, logo)
-                    title = null; category = null; logo = null
+                    if (t != null && isStreamUrl(line)) out += event(t, category, line, logo, headers)
+                    title = null; category = null; logo = null; headers = mutableMapOf()
                 }
             }
         }
@@ -171,21 +183,37 @@ object LiveSportsFeedRepository {
     private fun parsePipes(lines: List<String>): List<LiveEvent> = lines
         .filterNot { it.startsWith("#") }
         .mapNotNull { line ->
+            // "Category | Title | URL", where the URL may carry its own "|Referer=…" suffix.
             val parts = line.split('|').map { it.trim() }
-            if (parts.size < 3 || !isStreamUrl(parts.last())) return@mapNotNull null
-            event(title = parts[1], category = parts[0], url = parts.last(), logo = null)
+            val urlAt = parts.indexOfFirst { isStreamUrl(it) }
+            if (urlAt < 2) return@mapNotNull null
+            event(title = parts[1], category = parts[0], rawUrl = parts.drop(urlAt).joinToString("|"), logo = null)
         }
 
     private fun isStreamUrl(s: String) = s.startsWith("https://", ignoreCase = true) || s.startsWith("http://", ignoreCase = true)
 
-    private fun event(title: String, category: String?, url: String, logo: String?) = LiveEvent(
-        id = Integer.toHexString(url.hashCode()) + Integer.toHexString(title.hashCode()),
-        title = title.ifBlank { "Live event" },
-        category = normalizeCategory(category),
-        streamUrl = url,
-        logo = logo,
-        isBroadcast = isDirectMedia(url),
-    )
+    /** #EXTVLCOPT option names to the HTTP header they set. */
+    private val VLC_HEADERS = mapOf("http-referrer" to "Referer", "http-referer" to "Referer", "http-user-agent" to "User-Agent", "http-origin" to "Origin")
+
+    private fun event(title: String, category: String?, rawUrl: String, logo: String?, extra: Map<String, String> = emptyMap()): LiveEvent {
+        // Kodi/IPTV style: "https://…/index.m3u8|Referer=https://…&User-Agent=…"
+        val url = rawUrl.substringBefore('|').trim()
+        val piped = rawUrl.substringAfter('|', "").split('&').mapNotNull { kv ->
+            val k = kv.substringBefore('=').trim()
+            val v = java.net.URLDecoder.decode(kv.substringAfter('=', "").trim(), "UTF-8")
+            val header = when (k.lowercase()) { "referer", "referrer" -> "Referer"; "origin" -> "Origin"; "user-agent" -> "User-Agent"; else -> null }
+            if (header != null && v.isNotEmpty()) header to v else null
+        }.toMap()
+        return LiveEvent(
+            id = Integer.toHexString(url.hashCode()) + Integer.toHexString(title.hashCode()),
+            title = title.ifBlank { "Live event" },
+            category = normalizeCategory(category),
+            streamUrl = url,
+            logo = logo,
+            isBroadcast = isDirectMedia(url),
+            headers = extra + piped,
+        )
+    }
 
     /** "nfl" → "NFL", "american football | nfl" → "NFL", blank → "Live". Unknown names keep their own spelling. */
     private fun normalizeCategory(raw: String?): String {

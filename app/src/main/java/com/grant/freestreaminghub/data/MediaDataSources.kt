@@ -20,9 +20,15 @@ object MediaDataSources {
      * starts at the live edge. The caller owns the player and must release() it.
      */
     @OptIn(UnstableApi::class)
-    fun buildPlayer(context: Context, url: String, title: String): ExoPlayer {
+    fun buildPlayer(context: Context, url: String, title: String, headers: Map<String, String> = emptyMap()): ExoPlayer {
+        // Live stream hosts refuse requests that don't look like their own web player (403), so
+        // send a browser User-Agent and the stream's own site as Referer/Origin, unless the
+        // playlist named other values. Header values are never logged.
+        val site = url.substringBefore("://") + "://" + url.substringAfter("://").substringBefore('/').substringBefore('?')
+        val sent = mapOf("Referer" to "$site/", "Origin" to site) + headers.filterKeys { it != "User-Agent" }
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("FreeStreamingHub/1.0 (Android TV)")
+            .setUserAgent(headers["User-Agent"] ?: BROWSER_UA)
+            .setDefaultRequestProperties(sent)
             // Live CDNs often redirect between http and https.
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(10_000)
@@ -43,6 +49,8 @@ object MediaDataSources {
             }
     }
 
+    private const val BROWSER_UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+
     /** Most streams the Multi-View screen plays at once. TV chips have a few hardware video decoders; 4 is the safe top. */
     const val MAX_MULTI_VIEW = 4
 
@@ -53,9 +61,9 @@ object MediaDataSources {
      * The caller owns the players and must release() each one.
      */
     @OptIn(UnstableApi::class)
-    fun buildMultiViewPlayers(context: Context, streams: List<Pair<String, String>>): List<ExoPlayer> =
-        streams.take(MAX_MULTI_VIEW).map { (url, title) ->
-            buildPlayer(context, url, title).apply {
+    fun buildMultiViewPlayers(context: Context, streams: List<LiveEvent>): List<ExoPlayer> =
+        streams.take(MAX_MULTI_VIEW).map { e ->
+            buildPlayer(context, e.streamUrl, e.title, e.headers).apply {
                 volume = 0f
                 trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(1280, 720).build()
             }
