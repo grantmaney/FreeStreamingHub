@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -163,33 +164,38 @@ internal fun rememberGameFor(event: LiveEvent): Game? {
  */
 @Composable
 internal fun ScoreBug(g: Game, modifier: Modifier = Modifier, compact: Boolean = false) {
+    // Compact (Multi-View): about half size, flush in the box's top-right corner, so only the
+    // corner touching the picture is rounded.
+    val shape = if (compact) RoundedCornerShape(bottomStart = 8.dp) else RoundedCornerShape(12.dp)
+    val textSize = if (compact) 10.sp else 14.sp
+    val scoreSize = if (compact) 12.sp else 18.sp
     Column(
         modifier
-            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(Color.Black.copy(alpha = 0.72f), shape)
+            .padding(horizontal = if (compact) 6.dp else 12.dp, vertical = if (compact) 3.dp else 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             listOf(g.away, g.home).forEachIndexed { i, t ->
-                if (i == 1) Spacer(Modifier.width(14.dp))
-                TeamLogo(t, if (compact) 20.dp else 26.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(t.abbr, style = MaterialTheme.typography.labelLarge, color = Color.White)
-                Spacer(Modifier.width(8.dp))
+                if (i == 1) Spacer(Modifier.width(if (compact) 7.dp else 14.dp))
+                TeamLogo(t, if (compact) 13.dp else 26.dp)
+                Spacer(Modifier.width(if (compact) 3.dp else 6.dp))
+                Text(t.abbr, style = MaterialTheme.typography.labelLarge.copy(fontSize = textSize, lineHeight = textSize), color = Color.White)
+                Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
                 Text(
                     t.score ?: "0",
-                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = scoreSize, lineHeight = scoreSize, fontFeatureSettings = "tnum"),
                     color = Color.White,
                 )
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(if (compact) 7.dp else 14.dp))
             Text(
                 when (g.state) {
                     GameState.Final -> "FINAL"
                     GameState.Upcoming -> startLabel(g)
                     GameState.Live -> g.detail.uppercase()
                 },
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = textSize, lineHeight = textSize),
                 color = if (g.state == GameState.Live) Hub.Gold else Hub.TextDim,
                 maxLines = 1,
             )

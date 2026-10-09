@@ -295,7 +295,7 @@ private fun Tile(
         }
 
         // Each box's game score, small, in its top corner.
-        rememberGameFor(event)?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd).padding(10.dp), compact = true) }
+        rememberGameFor(event)?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd), compact = true) }
 
         if (showFocus && focused) {
             Box(Modifier.fillMaxSize().border(3.dp, Color.White))
