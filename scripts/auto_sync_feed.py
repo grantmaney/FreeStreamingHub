@@ -57,12 +57,68 @@ def gist_target(feed_url: str) -> tuple[str, str]:
     return parts[4], parts[-1]
 
 
+# Runs the sync script with every Playwright browser forced headless (no window), without
+# changing the script: Playwright's launch functions are wrapped before the script starts.
+HEADLESS_LAUNCHER = """
+import runpy, sys
+for mod in ("playwright.async_api", "playwright.sync_api"):
+    try:
+        BrowserType = __import__(mod, fromlist=["BrowserType"]).BrowserType
+    except Exception:
+        continue
+    for name in ("launch", "launch_persistent_context"):
+        orig = getattr(BrowserType, name)
+        if mod.endswith("async_api"):
+            async def forced(self, *a, _orig=orig, **k):
+                k["headless"] = True
+                return await _orig(self, *a, **k)
+        else:
+            def forced(self, *a, _orig=orig, **k):
+                k["headless"] = True
+                return _orig(self, *a, **k)
+        setattr(BrowserType, name, forced)
+sys.path.insert(0, "scripts")
+sys.argv = ["scripts/sync_sports_feed.py"]
+runpy.run_path("scripts/sync_sports_feed.py", run_name="__main__")
+"""
+
+
+LIST_FILE = ROOT / "list.txt"
+
+
+def list_lines() -> int:
+    """How many entries the list file has now (0 if it's missing)."""
+    try:
+        text = LIST_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    return sum(1 for line in text.splitlines() if line.strip() and not line.startswith("#"))
+
+
+def list_mtime() -> float:
+    try:
+        return LIST_FILE.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def run_sync() -> bool:
+    """Headless first (no window); a normal run only if that fails or doesn't write a new list."""
+    before = list_mtime()
+    if run_once(headless=True) and list_mtime() > before and list_lines() > 0:
+        return True
+    log("sync: headless run failed or found nothing; trying a normal (visible) run")
+    return run_once(headless=False)
+
+
+def run_once(headless: bool) -> bool:
     started = time.time()
+    python = sys.executable.replace("pythonw.exe", "python.exe")
+    args = [python, "-c", HEADLESS_LAUNCHER] if headless else [python, "scripts/sync_sports_feed.py"]
     try:
         # The sync script's own output isn't kept: it may contain stream links.
         result = subprocess.run(
-            [sys.executable.replace("pythonw.exe", "python.exe"), "scripts/sync_sports_feed.py"],
+            args,
             cwd=ROOT,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -72,7 +128,7 @@ def run_sync() -> bool:
     except subprocess.TimeoutExpired:
         log(f"sync: timed out after {SYNC_TIMEOUT_S // 60} min")
         return False
-    log(f"sync: exit code {result.returncode} after {time.time() - started:.0f}s")
+    log(f"sync ({'headless' if headless else 'visible'}): exit code {result.returncode} after {time.time() - started:.0f}s")
     return result.returncode == 0
 
 
