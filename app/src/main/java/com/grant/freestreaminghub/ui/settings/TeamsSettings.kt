@@ -79,7 +79,7 @@ fun TeamsSettings(modifier: Modifier = Modifier) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Sports teams", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Teams you follow get a star, a row at the top of Sports, and a row on Home on game days.",
+                    "Teams you follow get a star and a \"Your teams\" row on Today.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Hub.TextDim,
                 )

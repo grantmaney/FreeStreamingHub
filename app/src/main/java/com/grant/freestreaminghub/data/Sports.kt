@@ -202,6 +202,19 @@ object Sports {
         results.filterNotNull().flatten().distinctBy { it.league to it.id }
     }
 
+    /**
+     * Every game on [date] (the TV's local day), for the Scores tab's date strip. Uses the same
+     * per-league, per-day cache as [games].
+     */
+    suspend fun gamesOn(date: LocalDate, leagues: List<League> = League.entries): List<Game> = coroutineScope {
+        // ESPN files games by US Eastern day; ask for the day and its neighbors and keep the
+        // ones that start on [date] here.
+        leagues.flatMap { l -> listOf(date.minusDays(1), date).map { d -> async { board(l, d) } } }
+            .awaitAll().filterNotNull().flatten()
+            .filter { it.start?.toLocalDate() == date }
+            .distinctBy { it.league to it.id }
+    }
+
     /** One game, from the cached boards (refreshed if stale). Null if it's not on them. */
     suspend fun game(league: League, id: String): Game? = leagueGames(league)?.firstOrNull { it.id == id }
 

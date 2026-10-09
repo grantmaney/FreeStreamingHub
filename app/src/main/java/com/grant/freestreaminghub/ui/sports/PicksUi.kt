@@ -256,7 +256,7 @@ private fun WinChances(g: Game, p: GamePicks, predictorHome: Double?) {
 }
 
 /** The home team's no-vig win chance from American moneylines. */
-private fun impliedHome(home: Int?, away: Int?): Double? {
+internal fun impliedHome(home: Int?, away: Int?): Double? {
     fun p(ml: Int) = if (ml < 0) -ml / (-ml + 100.0) else 100.0 / (ml + 100.0)
     if (home == null || away == null) return null
     val h = p(home)

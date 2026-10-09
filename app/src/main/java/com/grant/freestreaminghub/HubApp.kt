@@ -4,7 +4,6 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import com.grant.freestreaminghub.data.LibraryRepository
 import com.grant.freestreaminghub.data.SettingsRepository
 import com.grant.freestreaminghub.ui.components.SoundFx
 import kotlinx.coroutines.launch
@@ -18,11 +17,8 @@ class HubApp : Application() {
         super.onCreate()
         appContext = this
         settings = SettingsRepository(this)
-        library = LibraryRepository(this)
         SoundFx.init(this)
-        appScope.launch { settings.playback.collect { SoundFx.enabled = it.uiSounds } }
-        // Old builds kept every title page you opened; that history is no longer used.
-        appScope.launch { library.clearOpenedHistory() }
+        appScope.launch { settings.prefs.collect { SoundFx.enabled = it.uiSounds } }
     }
 
     companion object {
@@ -36,12 +32,8 @@ class HubApp : Application() {
         lateinit var appContext: Application
             private set
 
-        /** App-wide settings (my services). Ready before any screen opens. */
+        /** App-wide settings (display, betting, sounds, followed teams). Ready before any screen opens. */
         lateinit var settings: SettingsRepository
-            private set
-
-        /** Watchlist, recently opened titles, and resume points. Stays on this TV. */
-        lateinit var library: LibraryRepository
             private set
     }
 }

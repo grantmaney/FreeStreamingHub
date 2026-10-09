@@ -76,6 +76,9 @@ object LiveSportsFeedRepository {
     private var cached: List<LiveEvent> = emptyList()
     private var cachedAt = 0L
 
+    /** When the stream list was last downloaded successfully (0 = never). */
+    val lastFetchedAt: Long get() = cachedAt
+
     /** The events, from cache when fresh. [force] skips the cache (pull-to-refresh style). */
     suspend fun events(force: Boolean = false): LiveFeedResult {
         if (!isConfigured) return LiveFeedResult.NotConfigured

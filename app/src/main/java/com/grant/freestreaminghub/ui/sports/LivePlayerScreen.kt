@@ -56,7 +56,7 @@ import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.MediaDataSources
-import com.grant.freestreaminghub.ui.classics.Spinner
+import com.grant.freestreaminghub.ui.components.Spinner
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx

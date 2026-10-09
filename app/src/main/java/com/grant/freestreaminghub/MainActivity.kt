@@ -12,7 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.grant.freestreaminghub.data.PlaybackPrefs
+import com.grant.freestreaminghub.data.AppPrefs
 
 class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Display size (Settings): scale the whole UI by shrinking dp. Starts at Standard until
             // the saved choice loads (a few ms), so there's no visible jump on a default install.
-            val prefs by HubApp.settings.playback.collectAsStateWithLifecycle(PlaybackPrefs())
+            val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(AppPrefs())
             val base = LocalDensity.current
             val scale = prefs.displaySize.scale
             CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {

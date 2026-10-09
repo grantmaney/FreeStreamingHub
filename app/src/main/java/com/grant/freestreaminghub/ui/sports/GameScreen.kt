@@ -63,16 +63,13 @@ import com.grant.freestreaminghub.data.Sport
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.StandingsGroup
 import com.grant.freestreaminghub.data.Team
-import com.grant.freestreaminghub.data.WatchProvider
 import com.grant.freestreaminghub.data.findStream
 import com.grant.freestreaminghub.ui.GameRoute
-import com.grant.freestreaminghub.ui.classics.Spinner
+import com.grant.freestreaminghub.ui.components.Spinner
 import com.grant.freestreaminghub.ui.components.HubBackground
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
-import com.grant.freestreaminghub.ui.detail.AppLauncher
-import com.grant.freestreaminghub.ui.detail.LaunchResult
 import com.grant.freestreaminghub.ui.theme.Hub
 import com.grant.freestreaminghub.ui.theme.Manrope
 import kotlinx.coroutines.coroutineScope
@@ -115,7 +112,7 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Settings → Betting lines & picks. */
-    val showBetting: StateFlow<Boolean> = HubApp.settings.playback.map { it.showBetting }
+    val showBetting: StateFlow<Boolean> = HubApp.settings.prefs.map { it.showBetting }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /**
@@ -233,7 +230,7 @@ private fun GameContent(
                             "Open $name",
                             onClick = {
                                 message = null
-                                when (val r = AppLauncher.open(context, WatchProvider(0, name))) {
+                                when (val r = AppLauncher.open(context, name)) {
                                     LaunchResult.Opened -> Unit
                                     is LaunchResult.NotInstalled -> AppLauncher.openStorePage(context, r.app.packageName)
                                     is LaunchResult.UnknownApp -> message = "No TV app known for $name."

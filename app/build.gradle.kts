@@ -12,13 +12,7 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val tmdbReadToken: String = localProps.getProperty("TMDB_READ_TOKEN", "").trim()
-// Optional: Streaming Availability API key for exact Play links (Phase 5). Without it, Play opens the app.
-val streamingApiKey: String = localProps.getProperty("STREAMING_API_KEY", "").trim()
-// "direct" = key from developers.movieofthenight.com; "rapidapi" = key from rapidapi.com.
-val streamingApiSource: String = localProps.getProperty("STREAMING_API_SOURCE", "direct").trim()
-// Optional: personal TheSportsDB key. Blank = TheSportsDB's public free key (Sports.kt).
-// Optional: URL of a live-stream playlist (extended M3U) for the Sports page's "Live streams" rows.
+// URL of the live-stream playlist (the gist the feed sync publishes to).
 // Treated like a key: it can carry an access token, so it's never logged. Escaped for the Java string.
 val sportsStreamFeedUrl: String = localProps.getProperty("SPORTS_STREAM_FEED_URL", "").trim()
     .replace("\\", "\\\\").replace("\"", "\\\"")
@@ -36,11 +30,8 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        // Generates BuildConfig.TMDB_READ_TOKEN at build time.
+        // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.
-        buildConfigField("String", "TMDB_READ_TOKEN", "\"$tmdbReadToken\"")
-        buildConfigField("String", "STREAMING_API_KEY", "\"$streamingApiKey\"")
-        buildConfigField("String", "STREAMING_API_SOURCE", "\"$streamingApiSource\"")
         buildConfigField("String", "SPORTS_STREAM_FEED_URL", "\"$sportsStreamFeedUrl\"")
     }
 

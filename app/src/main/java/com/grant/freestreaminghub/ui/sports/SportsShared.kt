@@ -69,6 +69,7 @@ import com.grant.freestreaminghub.data.Team
 import com.grant.freestreaminghub.data.findStream
 import com.grant.freestreaminghub.data.Betting
 import com.grant.freestreaminghub.data.GamePicks
+import com.grant.freestreaminghub.data.Lean
 import kotlinx.coroutines.flow.map
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.first
@@ -112,6 +113,10 @@ data class SportsUiState(
     val picks: Map<String, GamePicks> = emptyMap(),
     /** True once the first picks fetch has finished (until then the Top picks row shows placeholders). */
     val picksLoaded: Boolean = false,
+    /** Scores tab: the day being looked at (null = today's live board). */
+    val day: LocalDate? = null,
+    /** Games on [day], once loaded. */
+    val dayGames: List<Game>? = null,
 )
 
 class SportsViewModel : ViewModel() {
@@ -163,7 +168,7 @@ class SportsViewModel : ViewModel() {
     }
 
     /** Settings → Betting lines & picks. */
-    val showBetting: StateFlow<Boolean> = HubApp.settings.playback.map { it.showBetting }
+    val showBetting: StateFlow<Boolean> = HubApp.settings.prefs.map { it.showBetting }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /** Teams you follow: their games get a row of their own near the top, and a star. */
@@ -172,6 +177,16 @@ class SportsViewModel : ViewModel() {
 
     fun setLeague(league: League?) {
         _state.update { it.copy(league = league) }
+    }
+
+    /** Scores tab date strip: today (null) or another day, loaded from ESPN. */
+    fun setDay(day: LocalDate?) {
+        val d = day?.takeIf { it != LocalDate.now() }
+        _state.update { it.copy(day = d, dayGames = null) }
+        if (d != null) viewModelScope.launch {
+            val games = Sports.gamesOn(d)
+            if (_state.value.day == d) _state.update { it.copy(dayGames = games) }
+        }
     }
 
     private suspend fun refresh() {
@@ -192,6 +207,11 @@ class SportsViewModel : ViewModel() {
         viewModelScope.launch { loadStreams(force = true) }
     }
 
+    fun toggleFavorite(team: String) {
+        val follow = team !in favorites.value
+        viewModelScope.launch { HubApp.settings.setFavoriteTeam(team, follow) }
+    }
+
     /** Turns Multi-View pick mode on or off. Turning it off forgets the picks. */
     fun setPicking(on: Boolean) {
         _state.update { it.copy(picking = on, picked = if (on) it.picked else emptyList()) }
@@ -205,48 +225,47 @@ class SportsViewModel : ViewModel() {
     }
 }
 
-/**
- * The Sports page, top to bottom:
- *  - "Live now": every live game, all sports
- *  - "Your teams": games of teams you follow
- *  - one row per sport: its live games first, then upcoming (soonest first), then final scores
- *  - "More live streams": feed streams that didn't match a game
- * OK on a game opens its page (situation, stats, Play). Multi-View picks 2–4 live streams.
- */
-@OptIn(ExperimentalTvMaterial3Api::class)
-@Composable
-fun SportsScreen(
-    onGame: (Game) -> Unit,
-    onPlayStream: (LiveEvent) -> Unit,
-    onMultiView: (List<LiveEvent>) -> Unit,
-    viewModel: SportsViewModel = viewModel(),
-) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(viewModel) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() } }
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val favs by viewModel.favorites.collectAsStateWithLifecycle()
-    val today = LocalDate.now()
+/** Everything the tabs show, worked out once from the shared state (see [rememberBoard]). */
+data class SportsBoard(
+    /** Today's board (all leagues, or the chosen one): today, tomorrow, and football's week. */
+    val games: List<Game>,
+    val live: List<Game>,
+    val mine: List<Game>,
+    /** League rows: live sports first, then those with games later today. */
+    val byLeague: List<Pair<League, List<Game>>>,
+    /** The feed stream matched to each unfinished game (league to id). */
+    val streamFor: Map<Pair<League, String>, LiveEvent?>,
+    /** Feed streams that didn't match a game. */
+    val otherStreams: List<LiveEvent>,
+    val allStreams: List<LiveEvent>,
+    /** Strongest leans: football against the spread (whole week), others their best lean. */
+    val topPicks: List<Pair<Game, Lean>>,
+)
 
-    // Rows are only recomputed when their inputs change, not on every recomposition (focus
-    // moves, the "Updated" clock ticking), so moving around the page stays light.
-    val games = remember(state.games, state.league) { state.games.filter { state.league == null || it.league == state.league } }
+/**
+ * Derives the rows every tab uses. Recomputed only when its inputs change (not on every focus
+ * move), so moving around stays light. [league] narrows everything to one league.
+ */
+@Composable
+fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean, league: League? = null): SportsBoard {
+    val today = LocalDate.now()
+    val games = remember(state.games, league) { state.games.filter { league == null || it.league == league } }
     val live = remember(games) { games.filter { it.state == GameState.Live }.sortedBy { it.league.ordinal } }
     val mine = remember(games, favs) { games.filter { it.involves(favs) }.sortedWith(cardOrder) }
-    val byLeague = remember(games, today) { games.groupBy { it.league }
-        .mapValues { (_, list) -> list.sortedWith(cardOrder) }
-        .toList()
-        // Sports with something on now first, then those with games later today, then the rest.
-        .sortedWith(
-            compareBy<Pair<League, List<Game>>> { (_, list) ->
-                when {
-                    list.any { it.state == GameState.Live } -> 0
-                    list.any { it.state == GameState.Upcoming && it.start?.toLocalDate() == today } -> 1
-                    else -> 2
-                }
-            }.thenBy { it.first.ordinal },
-        ) }
-
-    // Feed streams: matched to games where the titles line up; the rest get their own row.
+    val byLeague = remember(games, today) {
+        games.groupBy { it.league }
+            .mapValues { (_, list) -> list.sortedWith(cardOrder) }
+            .toList()
+            .sortedWith(
+                compareBy<Pair<League, List<Game>>> { (_, list) ->
+                    when {
+                        list.any { it.state == GameState.Live } -> 0
+                        list.any { it.state == GameState.Upcoming && it.start?.toLocalDate() == today } -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.first.ordinal },
+            )
+    }
     val allStreams = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
     val matched = remember(games, allStreams) { games.associate { g -> (g.league to g.id) to g.findStream(allStreams) } }
     // A stream still listed for a game that's over is stale: don't offer it.
@@ -254,20 +273,13 @@ fun SportsScreen(
         val finals = games.filter { it.state == GameState.Final }.map { it.league to it.id }.toSet()
         matched.filterKeys { it !in finals }
     }
-    val otherStreams = remember(matched, allStreams, state.league) {
+    val otherStreams = remember(matched, allStreams, league) {
         val matchedIds = matched.values.mapNotNull { it?.id }.toSet()
-        allStreams
-            .filter { it.id !in matchedIds }
-            .filter { e -> state.league.let { it == null || it.matches(e.category) } }
+        allStreams.filter { it.id !in matchedIds }
+            .filter { e -> league == null || league.matches(e.category) }
             .sortedByDescending { it.isBroadcast }
     }
-    val playableCount = allStreams.count { it.isBroadcast }
-
-    // Lines and picks (Settings can turn them off).
-    val showBetting by viewModel.showBetting.collectAsStateWithLifecycle()
-    val lineFor: (Game) -> String? = { g -> if (showBetting) lineSummary(g, state.picks[Betting.key(g)]) else null }
-    val footballWeek = state.league?.weekly == true
-    val topPicks = remember(games, state.picks, showBetting, footballWeek) {
+    val topPicks = remember(games, state.picks, showBetting, league) {
         if (!showBetting) emptyList() else {
             val leans = games.filter { it.state != GameState.Final }.mapNotNull { g ->
                 val p = state.picks[Betting.key(g)]
@@ -278,169 +290,15 @@ fun SportsScreen(
                     p?.let { bestLean(g, it) }?.let { g to it }
                 }
             }.sortedByDescending { (_, lean) -> lean.strength }
-            // NFL / college filter: every unplayed game this week. Elsewhere: the strongest dozen.
-            if (footballWeek) leans else leans.filter { (_, lean) -> lean.strength >= 0.15 }.take(12)
+            // One football league: every unplayed game this week. Otherwise: the strongest dozen.
+            if (league?.weekly == true) leans else leans.filter { (_, lean) -> lean.strength >= 0.15 }.take(12)
         }
     }
-
-    // Back leaves pick mode before it leaves the page.
-    BackHandler(enabled = state.picking) { viewModel.setPicking(false) }
-
-    // Back from a game lands on that game's card again (first visit: the "All sports" chip).
-    val focusMemory = rememberFocusMemory(initialKey = "chip-0")
-
-    // OK on a game: its page, or in pick mode, add/remove its stream.
-    val onCard: (Game) -> Unit = { g ->
-        val stream = streamFor[g.league to g.id]
-        when {
-            !state.picking -> onGame(g)
-            stream != null && stream.isBroadcast -> viewModel.togglePick(stream.id)
-        }
-    }
-    val pickNumber: (Game) -> Int? = { g ->
-        if (!state.picking) null else streamFor[g.league to g.id]?.takeIf { it.isBroadcast }?.let { state.picked.indexOf(it.id) }
-    }
-
-    HubBackground {
-        LazyColumn(contentPadding = PaddingValues(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            item(key = "header") {
-                Column(Modifier.padding(horizontal = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sports", style = MaterialTheme.typography.displaySmall)
-                        Spacer(Modifier.width(18.dp))
-                        if (live.isNotEmpty()) LivePill("${live.size} LIVE")
-                        Spacer(Modifier.weight(1f))
-                        UpdatedAgo(Sports.liveUpdatedAt.takeIf { it > 0 } ?: state.updatedAt)
-                    }
-                    // Coming back up from the games lands on the league you picked.
-                    LazyRow(modifier = Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
-                        val chips = listOf<League?>(null) + League.entries
-                        items(chips.size) { i ->
-                            val l = chips[i]
-                            FilterChip(
-                                selected = state.league == l,
-                                onClick = { viewModel.setLeague(l) },
-                                colors = FilterChipDefaults.colors(
-                                    selectedContainerColor = Hub.Text.copy(alpha = 0.85f),
-                                    selectedContentColor = Hub.Ink,
-                                    focusedContainerColor = Hub.Text,
-                                    focusedContentColor = Hub.Ink,
-                                    focusedSelectedContainerColor = Hub.Text,
-                                    focusedSelectedContentColor = Hub.Ink,
-                                ),
-                                modifier = Modifier.rememberFocus("chip-$i", focusMemory),
-                            ) { Text(l?.label ?: "All sports") }
-                        }
-                    }
-                    if (playableCount >= 2) {
-                        MultiViewBar(
-                            picking = state.picking,
-                            pickedCount = state.picked.size,
-                            onStart = { viewModel.setPicking(true) },
-                            onCancel = { viewModel.setPicking(false) },
-                            onWatch = {
-                                val events = state.picked.mapNotNull { id -> allStreams.firstOrNull { it.id == id } }
-                                viewModel.setPicking(false)
-                                onMultiView(events)
-                            },
-                        )
-                    }
-                }
-            }
-            when {
-                state.loading && state.games.isEmpty() -> item(key = "loading") { Hint("Loading scores…") }
-                games.isEmpty() && Sports.lastFetchFailed -> item(key = "failed") { Hint("Couldn't reach the scores service. Trying again shortly.") }
-                games.isEmpty() -> item(key = "empty") { Hint("No games today or tomorrow${state.league?.let { " in ${it.label}" } ?: ""}.") }
-            }
-            if (live.isNotEmpty() && state.league != League.CFB) {
-                item(key = "live") {
-                    GameRow("Live now", "${live.size} on now", live) { g ->
-                        GameCard(g, big = true, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, modifier = Modifier.rememberFocus("live-${g.league}-${g.id}", focusMemory)) { onCard(g) }
-                    }
-                }
-            }
-            // College football: Top 25 first, then every other FBS game (live games lead each row).
-            if (state.league == League.CFB) {
-                val (top25, rest) = games.sortedWith(cardOrder).partition { g -> g.teams.any { it.rank != null } }
-                listOf("Top 25" to top25, "FBS" to rest).filter { it.second.isNotEmpty() }.forEach { (title, list) ->
-                    item(key = "cfb-$title") {
-                        GameRow(title, leagueSummary(list, today), list) { g ->
-                            GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, line = lineFor(g), modifier = Modifier.rememberFocus("cfb-${g.id}", focusMemory)) { onCard(g) }
-                        }
-                    }
-                }
-            }
-            // The row is in place from the first frame (placeholders while picks load), so the
-            // rows below never jump down when the picks arrive.
-            val picksPending = showBetting && !state.picksLoaded && games.any { it.state != GameState.Final }
-            if ((topPicks.isNotEmpty() || picksPending) && !state.picking) {
-                item(key = "picks") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SectionTitle(
-                            "Top picks",
-                            Modifier.padding(start = 56.dp),
-                            subtitle = if (footballWeek) "Every game this week against the spread, strongest lean first"
-                            else "Where the experts, bettors and computer models agree",
-                        )
-                        LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            if (topPicks.isEmpty()) {
-                                items(4) { PickCardPlaceholder() }
-                            } else {
-                                items(topPicks, key = { (g, _) -> "pick-" + g.league.name + g.id }) { (g, lean) ->
-                                    PickCard(g, lean, Modifier.rememberFocus("pick-${g.league}-${g.id}", focusMemory)) { onGame(g) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (mine.isNotEmpty()) {
-                item(key = "mine") {
-                    GameRow("★  Your teams", null, mine) { g ->
-                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, showLeague = true, line = lineFor(g), modifier = Modifier.rememberFocus("mine-${g.league}-${g.id}", focusMemory)) { onCard(g) }
-                    }
-                }
-            }
-            byLeague.filter { (league, _) -> !(state.league == League.CFB && league == League.CFB) }.forEach { (league, list) ->
-                item(key = "league-${league.name}") {
-                    GameRow(league.label, leagueSummary(list, today), list) { g ->
-                        GameCard(g, favs = favs, stream = streamFor[g.league to g.id], pickNumber = pickNumber(g), picking = state.picking, line = lineFor(g), modifier = Modifier.rememberFocus("row-${g.league}-${g.id}", focusMemory)) { onCard(g) }
-                    }
-                }
-            }
-            if (otherStreams.isNotEmpty()) {
-                item(key = "streams") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SectionTitle("More live streams", Modifier.padding(start = 56.dp))
-                        LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            items(otherStreams, key = { it.id }) { e ->
-                                StreamCard(e, pickNumber = if (state.picking) state.picked.indexOf(e.id) else null, modifier = Modifier.rememberFocus("stream-${e.id}", focusMemory)) {
-                                    when {
-                                        !e.isBroadcast -> if (!state.picking) viewModel.refreshStreams()
-                                        state.picking -> viewModel.togglePick(e.id)
-                                        else -> onPlayStream(e)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            (state.streams as? LiveFeedResult.Failed)?.let { f -> item(key = "streams-error") { Hint("Live streams: ${f.message}") } }
-            item(key = "credit") {
-                Text(
-                    "Scores and game data from ESPN · updates every 15 seconds during games",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Hub.TextFaint,
-                    modifier = Modifier.padding(horizontal = 56.dp),
-                )
-            }
-        }
-    }
+    return SportsBoard(games, live, mine, byLeague, streamFor, otherStreams, allStreams, topPicks)
 }
 
 /** Live first, then later today (soonest first), then finals (most recent first), then future days. */
-private val cardOrder = compareBy<Game> { g ->
+internal val cardOrder = compareBy<Game> { g ->
     when {
         g.state == GameState.Live -> 0
         g.state == GameState.Upcoming && g.start?.toLocalDate() == LocalDate.now() -> 1
@@ -450,7 +308,7 @@ private val cardOrder = compareBy<Game> { g ->
 }.thenBy { g -> (g.start?.toEpochSecond() ?: 0L) * (if (g.state == GameState.Final) -1 else 1) }
 
 /** "2 live · 3 later today" for a sport's row title. */
-private fun leagueSummary(list: List<Game>, today: LocalDate): String? {
+internal fun leagueSummary(list: List<Game>, today: LocalDate): String? {
     val live = list.count { it.state == GameState.Live }
     val later = list.count { it.state == GameState.Upcoming && it.start?.toLocalDate() == today }
     val finals = list.count { it.state == GameState.Final }
@@ -462,7 +320,7 @@ private fun leagueSummary(list: List<Game>, today: LocalDate): String? {
 }
 
 @Composable
-private fun GameRow(title: String, subtitle: String?, games: List<Game>, card: @Composable (Game) -> Unit) {
+internal fun GameRow(title: String, subtitle: String?, games: List<Game>, card: @Composable (Game) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionTitle(title, Modifier.padding(start = 56.dp), subtitle = subtitle)
         LazyRow(
@@ -635,7 +493,7 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
  * tag; OK re-checks the feed. [pickNumber] is set in Multi-View pick mode: -1 = not picked, 0..3 = its box.
  */
 @Composable
-private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     val picked = pickNumber != null && pickNumber >= 0
     Card(
@@ -695,7 +553,7 @@ private fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifier
  * "Watch N together" (from 2 picks), Cancel, and how many are picked.
  */
 @Composable
-private fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit, onCancel: () -> Unit, onWatch: () -> Unit) {
+internal fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit, onCancel: () -> Unit, onWatch: () -> Unit) {
     // The buttons swap when pick mode turns on or off; keep focus on the bar's first button
     // so it doesn't jump back to the league chips.
     val first = remember { FocusRequester() }
@@ -721,6 +579,6 @@ private fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyLarge, color = Hub.TextDim, modifier = Modifier.padding(horizontal = 56.dp))
 }
