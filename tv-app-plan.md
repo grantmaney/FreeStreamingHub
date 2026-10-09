@@ -81,9 +81,11 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** All phases (1–9) built. Overnight cleanup session 2026-10-07/08 (Sports overhaul, smaller UI), emulator only; nothing installed on the TV yet.
-- **Next step:** Grant reviews on the TV (`./gradlew installRelease` with ANDROID_SERIAL set to the TV), especially Display size and a live game; then decide what's next
+- **Current phase:** Split into two apps (2026-10-08 overnight). This project is now **Hub Sports**; movies & TV moved to **Hub Movies** (`C:\Dev\projects\HubMovies`, local only, not on the TV). Hub Sports tested on the emulator (debug + release); not yet installed on the TV.
+- **Next step:** Grant tries Hub Sports (emulator or TV when he says), copies `local.properties` into HubMovies, and decides whether HubMovies gets a GitHub repo.
 - **Done (latest first):**
+  - Hub Sports redesign (2026-10-08, 1216f1c …): top bar Today · Scores · Picks · Watch · Settings. Today = live, top picks, your teams, later today, coming up, finals. Scores = league chips + date strip (yesterday..+6 days), college Top 25/FBS. Picks = betting board (line, lean + reasons, best price per book, chance to win; spread/total/moneyline; strongest lean or by time). Watch = stream-list status, Multi-View, live streams (OK plays), not-up-yet, other streams. Settings = teams, display & sound, about. Fixed: cancelled loads wiped Top picks after opening a game
+  - Split (2026-10-08): movies & TV code removed here (TMDB keys dropped from the build); Hub Movies has it (58fb728 in that repo)
   - Betting lines & picks (2026-10-08, 52da87a): Action Network lines (consensus, open, DraftKings/FanDuel/BetMGM/BetRivers; live during games), CBS Sports expert picks (NFL/college), Covers bettor consensus, OddsShark computer projections, prediction-market odds, trends, ESPN predictor. Game page "Lines & picks" + "Experts & trends"; Sports page "Top picks" row; lines on upcoming score cards; Settings switch (on by default). Score bug removed from the full-screen player (kept in Multi-View)
   - Overnight 2026-10-07/08 (d830292, dc5bc0c …):
     - Sports scores now from ESPN's free public API (no key): games go final within seconds (fixes games stuck "live" for hours), refresh every 15 s during games, TV channels per game, WNBA added. TheSportsDB removed
@@ -120,6 +122,7 @@ Each phase ends with something that works, checked on the emulator during develo
   - Redesign (ee5c64d, 948cffe): Manrope font, Hub palette, immersive Home with hero
   - Phases 3–7: where to watch, My Services, Browse filters, exact Play links (needs key), Classics player, watchlist and recommendations
 - **TV check list (Grant, when the TV is free):**
+  - Hub Sports: moving along the top bar switches tabs; Back goes content -> bar -> Today -> exit. Does that feel right on the remote?
   - Betting: Top picks row and a game's Lines & picks; do the picks feel useful? During a live game, do the lines move?
   - Display size: is Standard (new default, 86%) right on the TV? Settings → Display & playback → Display size (Compact / Standard / Large = old size)
   - During a live game: Sports page "Live now" row, scores updating within ~15 s, game page diamond/field matching the broadcast, game marked Final right after it ends

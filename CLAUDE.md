@@ -1,6 +1,12 @@
-# Free Streaming Hub: instructions for Claude
+# Hub Sports: instructions for Claude
 
-A personal Android TV app for Grant's TCL Google TV: browse and search virtually every movie and show, see everywhere each one is available, and press Play to open it in the right streaming app. Also personalized recommendations and a live sports page. It's a learning project.
+A personal Android TV app for Grant's TCL Google TV, all about sports: live scores and schedules (ESPN), sportsbook lines and picks, live streams from Grant's own stream list (played in-app, with Multi-View), and game pages with live situations and stats. It's a learning project.
+
+**Split on 2026-10-08.** This project (`C:\Dev\projects\FreeStreamingHub`, applicationId `com.grant.freestreaminghub`, app name "Hub Sports") is the sports app. The movies & TV half became **Hub Movies** in `C:\Dev\projects\HubMovies` (applicationId `com.grant.hubmovies`, local git only, not on the TV); it has its own CLAUDE.md. Grant may combine them again later.
+- Tabs: Today, Scores, Picks, Watch, Settings (`ui/sports/MainScreen.kt`); game page `GameScreen.kt`; player `LivePlayerScreen.kt`; Multi-View `MultiViewPlayerScreen.kt`.
+- Data: `data/Sports.kt` (ESPN), `data/Betting.kt` (Action Network, CBS, Covers/OddsShark), `data/LiveSportsFeed.kt` (stream list from the gist in SPORTS_STREAM_FEED_URL).
+- Stream list automation: `scripts/auto_sync_feed.py` runs Grant's `scripts/sync_sports_feed.py` (never read it) and uploads to the gist with GIST_TOKEN; Windows task "FreeStreamingHub feed sync" every 2 hours; log `feed_sync.log`.
+- Testing: the emulator by default. Install on the TV only when Grant asks.
 
 The full plan, phases, and current Status are in the plan file:
 @tv-app-plan.md
