@@ -104,8 +104,14 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     val failed = remember(events) { mutableStateListOf(*Array(players.size) { false }) }
     val focus = remember(events) { List(players.size) { FocusRequester() } }
 
+    // Which stream each box shows: box (slot) s plays stream order[s]. Rearranged by moving.
+    val order = remember(events) { mutableStateListOf(*Array(players.size) { it }) }
     // The box you're on (and hear). Starts on the first one.
     var active by remember { mutableIntStateOf(0) }
+    // Move mode (hold OK): the box holding the stream you picked up, or -1. It travels with
+    // focus; [orderBefore] is the layout to go back to if you press Back.
+    var moving by remember { mutableIntStateOf(-1) }
+    var orderBefore by remember { mutableStateOf<List<Int>>(emptyList()) }
     // The box shown full screen, or -1 for the grid.
     var expanded by remember { mutableIntStateOf(-1) }
     var hintVisible by remember { mutableStateOf(true) }
@@ -140,8 +146,9 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         }
     }
 
-    // Sound follows focus: unmute the box you're on, mute the rest.
-    LaunchedEffect(active, players) { MediaDataSources.setMultiViewFocus(players, active) }
+    // Sound follows focus: unmute the stream in the box you're on, mute the rest.
+    val activeStream = order.getOrElse(active) { 0 }
+    LaunchedEffect(activeStream, players) { MediaDataSources.setMultiViewFocus(players, activeStream) }
     // Put focus back on the right box whenever the layout changes (start, full screen, back to grid).
     LaunchedEffect(expanded) { runCatching { focus[active].requestFocus() } }
     LaunchedEffect(Unit) {
@@ -149,8 +156,14 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         hintVisible = false
     }
 
-    BackHandler(enabled = expanded >= 0) { expanded = -1 }
-    BackHandler(enabled = expanded < 0) { onExit() }
+    // Back: cancel a move (layout goes back), then leave full screen, then leave Multi-View.
+    BackHandler(enabled = moving >= 0) {
+        orderBefore.forEachIndexed { s, k -> order[s] = k }
+        moving = -1
+        SoundFx.back()
+    }
+    BackHandler(enabled = moving < 0 && expanded >= 0) { expanded = -1 }
+    BackHandler(enabled = moving < 0 && expanded < 0) { onExit() }
 
     val retry = { i: Int ->
         failed[i] = false
@@ -158,22 +171,46 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         players[i].prepare()
         players[i].play()
     }
+    // i = the box (slot); k = the stream in it.
     val tile = @Composable { i: Int, modifier: Modifier ->
+        val k = order[i]
         Tile(
-            event = events[i],
-            player = players[i],
+            event = events[k],
+            player = players[k],
             focused = active == i,
             showFocus = expanded < 0 && players.size > 1,
-            buffering = buffering[i],
-            failed = failed[i],
+            moving = moving == i,
+            buffering = buffering[k],
+            failed = failed[k],
             modifier = modifier.focusRequester(focus[i]),
-            onFocused = { if (active != i) { active = i; SoundFx.move() } },
+            onFocused = {
+                if (active != i) {
+                    // Carrying a stream: it swaps into the box you move to.
+                    if (moving >= 0 && moving != i) {
+                        val carried = order[moving]
+                        order[moving] = order[i]
+                        order[i] = carried
+                        moving = i
+                    }
+                    active = i
+                    SoundFx.move()
+                }
+            },
             onOk = {
                 SoundFx.select()
                 when {
-                    failed[i] -> retry(i)
+                    moving >= 0 -> moving = -1 // drop it here
+                    failed[k] -> retry(k)
                     expanded >= 0 -> expanded = -1
                     else -> expanded = i
+                }
+            },
+            onLongPress = {
+                // Pick up this box's stream (grid only).
+                if (expanded < 0 && players.size > 1 && moving < 0) {
+                    orderBefore = order.toList()
+                    moving = i
+                    SoundFx.select()
                 }
             },
         )
@@ -188,13 +225,29 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         }
 
         AnimatedVisibility(
-            visible = hintVisible,
+            visible = moving >= 0,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(250)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Text(
+                "Moving  ·  arrows to choose a spot  ·  OK to drop it  ·  Back to cancel",
+                style = MaterialTheme.typography.labelMedium,
+                color = Hub.Ink,
+                modifier = Modifier
+                    .padding(bottom = 20.dp)
+                    .background(Hub.Gold, RoundedCornerShape(50))
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = hintVisible && moving < 0,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(400)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Text(
-                "Multi-View  ·  move to a box to hear it  ·  OK for full screen  ·  Back to leave",
+                "Multi-View  ·  move to a box to hear it  ·  OK for full screen  ·  hold OK to move a stream  ·  Back to leave",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
                 modifier = Modifier
@@ -251,19 +304,31 @@ private fun Tile(
     player: ExoPlayer,
     focused: Boolean,
     showFocus: Boolean,
+    moving: Boolean,
     buffering: Boolean,
     failed: Boolean,
     modifier: Modifier,
     onFocused: () -> Unit,
     onOk: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
+    // A held OK repeats key-downs; the first repeat (~half a second) is a long press, and the
+    // key-up that ends it shouldn't also count as a click.
+    var heldHandled by remember { mutableStateOf(false) }
     Box(
         modifier
             .background(Color.Black)
             .onFocusChanged { if (it.isFocused) onFocused() }
             .onKeyEvent { e ->
                 val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-                if (ok && e.type == KeyEventType.KeyUp) onOk()
+                if (ok) {
+                    val repeats = e.nativeKeyEvent.repeatCount
+                    when {
+                        e.type == KeyEventType.KeyDown && repeats == 1 -> { heldHandled = true; onLongPress() }
+                        e.type == KeyEventType.KeyUp && heldHandled -> heldHandled = false
+                        e.type == KeyEventType.KeyUp -> onOk()
+                    }
+                }
                 ok
             }
             .focusable(),
@@ -297,7 +362,16 @@ private fun Tile(
         // Each box's game score, small, in its top corner.
         rememberGameFor(event)?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd), compact = true) }
 
-        if (showFocus && focused) {
+        if (moving) {
+            // The stream you're carrying: thick gold frame and a label.
+            Box(Modifier.fillMaxSize().border(5.dp, Hub.Gold))
+            Text(
+                "MOVING",
+                style = MaterialTheme.typography.labelMedium,
+                color = Hub.Ink,
+                modifier = Modifier.align(Alignment.TopStart).background(Hub.Gold, RoundedCornerShape(bottomEnd = 8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        } else if (showFocus && focused) {
             Box(Modifier.fillMaxSize().border(3.dp, Color.White))
         }
         // Title strip: always on the box you're hearing, faint on the others.

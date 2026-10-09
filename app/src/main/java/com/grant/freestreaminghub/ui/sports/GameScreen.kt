@@ -227,7 +227,8 @@ private fun GameContent(
                     if (playable) {
                         PrimaryButton("▶  Watch live stream", { onPlayStream(stream!!) }, Modifier.focusRequester(firstButton))
                     }
-                    apps.forEachIndexed { i, name ->
+                    // With a playable stream, the app buttons are just clutter: only Watch and Follow.
+                    (if (playable) emptyList() else apps).forEachIndexed { i, name ->
                         SecondaryButton(
                             "Open $name",
                             onClick = {
