@@ -267,7 +267,8 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
  */
 @Composable
 private fun MultiViewGrid(count: Int, tile: @Composable (Int, Modifier) -> Unit) {
-    val gap = 4.dp
+    // A thin seam between boxes.
+    val gap = 1.dp
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (count) {
             1 -> tile(0, Modifier.fillMaxSize())
@@ -372,28 +373,7 @@ private fun Tile(
                 modifier = Modifier.align(Alignment.TopStart).background(Hub.Gold, RoundedCornerShape(bottomEnd = 8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
             )
         } else if (showFocus && focused) {
-            Box(Modifier.fillMaxSize().border(3.dp, Color.White))
-        }
-        // Title strip: always on the box you're hearing, faint on the others.
-        Row(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = if (focused) 0.85f else 0.6f)))
-                .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (focused) {
-                LivePill("🔊 LIVE")
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(
-                event.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White.copy(alpha = if (focused) 1f else 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(Modifier.fillMaxSize().border(1.5.dp, Color.White))
         }
     }
 }
