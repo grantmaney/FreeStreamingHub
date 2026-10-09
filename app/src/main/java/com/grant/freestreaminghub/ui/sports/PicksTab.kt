@@ -46,7 +46,7 @@ import com.grant.freestreaminghub.ui.theme.Hub
 import java.time.ZonedDateTime
 import kotlin.math.roundToInt
 
-private enum class Market(val label: String) { Spread("Spread"), Total("Total"), Moneyline("Moneyline") }
+private enum class Market(val label: String) { All("All"), Spread("Spread"), Total("Total"), Moneyline("Moneyline") }
 private enum class PickSort(val label: String) { Strength("Strongest lean"), Time("By time") }
 
 /**
@@ -60,7 +60,7 @@ fun PicksTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val showBetting by viewModel.showBetting.collectAsStateWithLifecycle()
     var league by rememberSaveable { mutableStateOf<League?>(null) }
-    var market by rememberSaveable { mutableStateOf(Market.Spread) }
+    var market by rememberSaveable { mutableStateOf(Market.All) }
     var sort by rememberSaveable { mutableStateOf(PickSort.Strength) }
     val focusMemory = rememberFocusMemory()
 
@@ -118,6 +118,9 @@ fun PicksTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
 }
 
 private fun leanFor(market: Market, g: Game, p: GamePicks): Lean? = when (market) {
+    // All: the strongest of the three.
+    // All: the stronger of the spread and total leans; the moneyline only when neither has one.
+    Market.All -> listOf(Market.Spread, Market.Total).mapNotNull { leanFor(it, g, p) }.maxByOrNull { it.strength } ?: leanFor(Market.Moneyline, g, p)
     Market.Spread -> Betting.spreadLean(g, p)
     Market.Total -> Betting.totalLean(g, p)
     Market.Moneyline -> {
@@ -128,10 +131,12 @@ private fun leanFor(market: Market, g: Game, p: GamePicks): Lean? = when (market
         if (home == null || model == null) null else {
             val modelHome = model.homeScore > model.awayScore
             val marketHome = home >= 0.5
-            if (modelHome != marketHome) null else {
+            // A huge favorite (worse than about -300) isn't a pick worth making.
+            val favChance = if (marketHome) home else 1 - home
+            if (modelHome != marketHome || favChance > 0.75) null else {
                 val side = if (marketHome) g.home else g.away
                 val price = if (marketHome) l?.mlHome else l?.mlAway
-                Lean("${side.abbr} ${Betting.fmtPrice(price)}", side.id, listOf("Books and model agree"), (kotlin.math.abs(home - 0.5) * 1.6).coerceIn(0.0, 0.9))
+                Lean("${side.abbr} ${Betting.fmtPrice(price)}", side.id, listOf("Books and model agree"), (kotlin.math.abs(home - 0.5) * 1.2).coerceIn(0.0, 0.5))
             }
         }
     }
@@ -143,7 +148,7 @@ private val COLS = listOf(170.dp, 230.dp, 150.dp)
 private fun BoardHeader(market: Market) {
     Row(Modifier.padding(horizontal = 76.dp)) {
         listOf("GAME", "", if (market == Market.Total) "TOTAL" else "LINE").forEachIndexed { i, h ->
-            Text(h, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.width(COLS[i]))
+            Text(h, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.width(if (i == 2) lineWidth(market) else COLS[i]))
         }
         Text("LEAN", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.weight(1f))
         Text("TO WIN", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
@@ -185,7 +190,7 @@ private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifie
                     Text(" ${g.home.abbr}", style = MaterialTheme.typography.titleSmall)
                 }
                 // The line
-                Text(lineText(g, l, market), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(COLS[2]), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(lineText(g, l, market), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(lineWidth(market)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Lean
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (lean != null && lean.strength > 0) {
@@ -203,7 +208,14 @@ private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifie
                 }
             }
             // Why, and where the best price is.
-            val why = lean?.takeIf { it.strength > 0 }?.reasons?.joinToString(" · ")
+            val why = if (market == Market.All) {
+                // Every bet type's lean, so nothing is hidden behind the strongest one.
+                listOf(Market.Spread, Market.Total, Market.Moneyline)
+                    .mapNotNull { m -> leanFor(m, g, p)?.takeIf { it.strength > 0 }?.let { "${m.label}: ${it.label} (${it.reasons.first()})" } }
+                    .joinToString(" · ").ifBlank { null }
+            } else {
+                lean?.takeIf { it.strength > 0 }?.reasons?.joinToString(" · ")
+            }
             val prices = bestPrices(g, p, market)
             Text(
                 listOfNotNull(why, prices.ifBlank { null }?.let { "Best: $it" }).joinToString("     "),
@@ -217,7 +229,11 @@ private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifie
     }
 }
 
+/** The line column is wider in All, where it holds the spread and the total. */
+private fun lineWidth(market: Market) = if (market == Market.All) 250.dp else 150.dp
+
 private fun lineText(g: Game, l: BookLine?, market: Market): String = when (market) {
+    Market.All -> listOf(lineText(g, l, Market.Spread), lineText(g, l, Market.Total)).filter { it != "–" }.joinToString(" · ").ifBlank { "–" }
     Market.Spread -> l?.spreadHome?.let { s -> if (s <= 0) "${g.home.abbr} ${Betting.fmtSpread(s)}" else "${g.away.abbr} ${Betting.fmtSpread(-s)}" } ?: "–"
     Market.Total -> l?.total?.let { "O/U ${Betting.fmtNum(it)}" } ?: "–"
     Market.Moneyline -> if (l?.mlAway != null && l.mlHome != null) "${Betting.fmtPrice(l.mlAway)} / ${Betting.fmtPrice(l.mlHome)}" else "–"
@@ -229,6 +245,8 @@ private fun bestPrices(g: Game, p: GamePicks, market: Market): String {
     if (books.isEmpty()) return ""
     fun best(price: (BookLine) -> Int?) = books.filter { price(it) != null }.maxByOrNull { price(it)!! }
     return when (market) {
+        // All: the second line already lists every lean; skip prices to keep it to one line.
+        Market.All -> emptyList()
         Market.Spread -> listOfNotNull(
             best { it.spreadAwayPrice }?.let { b -> "${g.away.abbr} ${b.spreadHome?.let { Betting.fmtSpread(-it) }} ${Betting.fmtPrice(b.spreadAwayPrice)} ${b.book}" },
             best { it.spreadHomePrice }?.let { b -> "${g.home.abbr} ${b.spreadHome?.let { Betting.fmtSpread(it) }} ${Betting.fmtPrice(b.spreadHomePrice)} ${b.book}" },
