@@ -47,11 +47,12 @@ import androidx.tv.material3.Text
 import com.grant.freestreaminghub.BuildConfig
 import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.AppPrefs
+import com.grant.freestreaminghub.data.ThemeId
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
 import kotlinx.coroutines.launch
 
-private enum class Section(val title: String) { Teams("Sports teams"), Display("Display & sound"), About("About") }
+private enum class Section(val title: String) { Teams("Sports teams"), Theme("Theme"), Display("Display & sound"), About("About") }
 
 /**
  * Settings: a menu on the left (moving onto an item shows it on the right) and the section.
@@ -66,7 +67,7 @@ fun SettingsScreen() {
     val railItems = remember { Section.entries.associateWith { FocusRequester() } }
 
     Row(Modifier.fillMaxSize()) {
-        SectionRail(section, teams.size, railItems, onSection = { section = it })
+        SectionRail(section, teams.size, prefs.theme, railItems, onSection = { section = it })
         AnimatedContent(
             targetState = section,
             transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(120)) },
@@ -85,6 +86,7 @@ fun SettingsScreen() {
         ) { sec ->
             when (sec) {
                 Section.Teams -> TeamsSettings(Modifier.padding(start = 24.dp))
+                Section.Theme -> ThemeSettings(prefs.theme, { id -> scope.launch { HubApp.settings.updatePrefs { it.copy(theme = id) } } }, Modifier.padding(start = 24.dp))
                 Section.Display -> DisplaySettings(prefs, { change -> scope.launch { HubApp.settings.updatePrefs(change) } }, Modifier.padding(start = 24.dp))
                 Section.About -> About()
             }
@@ -97,7 +99,7 @@ fun SettingsScreen() {
  * left from the right side always lands on the current section.
  */
 @Composable
-private fun SectionRail(current: Section, teamCount: Int, items: Map<Section, FocusRequester>, onSection: (Section) -> Unit) {
+private fun SectionRail(current: Section, teamCount: Int, theme: ThemeId, items: Map<Section, FocusRequester>, onSection: (Section) -> Unit) {
     Column(
         Modifier
             .width(300.dp)
@@ -112,6 +114,7 @@ private fun SectionRail(current: Section, teamCount: Int, items: Map<Section, Fo
         Section.entries.forEach { s ->
             val sub = when (s) {
                 Section.Teams -> if (teamCount == 0) "Follow your teams" else "$teamCount followed"
+                Section.Theme -> ThemeId.entries.firstOrNull { it == theme }?.label ?: "Default"
                 Section.Display -> "Display size, betting, sounds"
                 Section.About -> "Credits and version"
             }
@@ -175,7 +178,8 @@ private fun About() {
             "Expert picks from CBS Sports; bettor consensus, computer picks, trends and prediction-market odds from Covers and OddsShark.",
             "Picks and lines are for entertainment. 21+. Gambling problem? Call 1-800-GAMBLER.",
             "Live streams come from your own stream list.",
-            "Font: Manrope (SIL Open Font License).",
+            "Fonts: Manrope, Pixelify Sans and Orbitron (SIL Open Font License).",
+            "Themes are fan-made tributes with original art and sounds; not affiliated with ConcernedApe or Lucasfilm.",
         ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint) }
     }
 }

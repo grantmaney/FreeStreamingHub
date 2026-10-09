@@ -42,25 +42,13 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.ui.theme.Hub
 
-/** Full-screen background: ink with a faint violet glow top-left and cyan glow bottom-right. */
+/** Full-screen background: the current theme's backdrop (see ThemeBackdrop) behind the content. */
 @Composable
 fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Hub.Ink)
-            .drawBehind {
-                drawCircle(
-                    Brush.radialGradient(listOf(Hub.Violet.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = size.width * 0.55f),
-                    radius = size.width * 0.55f, center = Offset(0f, 0f),
-                )
-                drawCircle(
-                    Brush.radialGradient(listOf(Hub.Cyan.copy(alpha = 0.08f), Color.Transparent), center = Offset(size.width, size.height), radius = size.width * 0.5f),
-                    radius = size.width * 0.5f, center = Offset(size.width, size.height),
-                )
-            },
-        content = content,
-    )
+    Box(modifier = modifier.fillMaxSize().background(Hub.Ink)) {
+        com.grant.freestreaminghub.ui.theme.ThemeBackdrop(Hub.theme)
+        content()
+    }
 }
 
 /** The "hub" wordmark: bold, with a gradient dot. */
@@ -96,7 +84,7 @@ fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.titleMedium)
+                Text(label, style = MaterialTheme.typography.titleMedium.copy(fontFamily = Hub.Font))
                 // A small red count, e.g. live games on the Sports tab.
                 badge?.let {
                     Spacer(Modifier.width(6.dp))

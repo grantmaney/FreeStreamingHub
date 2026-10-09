@@ -12,7 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.grant.freestreaminghub.data.AppPrefs
+import com.grant.freestreaminghub.ui.theme.Hub
 
 class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -25,9 +25,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            // Display size (Settings): scale the whole UI by shrinking dp. Starts at Standard until
-            // the saved choice loads (a few ms), so there's no visible jump on a default install.
-            val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(AppPrefs())
+            // Wait for the saved settings (a few ms) so the first frame already has your theme and
+            // display size, instead of flashing the defaults.
+            val loaded by HubApp.settings.prefs.collectAsStateWithLifecycle(null)
+            val prefs = loaded ?: return@setContent
+            // Theme (Settings): colors, background, font and sounds.
+            if (Hub.theme != prefs.theme) Hub.apply(prefs.theme)
+            // Display size (Settings): scale the whole UI by shrinking dp.
             val base = LocalDensity.current
             val scale = prefs.displaySize.scale
             CompositionLocalProvider(LocalDensity provides Density(base.density * scale, base.fontScale)) {

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
 import com.grant.freestreaminghub.R
+import com.grant.freestreaminghub.data.ThemeId
 
 /**
  * Small UI sounds (generated for this app, see res/raw/sfx_*.wav). SoundPool keeps short clips
@@ -12,18 +13,23 @@ import com.grant.freestreaminghub.R
  */
 object SoundFx {
     private var pool: SoundPool? = null
-    private var move = 0
-    private var select = 0
-    private var back = 0
-    private var tick = 0
+    /** Each theme's sound ids: move, select, back, tick. */
+    private val sets = mutableMapOf<ThemeId, IntArray>()
     private var lastMove = 0L
 
     @Volatile var enabled = true
+    /** Which theme's sounds play (Settings → Theme). */
+    @Volatile var theme = ThemeId.Default
+
+    private val move get() = sets[theme]?.get(0) ?: 0
+    private val select get() = sets[theme]?.get(1) ?: 0
+    private val back get() = sets[theme]?.get(2) ?: 0
+    private val tick get() = sets[theme]?.get(3) ?: 0
 
     fun init(context: Context) {
         if (pool != null) return
         val p = SoundPool.Builder()
-            .setMaxStreams(4)
+            .setMaxStreams(6)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -31,10 +37,10 @@ object SoundFx {
                     .build(),
             )
             .build()
-        move = p.load(context, R.raw.sfx_move, 1)
-        select = p.load(context, R.raw.sfx_select, 1)
-        back = p.load(context, R.raw.sfx_back, 1)
-        tick = p.load(context, R.raw.sfx_tick, 1)
+        fun load(vararg ids: Int) = IntArray(ids.size) { p.load(context, ids[it], 1) }
+        sets[ThemeId.Default] = load(R.raw.sfx_move, R.raw.sfx_select, R.raw.sfx_back, R.raw.sfx_tick)
+        sets[ThemeId.Stardew] = load(R.raw.sfx_stardew_move, R.raw.sfx_stardew_select, R.raw.sfx_stardew_back, R.raw.sfx_stardew_tick)
+        sets[ThemeId.StarWars] = load(R.raw.sfx_starwars_move, R.raw.sfx_starwars_select, R.raw.sfx_starwars_back, R.raw.sfx_starwars_tick)
         pool = p
     }
 

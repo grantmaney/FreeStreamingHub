@@ -83,7 +83,6 @@ import com.grant.freestreaminghub.ui.components.hubCardGlow
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 import com.grant.freestreaminghub.ui.theme.Hub
-import com.grant.freestreaminghub.ui.theme.Manrope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
@@ -476,7 +475,7 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
             Text(
                 score,
                 style = TextStyle(
-                    fontFamily = Manrope,
+                    fontFamily = Hub.Body,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = if (big) 44.sp else 32.sp,
                     lineHeight = if (big) 46.sp else 34.sp,

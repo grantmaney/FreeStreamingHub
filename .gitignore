@@ -16,3 +16,4 @@ local.properties
 /list.txt
 /list.tmp
 /feed_sync.log
+__pycache__/

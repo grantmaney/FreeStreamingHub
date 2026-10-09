@@ -71,7 +71,6 @@ import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
-import com.grant.freestreaminghub.ui.theme.Manrope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
@@ -501,7 +500,7 @@ private fun HeaderTeam(t: Team, fav: Boolean, modifier: Modifier = Modifier, ali
 private fun BigScore(score: String, dim: Boolean) {
     Text(
         score,
-        style = TextStyle(fontFamily = Manrope, fontWeight = FontWeight.ExtraBold, fontSize = 60.sp, lineHeight = 62.sp, fontFeatureSettings = "tnum"),
+        style = TextStyle(fontFamily = Hub.Body, fontWeight = FontWeight.ExtraBold, fontSize = 60.sp, lineHeight = 62.sp, fontFeatureSettings = "tnum"),
         color = if (dim) Hub.TextFaint else Hub.Text,
     )
 }

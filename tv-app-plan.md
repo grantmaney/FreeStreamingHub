@@ -81,9 +81,11 @@ Each phase ends with something that works, checked on the emulator during develo
 - Optional real AI recommendations (would need a paid API)
 
 ## Status (update after every session)
-- **Current phase:** Split into two apps (2026-10-08 overnight). This project is now **Hub Sports**; movies & TV moved to **Hub Movies** (`C:\Dev\projects\HubMovies`, local only, not on the TV). Hub Sports tested on the emulator (debug + release); not yet installed on the TV.
-- **Next step:** Grant tries Hub Sports (emulator or TV when he says), copies `local.properties` into HubMovies, and decides whether HubMovies gets a GitHub repo.
+- **Current phase:** Hub Sports (sports-only app, installed on the TV 2026-10-08). Movies & TV live in **Hub Movies** (`C:\Dev\projects\HubMovies`, private repo grantmaney/HubMovies, PC only).
+- **Next step:** Grant tries the themes (emulator now; on the TV when he asks for an install).
 - **Done (latest first):**
+  - Themes (2026-10-09): Settings → Theme with Default, Stardew Valley (dusk farm with fireflies, pixel headings, chiptune sounds) and Star Wars (twinkling starfield and ringed planet, Orbitron, synth sounds). Looks and sounds only; numbers and sentences stay in a readable font. Fonts are OFL (licenses/); sounds are original, made by scripts/make_theme_sounds.py
+  - Settings: Left from the team grid goes back to the menu; Picks: "All" market view; feed scraper runs headless (2026-10-08/09)
   - Hub Sports redesign (2026-10-08, 1216f1c …): top bar Today · Scores · Picks · Watch · Settings. Today = live, top picks, your teams, later today, coming up, finals. Scores = league chips + date strip (yesterday..+6 days), college Top 25/FBS. Picks = betting board (line, lean + reasons, best price per book, chance to win; spread/total/moneyline; strongest lean or by time). Watch = stream-list status, Multi-View, live streams (OK plays), not-up-yet, other streams. Settings = teams, display & sound, about. Fixed: cancelled loads wiped Top picks after opening a game
   - Split (2026-10-08): movies & TV code removed here (TMDB keys dropped from the build); Hub Movies has it (58fb728 in that repo)
   - Betting lines & picks (2026-10-08, 52da87a): Action Network lines (consensus, open, DraftKings/FanDuel/BetMGM/BetRivers; live during games), CBS Sports expert picks (NFL/college), Covers bettor consensus, OddsShark computer projections, prediction-market odds, trends, ESPN predictor. Game page "Lines & picks" + "Experts & trends"; Sports page "Top picks" row; lines on upcoming score cards; Settings switch (on by default). Score bug removed from the full-screen player (kept in Multi-View)

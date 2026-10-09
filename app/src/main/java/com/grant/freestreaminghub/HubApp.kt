@@ -18,7 +18,12 @@ class HubApp : Application() {
         appContext = this
         settings = SettingsRepository(this)
         SoundFx.init(this)
-        appScope.launch { settings.prefs.collect { SoundFx.enabled = it.uiSounds } }
+        appScope.launch {
+            settings.prefs.collect {
+                SoundFx.enabled = it.uiSounds
+                SoundFx.theme = it.theme
+            }
+        }
     }
 
     companion object {
