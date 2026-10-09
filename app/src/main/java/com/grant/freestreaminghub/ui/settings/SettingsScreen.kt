@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -62,14 +63,25 @@ fun SettingsScreen() {
     val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(AppPrefs())
     val teams by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
     var section by rememberSaveable { mutableStateOf(Section.Teams) }
+    val railItems = remember { Section.entries.associateWith { FocusRequester() } }
 
     Row(Modifier.fillMaxSize()) {
-        SectionRail(section, teams.size, onSection = { section = it })
+        SectionRail(section, teams.size, railItems, onSection = { section = it })
         AnimatedContent(
             targetState = section,
             transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(120)) },
             label = "section",
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                // Left out of a section always goes to the menu (its own item), never up to the
+                // top bar: in the team grid the bar was "closer" and stole focus.
+                .focusProperties {
+                    onExit = {
+                        if (requestedFocusDirection == FocusDirection.Left && railItems.getValue(section).requestFocus()) cancelFocusChange()
+                    }
+                }
+                .focusGroup(),
         ) { sec ->
             when (sec) {
                 Section.Teams -> TeamsSettings(Modifier.padding(start = 24.dp))
@@ -85,8 +97,7 @@ fun SettingsScreen() {
  * left from the right side always lands on the current section.
  */
 @Composable
-private fun SectionRail(current: Section, teamCount: Int, onSection: (Section) -> Unit) {
-    val items = remember { Section.entries.associateWith { FocusRequester() } }
+private fun SectionRail(current: Section, teamCount: Int, items: Map<Section, FocusRequester>, onSection: (Section) -> Unit) {
     Column(
         Modifier
             .width(300.dp)
