@@ -17,3 +17,5 @@ local.properties
 /list.tmp
 /feed_sync.log
 __pycache__/
+/followed_teams_cache.txt
+/feed_sync.lock

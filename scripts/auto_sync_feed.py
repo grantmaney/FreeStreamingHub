@@ -13,6 +13,7 @@ Safety: the token, the gist link and the list's contents are never printed or lo
 (feed_sync.log in the repo root, git-ignored) records only times, success/failure and sizes.
 """
 import json
+import os
 import subprocess
 import sys
 import time
@@ -151,7 +152,26 @@ def upload(token: str, gist_id: str, file_name: str, content: str) -> None:
             raise RuntimeError(f"GitHub answered {resp.status}")
 
 
+LOCK = ROOT / "feed_sync.lock"
+
+
 def main() -> int:
+    """One sync at a time: the 2-hour task and the game-time task can both call this."""
+    try:
+        if LOCK.exists() and time.time() - LOCK.stat().st_mtime > SYNC_TIMEOUT_S * 2 + 120:
+            LOCK.unlink()  # left behind by a run that was killed
+        fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.close(fd)
+    except FileExistsError:
+        log("skipped: another sync is running")
+        return 0
+    try:
+        return sync_and_upload()
+    finally:
+        LOCK.unlink(missing_ok=True)
+
+
+def sync_and_upload() -> int:
     try:
         props = read_properties()
         token = props.get("GIST_TOKEN", "")

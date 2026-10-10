@@ -1,0 +1,179 @@
+"""
+Game-time stream sync: runs the feed sync while a team you follow is about to play or playing,
+until the stream list has a live link for that game.
+
+Windows Task Scheduler runs this every 10 minutes (with pythonw, so no window). Each run:
+  1. Reads the teams you follow in the TV app (the app writes them to
+     /sdcard/Android/data/com.grant.freestreaminghub/files/followed_teams.txt; read over adb).
+     If the TV is off or unreachable, the last copy (followed_teams_cache.txt) is used.
+  2. Asks ESPN (free, no key) for today's games in every league the app shows.
+  3. If a followed team's game starts within 15 minutes or is live, and the list file has no
+     live link (.m3u8 etc.) for it yet, runs auto_sync_feed.py (sync + upload to the gist).
+     A run is skipped when the list was refreshed in the last 8 minutes.
+Otherwise it exits quietly. The 2-hour sync keeps running as before.
+
+Run by hand to see what it would do:  python scripts/game_time_sync.py --check
+(prints only team names, game times and yes/no; never links or the list's contents).
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_sync_feed as feed  # noqa: E402
+
+ROOT = feed.ROOT
+ADB = r"C:\Dev\Android\Sdk\platform-tools\adb.exe"
+TV = "192.168.1.66:5555"
+TEAMS_ON_TV = "/sdcard/Android/data/com.grant.freestreaminghub/files/followed_teams.txt"
+TEAMS_CACHE = ROOT / "followed_teams_cache.txt"
+
+# Same leagues as the app (data/Sports.kt), with each one's extra scoreboard query.
+LEAGUES = {
+    "football/nfl": "",
+    "baseball/mlb": "",
+    "basketball/nba": "",
+    "hockey/nhl": "",
+    "football/college-football": "groups=80",
+    "basketball/wnba": "",
+    "soccer/usa.1": "",
+    "soccer/eng.1": "",
+}
+BEFORE_START = timedelta(minutes=15)
+LIVE_FOR_AT_MOST = timedelta(hours=4)
+MIN_GAP_S = 8 * 60
+# Same rule as the app's LiveSportsFeed.isDirectMedia: a link to a media file is live.
+MEDIA_EXTENSIONS = (".m3u8", ".m3u", ".mpd", ".mp4", ".ts", ".m4s")
+
+
+def followed_teams() -> list[str]:
+    """From the TV when it answers (and remember them); otherwise the last remembered list."""
+    env = dict(os.environ, ANDROID_USER_HOME=r"C:\Dev\android-user")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        subprocess.run([ADB, "connect", TV], env=env, capture_output=True, timeout=15, creationflags=flags)
+        r = subprocess.run([ADB, "-s", TV, "shell", "cat", TEAMS_ON_TV], env=env, capture_output=True, text=True, timeout=15, creationflags=flags)
+        if r.returncode == 0:
+            TEAMS_CACHE.write_text(r.stdout, encoding="utf-8")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        return [t.strip() for t in TEAMS_CACHE.read_text(encoding="utf-8").splitlines() if t.strip()]
+    except OSError:
+        return []
+
+
+def games_for(teams: set[str]) -> list[dict]:
+    """Today's ESPN games involving any of [teams]: names, nicknames, start time and state."""
+    out = []
+    for path, query in LEAGUES.items():
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard" + (f"?{query}" if query else "")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "HubSports-sync"}), timeout=15) as resp:
+                board = json.load(resp)
+        except Exception:  # noqa: BLE001 - one league failing shouldn't stop the others
+            continue
+        for ev in board.get("events", []):
+            comp = (ev.get("competitions") or [{}])[0]
+            sides = [c.get("team", {}) for c in comp.get("competitors", [])]
+            mine = [s for s in sides if s.get("displayName") in teams]
+            if not mine:
+                continue
+            try:
+                start = datetime.strptime(ev["date"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
+            except (KeyError, ValueError):
+                continue
+            out.append({
+                "team": mine[0]["displayName"],
+                "nicknames": [s.get("shortDisplayName") or s.get("name") or "" for s in sides],
+                "start": start,
+                "state": ev.get("status", {}).get("type", {}).get("state", ""),
+            })
+    return out
+
+
+def in_window(game: dict, now: datetime) -> bool:
+    since_start = now - game["start"]
+    if game["state"] == "in":
+        return since_start < LIVE_FOR_AT_MOST
+    if game["state"] == "pre":
+        return -BEFORE_START <= since_start < LIVE_FOR_AT_MOST
+    return False
+
+
+def live_titles() -> list[str]:
+    """Titles of the list's entries that point at a media file (the app plays these as live)."""
+    try:
+        lines = [l.strip() for l in feed.LIST_FILE.read_text(encoding="utf-8").splitlines() if l.strip()]
+    except OSError:
+        return []
+
+    def is_media(url: str) -> bool:
+        p = url.split("|")[0].split("#")[0].split("?")[0].lower()
+        return p.endswith(MEDIA_EXTENSIONS) or ".m3u8/" in p or ".mpd/" in p
+
+    titles = []
+    if any(l.upper().startswith("#EXTINF") for l in lines):
+        title = None
+        for l in lines:
+            if l.upper().startswith("#EXTINF"):
+                title = l.split(",", 1)[1] if "," in l else ""
+            elif not l.startswith("#"):
+                if title is not None and is_media(l):
+                    titles.append(title)
+                title = None
+    else:
+        for l in lines:
+            if l.startswith("#"):
+                continue
+            parts = [p.strip() for p in l.split("|")]
+            url_at = next((i for i, p in enumerate(parts) if p.lower().startswith(("https://", "http://"))), -1)
+            if url_at >= 2 and is_media("|".join(parts[url_at:])):
+                titles.append(parts[1])
+    return titles
+
+
+def has_stream(game: dict, titles: list[str]) -> bool:
+    names = [n.lower() for n in game["nicknames"] if n]
+    return any(any(n in t.lower() for n in names) for t in titles)
+
+
+def main() -> int:
+    check_only = "--check" in sys.argv
+    teams = followed_teams()
+    if check_only:
+        print(f"followed teams: {len(teams)} ({', '.join(teams) or 'none'})")
+    if not teams:
+        return 0
+    now = datetime.now(timezone.utc)
+    games = games_for(set(teams))
+    titles = live_titles()
+    waiting = []
+    for g in games:
+        live_link = has_stream(g, titles)
+        window = in_window(g, now)
+        if check_only:
+            local = g["start"].astimezone().strftime("%a %I:%M %p")
+            print(f"  {g['team']}: {local}, state={g['state']}, game-time window={'yes' if window else 'no'}, live link in list={'yes' if live_link else 'no'}")
+        if window and not live_link:
+            waiting.append(g["team"])
+    if not waiting:
+        if check_only:
+            print("nothing to do")
+        return 0
+    if check_only:
+        print(f"would sync now for: {', '.join(waiting)}")
+        return 0
+    if time.time() - feed.list_mtime() < MIN_GAP_S:
+        return 0  # just refreshed (by this or the 2-hour task); try again next run
+    feed.log(f"game-time sync for {', '.join(waiting)}")
+    return feed.main()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

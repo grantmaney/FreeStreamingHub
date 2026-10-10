@@ -1,6 +1,7 @@
 package com.grant.freestreaminghub
 
 import android.app.Application
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,17 @@ class HubApp : Application() {
             settings.prefs.collect {
                 SoundFx.enabled = it.uiSounds
                 SoundFx.theme = it.theme
+            }
+        }
+        // Followed teams, one per line, in the app's own folder on shared storage
+        // (/sdcard/Android/data/<package>/files). The PC's game-time feed sync reads it over adb
+        // to know when your teams play. Team names only; no permission needed.
+        appScope.launch {
+            settings.favoriteTeams.collect { teams ->
+                runCatching {
+                    val dir = getExternalFilesDir(null) ?: return@runCatching
+                    File(dir, "followed_teams.txt").writeText(teams.sorted().joinToString("\n"))
+                }
             }
         }
     }

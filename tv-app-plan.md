@@ -84,6 +84,7 @@ Each phase ends with something that works, checked on the emulator during develo
 - **Current phase:** Hub Sports (sports-only app, installed on the TV 2026-10-08). Movies & TV live in **Hub Movies** (`C:\Dev\projects\HubMovies`, private repo grantmaney/HubMovies, PC only).
 - **Next step:** Grant tries the themes (emulator now; on the TV when he asks for an install).
 - **Done (latest first):**
+  - Game-time stream sync (2026-10-09): task "FreeStreamingHub game-time sync" runs scripts/game_time_sync.py every 10 min; when a followed team's game starts within 15 min or is live and the list has no live link for it, it runs the normal sync (lock keeps runs from overlapping). Followed teams come from the TV app (it writes /sdcard/Android/data/com.grant.freestreaminghub/files/followed_teams.txt; read over adb, cached in followed_teams_cache.txt). Manual sync: double-click scripts/sync_now.cmd. Dry run: python scripts/game_time_sync.py --check
   - Themes (2026-10-09): Settings → Theme with Default, Stardew Valley (dusk farm with fireflies, pixel headings, chiptune sounds) and Star Wars (twinkling starfield and ringed planet, Orbitron, synth sounds). Looks and sounds only; numbers and sentences stay in a readable font. Fonts are OFL (licenses/); sounds are original, made by scripts/make_theme_sounds.py
   - Settings: Left from the team grid goes back to the menu; Picks: "All" market view; feed scraper runs headless (2026-10-08/09)
   - Hub Sports redesign (2026-10-08, 1216f1c …): top bar Today · Scores · Picks · Watch · Settings. Today = live, top picks, your teams, later today, coming up, finals. Scores = league chips + date strip (yesterday..+6 days), college Top 25/FBS. Picks = betting board (line, lean + reasons, best price per book, chance to win; spread/total/moneyline; strongest lean or by time). Watch = stream-list status, Multi-View, live streams (OK plays), not-up-yet, other streams. Settings = teams, display & sound, about. Fixed: cancelled loads wiped Top picks after opening a game
@@ -140,6 +141,8 @@ Each phase ends with something that works, checked on the emulator during develo
   - STREAMING_API_KEY (+ STREAMING_API_SOURCE=rapidapi if from RapidAPI) for exact movie/episode Play links
   - SPORTS_STREAM_FEED_URL: playlist URL for the Live streams rows (must be https://; Android blocks plain http)
 - **Open issues:**
+  - After an upload the app can take up to ~10 min to see the new list (GitHub caches the gist link for 5 min; the app re-reads every 5 min)
+  - The TV app writes the followed-teams file only from the build after 3e1bd3e; until that build is on the TV, the PC uses its cached list (seeded with Anaheim Ducks)
   - Pick sources are public web pages (CBS, Covers); if a site changes its layout, that source disappears until its parser is updated (BettingParserTest shows which). Action Network's public-betting % is paywalled, so bettor % comes from Covers contest players. NBA picks are thin in preseason
   - The feed's live MLB stream answered HTTP 403 (its server refused the request) in Multi-View on 2026-10-07; the single-stream player makes the same request, so it likely fails there too (not tested)
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
