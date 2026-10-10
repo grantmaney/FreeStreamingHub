@@ -36,7 +36,7 @@ import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.Sports
-import com.grant.freestreaminghub.data.findStream
+import com.grant.freestreaminghub.data.gameForStream
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.Team
 import com.grant.freestreaminghub.ui.theme.Hub
@@ -150,7 +150,7 @@ internal fun channelApp(channel: String): String? {
 internal fun rememberGameFor(event: LiveEvent): Game? {
     val game by produceState<Game?>(null, event.id) {
         while (true) {
-            value = Sports.games().firstOrNull { it.findStream(listOf(event)) != null }
+            value = gameForStream(event, Sports.games())
             delay(if (value?.state == GameState.Live) 15_000 else 60_000)
         }
     }

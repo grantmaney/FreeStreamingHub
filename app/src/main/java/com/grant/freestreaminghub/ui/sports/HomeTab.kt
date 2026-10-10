@@ -129,12 +129,13 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                 }
             }
         }
-        // Feed streams that didn't match a game (OK plays one, or re-checks a placeholder).
-        val others = if (picking) board.otherStreams.filter { it.isBroadcast } else board.otherStreams
+        // Playable feed streams that didn't match a game. Unmatched placeholders (no link yet)
+        // stay hidden: there's nothing to play, and Refresh streams re-checks the list.
+        val others = board.otherStreams.filter { it.isBroadcast }
         if (others.isNotEmpty()) {
             item(key = "other") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionTitle("More live streams", Modifier.padding(start = 56.dp), subtitle = "In your list but not matched to a game")
+                    SectionTitle("More live streams", Modifier.padding(start = 56.dp), subtitle = "Playable, but not matched to a game on the schedule")
                     LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         items(others, key = { it.id }) { e ->
                             StreamCard(e, pickNumber = if (picking) state.picked.indexOf(e.id) else null, modifier = Modifier.rememberFocus("o-${e.id}", focusMemory)) {

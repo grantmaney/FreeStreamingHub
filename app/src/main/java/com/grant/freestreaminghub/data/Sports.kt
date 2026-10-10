@@ -556,19 +556,70 @@ object Sports {
  * nickname like "Padres" or full name), in this league or an unlabeled category. Live
  * broadcasts are preferred over placeholders.
  */
-fun Game.findStream(events: List<LiveEvent>): LiveEvent? {
-    fun keys(t: Team) = listOf(t.name, t.shortName, t.name.substringAfterLast(' '))
-        .map { it.lowercase().trim() }.filter { it.length >= 4 }.distinct()
-    val awayKeys = keys(away)
-    val homeKeys = keys(home)
-    return events
-        .filter { e -> league.matches(e.category) || e.category.equals("Live", true) || League.entries.none { it.matches(e.category) } }
-        .filter { e ->
-            val t = e.title.lowercase()
-            awayKeys.any { it in t } && homeKeys.any { it in t }
-        }
-        .maxByOrNull { if (it.isBroadcast) 1 else 0 }
+/** This game's stream from the feed, or null. Pass the day's [board] so one-team matches can be checked against every other team playing. */
+fun Game.findStream(events: List<LiveEvent>, board: List<Game> = listOf(this)): LiveEvent? =
+    matchStreams(if (board.any { it.league == league && it.id == id }) board else board + this, events)[league to id]
+
+/** The game a stream is showing, from [board], or null. */
+fun gameForStream(event: LiveEvent, board: List<Game>): Game? {
+    val key = matchStreams(board, listOf(event)).entries.firstOrNull { it.value != null }?.key ?: return null
+    return board.firstOrNull { it.league to it.id == key }
 }
+
+/**
+ * Pairs games with streams from the feed (league to id → stream; games without one are left out).
+ *
+ * A stream belongs to a game when its category fits the league (or is "Live" or unknown) and:
+ *  1. its title names both teams, or
+ *  2. it names one team by a name no other team on [games] uses. A team plays once a day, so
+ *     "Sacramento State vs BGSU" is still the Sacramento State game even though "BGSU" isn't a
+ *     name ESPN uses. Shared names ("State", "Tigers") never count on their own.
+ * Names are compared as whole words, ignoring case and punctuation, with "St" read as "State"
+ * and "&" as "and". When a game has several streams, a playable one wins, then one naming both
+ * teams.
+ */
+fun matchStreams(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, String>, LiveEvent> {
+    val teamKeys = games.flatMap { g -> g.teams.map { (g.league to it.id) to it } }.distinctBy { it.first }
+        .associate { (id, team) -> id to team.nameKeys() }
+    // Which teams use each name today; a name used by one team only identifies that team.
+    val owners = mutableMapOf<String, MutableSet<Pair<League, String>>>()
+    teamKeys.forEach { (id, keys) -> keys.forEach { owners.getOrPut(it) { mutableSetOf() } += id } }
+
+    // For each game: (stream, matched by both teams).
+    val found = mutableMapOf<Pair<League, String>, MutableList<Pair<LiveEvent, Boolean>>>()
+    for (e in events) {
+        val title = normName(e.title)
+        val fits = games.filter { g -> g.league.matches(e.category) || e.category.equals("Live", true) || League.entries.none { it.matches(e.category) } }
+        fun named(g: Game, t: Team, uniqueOnly: Boolean): Boolean {
+            // A name both teams share (Auburn and LSU are both "Tigers") identifies neither.
+            val opponent = g.teams.firstOrNull { it.id != t.id }?.let { teamKeys[g.league to it.id] }.orEmpty()
+            return teamKeys[g.league to t.id].orEmpty()
+                .any { k -> k in title && k !in opponent && (!uniqueOnly || owners[k]?.size == 1) }
+        }
+        val both = fits.filter { g -> g.teams.all { named(g, it, uniqueOnly = false) } }
+        val candidates = both.ifEmpty { fits.filter { g -> g.teams.any { named(g, it, uniqueOnly = true) } } }
+        // One stream shows one game: if a team is on the board twice (today and tomorrow), the
+        // live one, else the next one to start.
+        val game = candidates.minWithOrNull(
+            compareBy<Game>({ if (it.state == GameState.Live) 0 else if (it.state == GameState.Upcoming) 1 else 2 }, { it.start }),
+        ) ?: continue
+        found.getOrPut(game.league to game.id) { mutableListOf() } += e to both.isNotEmpty()
+    }
+    return found.mapValues { (_, list) ->
+        list.maxBy { (e, both) -> (if (e.isBroadcast) 2 else 0) + (if (both) 1 else 0) }.first
+    }
+}
+
+private val stateWord = Regex("""\bst\b\.?""")
+private val notAlnum = Regex("[^a-z0-9]+")
+
+/** " sacramento state hornets " style: lower case, words only, padded so `" key "` finds whole words. */
+private fun normName(s: String): String =
+    " " + s.lowercase().replace("&", " and ").replace(stateWord, "state").replace(notAlnum, " ").trim() + " "
+
+/** A team's names for matching: full ("Indiana Hoosiers"), short ("Indiana"), nickname ("Hoosiers"). */
+private fun Team.nameKeys(): Set<String> =
+    listOf(name, shortName, name.substringAfterLast(' ')).map(::normName).filter { it.trim().length >= 3 }.toSet()
 
 // ---- Small helpers for reading ESPN's JSON without a schema ----
 

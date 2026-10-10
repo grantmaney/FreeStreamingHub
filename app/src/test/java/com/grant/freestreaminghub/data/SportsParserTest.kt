@@ -100,4 +100,29 @@ class SportsParserTest {
         val both = listOf(ev("Dodgers @ Braves", "MLB", "https://site.example/page"), ev("Dodgers vs Braves", "Live"))
         assertEquals("Dodgers vs Braves", g.findStream(both)?.title)
     }
+
+    @Test
+    fun oneUniquelyNamedTeamIsEnough() {
+        val json = board(
+            """
+            {"id":"1","date":"2026-10-10T16:00Z","status":{"type":{"state":"in","shortDetail":"1st"}},
+             "competitions":[{"competitors":[${team("16", "Sacramento State Hornets", "Sacramento St", "SAC", "away", "3")},${team("189", "Bowling Green Falcons", "Bowling Green", "BGSU", "home", "0")}]}]},
+            {"id":"2","date":"2026-10-10T16:00Z","status":{"type":{"state":"in","shortDetail":"1st"}},
+             "competitions":[{"competitors":[${team("84", "Indiana Hoosiers", "Indiana", "IU", "away", "0")},${team("158", "Nebraska Cornhuskers", "Nebraska", "NEB", "home", "0")}]}]},
+            {"id":"3","date":"2026-10-10T16:00Z","status":{"type":{"state":"in","shortDetail":"1st"}},
+             "competitions":[{"competitors":[${team("2", "Auburn Tigers", "Auburn", "AUB", "away", "0")},${team("99", "LSU Tigers", "LSU", "LSU", "home", "0")}]}]}
+            """,
+        )
+        val games = Sports.parseBoard(json, League.CFB)
+        fun ev(title: String) = LiveEvent(title.hashCode().toString(), title, "College Football", "https://cdn.example/${title.hashCode()}.m3u8", null, isBroadcast = true)
+        val streams = listOf(
+            ev("Sacramento State vs BGSU"),   // "St" read as "State"; BGSU isn't an ESPN name: one team is enough
+            ev("IU Hoosiers @ Huskers"),      // "Hoosiers" is unique today
+            ev("Tigers vs Wildcats"),         // only a shared nickname ("Tigers"): no match
+        )
+        val m = matchStreams(games, streams)
+        assertEquals("Sacramento State vs BGSU", m[League.CFB to "1"]?.title)
+        assertEquals("IU Hoosiers @ Huskers", m[League.CFB to "2"]?.title)
+        assertNull(m[League.CFB to "3"])
+    }
 }

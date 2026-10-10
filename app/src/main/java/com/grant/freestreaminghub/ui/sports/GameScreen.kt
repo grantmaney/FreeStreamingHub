@@ -138,7 +138,7 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
                 val events = (LiveSportsFeedRepository.events() as? LiveFeedResult.Loaded)?.events.orEmpty()
                 val game = _state.value.game
                 // A stream still listed after the game ended is stale: don't offer it.
-                if (game != null) _state.update { it.copy(stream = game.takeIf { g -> g.state != GameState.Final }?.findStream(events)) }
+                if (game != null) _state.update { it.copy(stream = game.takeIf { g -> g.state != GameState.Final }?.findStream(events, Sports.games())) }
                 // Fast at first (the game may still be loading), then every 2 minutes.
                 delay(if (game == null) 2_000 else 120_000)
             }

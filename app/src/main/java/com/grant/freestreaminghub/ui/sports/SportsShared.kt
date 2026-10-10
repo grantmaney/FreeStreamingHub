@@ -66,7 +66,7 @@ import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.MediaDataSources
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.Team
-import com.grant.freestreaminghub.data.findStream
+import com.grant.freestreaminghub.data.matchStreams
 import com.grant.freestreaminghub.data.Betting
 import com.grant.freestreaminghub.data.GamePicks
 import com.grant.freestreaminghub.data.Lean
@@ -296,7 +296,11 @@ fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean,
             )
     }
     val allStreams = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
-    val matched = remember(games, allStreams) { games.associate { g -> (g.league to g.id) to g.findStream(allStreams) } }
+    // Matched against every game on the board (not just this tab's league), so a name shared
+    // with a team in another sport isn't mistaken for a one-team match.
+    val matched: Map<Pair<League, String>, LiveEvent?> = remember(state.games, allStreams, league) {
+        matchStreams(state.games, allStreams).filterKeys { (l, _) -> league == null || l == league }
+    }
     // A stream still listed for a game that's over is stale: don't offer it.
     val streamFor = remember(matched, games) {
         val finals = games.filter { it.state == GameState.Final }.map { it.league to it.id }.toSet()
