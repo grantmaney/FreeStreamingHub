@@ -30,6 +30,7 @@ import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveFeedResult
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SectionTitle
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
@@ -88,8 +89,11 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         item(key = "status") {
             Column(Modifier.padding(horizontal = 56.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FeedStatus(state.streams, playable, board.allStreams.size)
-                if (playable >= 2 || picking) {
-                    MultiViewBar(
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!picking && state.streams != LiveFeedResult.NotConfigured) {
+                        SecondaryButton(if (state.streamsChecking) "Checking…" else "↻  Refresh streams", { viewModel.refreshStreams() })
+                    }
+                    if (playable >= 2 || picking) MultiViewBar(
                         picking = picking,
                         pickedCount = state.picked.size,
                         onStart = { viewModel.setPicking(true) },
@@ -208,7 +212,11 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
     }
 }
 
-/** "Stream list checked 12 min ago · 6 of 10 playable" (or why there's no list). */
+/**
+ * "Stream list updated 9:11 AM (2 min ago) · 6 of 10 playable": when your PC last uploaded the
+ * list, so you can see a sync from the phone or the PC has landed. Falls back to when the TV
+ * last checked, if the update time isn't known.
+ */
 @Composable
 private fun FeedStatus(result: LiveFeedResult?, playable: Int, total: Int) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -223,17 +231,23 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, total: Int) {
         LiveFeedResult.NotConfigured -> "No stream list set up (SPORTS_STREAM_FEED_URL)."
         is LiveFeedResult.Failed -> "Stream list: ${result.message}"
         is LiveFeedResult.Loaded -> {
-            val at = LiveSportsFeedRepository.lastFetchedAt
-            val mins = if (at > 0) ((now - at) / 60_000).coerceAtLeast(0) else null
+            val updated = LiveSportsFeedRepository.listUpdatedAt
+            val checked = LiveSportsFeedRepository.lastFetchedAt
+            fun ago(at: Long) = ((now - at) / 60_000).coerceAtLeast(0).let { if (it < 1) "just now" else if (it < 120) "$it min ago" else "${it / 60} h ago" }
             listOfNotNull(
-                mins?.let { if (it < 1) "Stream list checked just now" else "Stream list checked $it min ago" },
+                when {
+                    updated > 0 -> "Stream list updated " + java.time.Instant.ofEpochMilli(updated).atZone(java.time.ZoneId.systemDefault())
+                        .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")) + " (" + ago(updated) + ")"
+                    checked > 0 -> "Stream list checked " + ago(checked)
+                    else -> null
+                },
                 "$playable of $total playable",
             ).joinToString("  ·  ")
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (playable > 0) {
-            LivePill("$playable STREAMS")
+            LivePill(if (playable == 1) "1 STREAM" else "$playable STREAMS")
             Spacer(Modifier.width(14.dp))
         }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim)

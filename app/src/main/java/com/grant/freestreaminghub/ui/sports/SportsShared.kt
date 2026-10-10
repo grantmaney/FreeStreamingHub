@@ -104,6 +104,8 @@ data class SportsUiState(
     val updatedAt: Long = 0,
     /** Live streams from SPORTS_STREAM_FEED_URL; null until the first fetch finishes. */
     val streams: LiveFeedResult? = null,
+    /** True while Refresh is re-reading the stream list. */
+    val streamsChecking: Boolean = false,
     /** Multi-View pick mode: OK on a card with a live stream adds it to [picked] instead of opening it. */
     val picking: Boolean = false,
     /** Stream ids picked for Multi-View, in the order they were picked (that's their box order). */
@@ -138,13 +140,13 @@ class SportsViewModel : ViewModel() {
                 delay(if (_state.value.games.any { it.state == GameState.Live }) 15_000 else 60_000)
             }
         }
-        // The stream feed changes less often: every 5 minutes, in its own loop so a slow feed
-        // never holds up the scores.
+        // The stream list: every 2 minutes, in its own loop so a slow feed never holds up the
+        // scores. A sync from the PC or the phone shows up within about 2-3 minutes.
         launch {
             while (true) {
                 loadStreams(force = _state.value.streams != null)
                 if (_state.value.streams is LiveFeedResult.NotConfigured) break
-                delay(5 * 60_000)
+                delay(2 * 60_000)
             }
         }
         // Lines and picks for games that haven't finished, in the next day and a half. Lines are
@@ -221,9 +223,17 @@ class SportsViewModel : ViewModel() {
         _state.update { it.copy(streams = result, picked = it.picked.filter { id -> id in liveIds }) }
     }
 
-    /** OK on a placeholder: check the feed again now, in case its stream has gone live. */
+    /** Refresh (or OK on a placeholder): read the stream list again now. */
     fun refreshStreams() {
-        viewModelScope.launch { loadStreams(force = true) }
+        if (_state.value.streamsChecking) return
+        viewModelScope.launch {
+            _state.update { it.copy(streamsChecking = true) }
+            try {
+                loadStreams(force = true)
+            } finally {
+                _state.update { it.copy(streamsChecking = false) }
+            }
+        }
     }
 
     fun toggleFavorite(team: String) {

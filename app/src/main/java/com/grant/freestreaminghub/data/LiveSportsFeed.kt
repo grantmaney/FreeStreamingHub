@@ -5,6 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -67,8 +72,8 @@ object LiveSportsFeedRepository {
             .build()
     }
 
-    /** Re-fetch at most every 2 minutes; the page itself asks every 5. */
-    private const val CACHE_MS = 2 * 60_000L
+    /** Re-fetch at most every minute; Home asks every 2 minutes, or right away on Refresh. */
+    private const val CACHE_MS = 60_000L
     /** Feeds are small text files; anything bigger than this is not a playlist. */
     private const val MAX_BYTES = 2L * 1024 * 1024
 
@@ -78,6 +83,25 @@ object LiveSportsFeedRepository {
 
     /** When the stream list was last downloaded successfully (0 = never). */
     val lastFetchedAt: Long get() = cachedAt
+
+    /**
+     * When the list itself last changed (the PC's last upload to the gist), in epoch ms; 0 when
+     * unknown (not a gist, or read through the plain link). Home shows it so you can tell a sync
+     * from your phone or PC has landed.
+     */
+    @Volatile var listUpdatedAt: Long = 0L
+        private set
+
+    /**
+     * A gist feed (gist.githubusercontent.com/<user>/<id>/raw/.../<file>) is read through
+     * GitHub's API instead of the plain link: the plain link can be up to 5 minutes stale, the
+     * API about a minute, and it says when the gist last changed. No key is needed (GitHub
+     * allows 60 such reads an hour per home connection); if it refuses, the plain link is used.
+     */
+    private val gist: Pair<String, String>? = run {
+        val parts = feedUrl.substringBefore('?').trimEnd('/').split('/')
+        if (parts.size >= 7 && parts[2].contains("gist.githubusercontent.com") && parts[5] == "raw") parts[4] to parts.last() else null
+    }
 
     /** The events, from cache when fresh. [force] skips the cache (pull-to-refresh style). */
     suspend fun events(force: Boolean = false): LiveFeedResult {
@@ -114,8 +138,28 @@ object LiveSportsFeedRepository {
     /** Looks up an event from the last fetch (the player screen uses this). */
     fun find(id: String): LiveEvent? = cached.firstOrNull { it.id == id }
 
-    private suspend fun download(): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(feedUrl).header("Accept", "*/*").build()
+    private suspend fun download(): String {
+        gist?.let { (id, file) ->
+            runCatching { return fromGistApi(id, file) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+        return fromUrl(feedUrl)
+    }
+
+    private suspend fun fromGistApi(id: String, file: String): String = withContext(Dispatchers.IO) {
+        val body = fromUrl("https://api.github.com/gists/$id", accept = "application/vnd.github+json")
+        val root = Json.parseToJsonElement(body).jsonObject
+        val entry = root["files"]?.jsonObject?.get(file)?.jsonObject ?: throw IOException("file not in gist")
+        // Very large files come back cut short; the plain link has all of it.
+        if (entry["truncated"]?.jsonPrimitive?.booleanOrNull == true) throw IOException("truncated")
+        val content = entry["content"]?.jsonPrimitive?.contentOrNull ?: throw IOException("no content")
+        root["updated_at"]?.jsonPrimitive?.contentOrNull?.let { at ->
+            runCatching { listUpdatedAt = java.time.Instant.parse(at).toEpochMilli() }
+        }
+        content
+    }
+
+    private suspend fun fromUrl(url: String, accept: String = "*/*"): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url).header("Accept", accept).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw FeedHttpException(response.code)
             val body = response.body
