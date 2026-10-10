@@ -116,6 +116,8 @@ data class SportsUiState(
     val day: LocalDate? = null,
     /** Games on [day], once loaded. */
     val dayGames: List<Game>? = null,
+    /** Schedule tab: each coming day's games (tomorrow on), filled in one day at a time. */
+    val week: Map<LocalDate, List<Game>> = emptyMap(),
 )
 
 class SportsViewModel : ViewModel() {
@@ -188,6 +190,23 @@ class SportsViewModel : ViewModel() {
             if (_state.value.day == d) _state.update { it.copy(dayGames = games) }
         }
     }
+
+    /**
+     * Schedule tab: loads the next six days (after today) one day at a time, so the first days
+     * show up quickly. Each day is cached 10 minutes by [Sports.gamesOn], so reopening is instant.
+     */
+    fun loadWeek() {
+        if (weekJob?.isActive == true) return
+        weekJob = viewModelScope.launch {
+            val today = LocalDate.now()
+            for (i in 1..6L) {
+                val d = today.plusDays(i)
+                val games = Sports.gamesOn(d)
+                _state.update { it.copy(week = it.week.filterKeys { k -> k.isAfter(today) } + (d to games)) }
+            }
+        }
+    }
+    private var weekJob: kotlinx.coroutines.Job? = null
 
     private suspend fun refresh() {
         val games = Sports.games()
@@ -388,6 +407,7 @@ internal fun GameCard(
                     when {
                         picked -> Badge("✓  BOX ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
                         stream?.isBroadcast == true -> Badge("▶ STREAM", color = Hub.Text, textColor = Hub.Ink)
+                        stream != null && g.state == GameState.Live -> Badge("STREAM SOON", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                         showLeague -> Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     }
                 }
@@ -549,32 +569,22 @@ internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifie
 }
 
 /**
- * The Multi-View controls under the league chips. Off: a "Multi-View" button. Picking:
- * "Watch N together" (from 2 picks), Cancel, and how many are picked.
+ * The Multi-View controls at the top of Home. Off: a "Multi-View" button. Picking: Cancel,
+ * "Watch N together" (from 2 picks), and how many are picked.
  */
 @Composable
 internal fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit, onCancel: () -> Unit, onWatch: () -> Unit) {
-    // The buttons swap when pick mode turns on or off; keep focus on the bar's first button
-    // so it doesn't jump back to the league chips.
-    val first = remember { FocusRequester() }
-    var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(picking) {
-        if (settled) runCatching { first.requestFocus() }
-        settled = true
-    }
+    // The first button is the same button in both modes (only its label and action change), so
+    // the focus stays on it when pick mode turns on or off. Swapping in a different button left
+    // nothing focused for a moment, and the TV moved focus to the top bar (which switches tabs).
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!picking) {
-            SecondaryButton("⊞  Multi-View", onStart, Modifier.focusRequester(first))
-            Text("Watch 2 to 4 live streams at once", style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint)
-        } else {
-            if (pickedCount >= 2) PrimaryButton("Watch $pickedCount together", onWatch, Modifier.focusRequester(first))
-            SecondaryButton("Cancel", onCancel, if (pickedCount >= 2) Modifier else Modifier.focusRequester(first))
-            Text(
-                "Pick up to ${MediaDataSources.MAX_MULTI_VIEW} games with a ▶ stream  ·  $pickedCount picked",
-                style = MaterialTheme.typography.bodySmall,
-                color = Hub.TextDim,
-            )
-        }
+        SecondaryButton(if (picking) "Cancel" else "⊞  Multi-View", if (picking) onCancel else onStart)
+        if (picking && pickedCount >= 2) PrimaryButton("Watch $pickedCount together", onWatch)
+        Text(
+            if (picking) "Pick up to ${MediaDataSources.MAX_MULTI_VIEW} games with a ▶ stream  ·  $pickedCount picked" else "Watch 2 to 4 live streams at once",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (picking) Hub.TextDim else Hub.TextFaint,
+        )
     }
 }
 

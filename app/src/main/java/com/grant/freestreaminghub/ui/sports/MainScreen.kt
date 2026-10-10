@@ -18,7 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
@@ -39,14 +42,16 @@ import com.grant.freestreaminghub.ui.settings.SettingsScreen
 import com.grant.freestreaminghub.ui.theme.Hub
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String) { Today("Today"), Scores("Scores"), Picks("Picks"), Watch("Watch"), Settings("Settings") }
+enum class Tab(val label: String) { Home("Home"), Scores("Scores"), Picks("Picks"), Schedule("Schedule"), Settings("Settings") }
 
 /**
- * Hub Sports' main screen: a top bar (Today · Scores · Picks · Watch · Settings, the live-game
+ * Hub Sports' main screen: a top bar (Home · Scores · Picks · Schedule · Settings, the live-game
  * count, a clock) over the chosen tab. Moving along the bar switches tabs, like Google TV's own
  * bar. All tabs share one [SportsViewModel], so switching is instant and nothing loads twice.
  *
- * Back: from a tab's content, back up to the bar; from another tab, to Today; from Today, out.
+ * Back: from a tab's content, back up to the bar; from another tab, to Home; from Home, out.
+ * Up from the top of a tab's content always lands on that tab in the bar (not whichever bar item
+ * happens to be closest, which would switch tabs).
  */
 @Composable
 fun MainScreen(
@@ -60,22 +65,22 @@ fun MainScreen(
     LaunchedEffect(viewModel) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() } }
     val state by viewModel.state.collectAsStateWithLifecycle()
 
-    var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val navFocus = remember { Tab.entries.associateWith { FocusRequester() } }
     var barHasFocus by remember { mutableStateOf(false) }
-    // First open: start on the bar's Today item.
+    // First open: start on the bar's Home item.
     var started by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!started) {
-            runCatching { navFocus.getValue(Tab.Today).requestFocus() }
+            runCatching { navFocus.getValue(Tab.Home).requestFocus() }
             started = true
         }
     }
 
     BackHandler(enabled = !barHasFocus && !state.picking) { runCatching { navFocus.getValue(tab).requestFocus() } }
-    BackHandler(enabled = barHasFocus && tab != Tab.Today) {
-        tab = Tab.Today
-        runCatching { navFocus.getValue(Tab.Today).requestFocus() }
+    BackHandler(enabled = barHasFocus && tab != Tab.Home) {
+        tab = Tab.Home
+        runCatching { navFocus.getValue(Tab.Home).requestFocus() }
     }
 
     val liveCount = state.games.count { it.state == GameState.Live }
@@ -108,12 +113,22 @@ fun MainScreen(
                 }
                 Clock()
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .focusProperties {
+                        onExit = {
+                            if (requestedFocusDirection == FocusDirection.Up && navFocus.getValue(tab).requestFocus()) cancelFocusChange()
+                        }
+                    }
+                    .focusGroup(),
+            ) {
                 when (tab) {
-                    Tab.Today -> TodayTab(viewModel, onGame)
+                    Tab.Home -> HomeTab(viewModel, onGame, onPlayStream, onMultiView)
                     Tab.Scores -> ScoresTab(viewModel, onGame)
                     Tab.Picks -> PicksTab(viewModel, onGame)
-                    Tab.Watch -> WatchTab(viewModel, onGame, onPlayStream, onMultiView)
+                    Tab.Schedule -> ScheduleTab(viewModel, onGame)
                     Tab.Settings -> SettingsScreen()
                 }
             }
