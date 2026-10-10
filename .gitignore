@@ -19,3 +19,4 @@ local.properties
 __pycache__/
 /followed_teams_cache.txt
 /feed_sync.lock
+/phone_sync_topic.txt
