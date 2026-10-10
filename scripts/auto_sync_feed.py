@@ -104,7 +104,10 @@ def list_mtime() -> float:
 
 
 def run_sync() -> bool:
-    """Headless first (no window); a normal run only if that fails or doesn't write a new list."""
+    """Headless first (no window); a normal run only if that fails or doesn't write a new list.
+    With --visible, only the normal run (a browser window opens, like running the script by hand)."""
+    if "--visible" in sys.argv:
+        return run_once(headless=False)
     before = list_mtime()
     if run_once(headless=True) and list_mtime() > before and list_lines() > 0:
         return True
