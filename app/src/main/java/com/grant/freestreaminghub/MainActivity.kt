@@ -30,7 +30,14 @@ class MainActivity : ComponentActivity() {
             val loaded by HubApp.settings.prefs.collectAsStateWithLifecycle(null)
             val prefs = loaded ?: return@setContent
             // Theme (Settings): colors, background, font and sounds.
-            if (Hub.theme != prefs.theme) Hub.apply(prefs.theme)
+            val team = prefs.teamTheme.takeIf { prefs.theme == com.grant.freestreaminghub.data.ThemeId.Team }
+            if (Hub.theme != prefs.theme || Hub.team != team) Hub.apply(prefs.theme, team)
+            // Load every theme font in the background at start-up, so switching themes never
+            // waits on a font file (that wait froze the TV for seconds the first time).
+            val fonts = androidx.compose.ui.platform.LocalFontFamilyResolver.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                com.grant.freestreaminghub.ui.theme.AllThemeFonts.forEach { runCatching { fonts.preload(it) } }
+            }
             // Display size (Settings): scale the whole UI by shrinking dp.
             val base = LocalDensity.current
             val scale = prefs.displaySize.scale

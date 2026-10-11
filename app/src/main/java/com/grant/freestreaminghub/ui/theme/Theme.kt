@@ -28,7 +28,7 @@ fun FreeStreamingHubTheme(content: @Composable () -> Unit) {
         border = Hub.Line,
     )
     // Rebuilt only when the theme changes.
-    val typography = androidx.compose.runtime.remember(Hub.theme) { typographyFor(Hub.theme) }
+    val typography = androidx.compose.runtime.remember(Hub.theme, Hub.team?.league) { typographyFor(Hub.theme, Hub.team?.league) }
     MaterialTheme(colorScheme = colors, typography = typography) {
         CompositionLocalProvider(
             LocalTextStyle provides TextStyle(fontFamily = Hub.Body),

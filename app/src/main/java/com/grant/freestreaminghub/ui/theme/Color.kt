@@ -6,7 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import com.grant.freestreaminghub.data.TeamThemeSpec
 import com.grant.freestreaminghub.data.ThemeId
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * One theme's colors. The names are roles, so every screen recolors without changes.
@@ -29,14 +32,21 @@ data class Palette(
     val mint: Color,         // = accent: selected, leans
     val gold: Color,         // = accent: followed-team stars, score flashes
     val red: Color,          // Live
+    /** Section titles. Usually [text]; Star Wars uses crawl yellow. */
+    val heading: Color = text,
+    /** A light theme (Stardew's parchment): dark text on light surfaces. */
+    val light: Boolean = false,
 )
 
-private fun palette(ink: Long, surface: Long, surfaceHigh: Long, line: Long, text: Long, textDim: Long, textFaint: Long, accent: Long, data2: Long, live: Long) =
-    Palette(
-        ink = Color(ink), surface = Color(surface), surfaceHigh = Color(surfaceHigh), line = Color(line),
-        text = Color(text), textDim = Color(textDim), textFaint = Color(textFaint),
-        violet = Color(accent), cyan = Color(data2), mint = Color(accent), gold = Color(accent), red = Color(live),
-    )
+private fun palette(
+    ink: Long, surface: Long, surfaceHigh: Long, line: Long, text: Long, textDim: Long, textFaint: Long,
+    accent: Long, data2: Long, live: Long, heading: Long = text, light: Boolean = false,
+) = Palette(
+    ink = Color(ink), surface = Color(surface), surfaceHigh = Color(surfaceHigh), line = Color(line),
+    text = Color(text), textDim = Color(textDim), textFaint = Color(textFaint),
+    violet = Color(accent), cyan = Color(data2), mint = Color(accent), gold = Color(accent), red = Color(live),
+    heading = Color(heading), light = light,
+)
 
 /**
  * Default, "night game": cool charcoal like a stadium after dark, and one accent, the warm amber
@@ -48,32 +58,71 @@ val DefaultPalette = palette(
     accent = 0xFFEFB24E, data2 = 0xFF7FA6D6, live = 0xFFEF4B3F,
 )
 
-/** Stardew Valley (inspired): dark wood and soil, parchment text, one leafy green accent. */
+/**
+ * Stardew Valley (inspired): a bright day on the farm. Light theme, like the game's menus:
+ * cream parchment panels in wooden frames, dark-brown text, one leafy green accent.
+ */
 val StardewPalette = palette(
-    ink = 0xFF1A120B, surface = 0xFF2B1D12, surfaceHigh = 0xFF3B2A1A, line = 0xFF4F3824,
-    text = 0xFFFFF1D6, textDim = 0xFFDCC7A5, textFaint = 0xFFAA9474,
-    accent = 0xFF9BC85E, data2 = 0xFFE0A84A, live = 0xFFE5573B,
+    ink = 0xFF9AD3F2, surface = 0xFFF7DDA8, surfaceHigh = 0xFFEBC687, line = 0xFF8A4F23,
+    text = 0xFF3D220E, textDim = 0xFF6A4222, textFaint = 0xFF84592F,
+    accent = 0xFF3F8F2A, data2 = 0xFFC9772F, live = 0xFFC43C2A, light = true,
 )
 
-/** Star Wars (inspired): deep space, one hologram-blue accent, saber red for live. */
+/** Star Wars (inspired): deep space, crawl-yellow titles, one hologram-blue accent, saber red for live. */
 val StarWarsPalette = palette(
-    ink = 0xFF04050A, surface = 0xFF0D1019, surfaceHigh = 0xFF181C29, line = 0xFF282D3F,
+    ink = 0xFF04050A, surface = 0xFF0B0E17, surfaceHigh = 0xFF161B28, line = 0xFF2A3A55,
     text = 0xFFF2F4FA, textDim = 0xFFB0B7CA, textFaint = 0xFF7A8197,
-    accent = 0xFF7CC6F0, data2 = 0xFFE6D36A, live = 0xFFFF4A3D,
+    accent = 0xFF7CC6F0, data2 = 0xFFE6D36A, live = 0xFFFF4A3D, heading = 0xFFF2D43B,
 )
 
-fun paletteFor(id: ThemeId) = when (id) {
+/**
+ * A team theme's colors, made from the team's two colors: a dark base tinted with the main
+ * color, and the more visible of the two as the accent (brightened if needed so it always
+ * reads on the dark base). Live stays red.
+ */
+fun teamPalette(primary: Long, alt: Long): Palette {
+    fun hsl(c: Long) = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(c.toInt(), it) }
+    fun color(h: Float, s: Float, l: Float) = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
+    val p = hsl(primary)
+    // Greys (black, white, silver) carry no hue; tint the base with the other color then.
+    val base = if (p[1] < 0.12f || p[2] < 0.06f || p[2] > 0.94f) hsl(alt).takeIf { it[1] >= 0.12f } ?: p else p
+    val h = base[0]
+    val s = minOf(base[1], 0.55f)
+    val ink = color(h, s, 0.075f)
+    // Accent: the more colorful of the two (a grey only as a last resort), lightened to read on ink.
+    // Red-ish accents would look like the red "live" tags, so they rank last when there's another real color.
+    fun reddish(c: FloatArray) = c[0] < 22f || c[0] > 335f
+    val candidates = listOf(primary, alt).map { hsl(it) }.sortedByDescending {
+        (if (it[1] < 0.12f) 0f else it[1] * (1f - kotlin.math.abs(it[2] - 0.5f))) * (if (reddish(it)) 0.3f else 1f)
+    }
+    val a = candidates.first()
+    val accent = color(a[0], a[1], a[2].coerceIn(0.52f, 0.72f))
+    val other = candidates.last()
+    return Palette(
+        ink = ink,
+        surface = color(h, s, 0.12f),
+        surfaceHigh = color(h, s, 0.18f),
+        line = color(h, s, 0.27f),
+        text = color(h, 0.18f, 0.96f),
+        textDim = color(h, 0.14f, 0.74f),
+        textFaint = color(h, 0.10f, 0.57f),
+        violet = accent, cyan = color(other[0], other[1], other[2].coerceIn(0.55f, 0.8f)), mint = accent, gold = accent,
+        red = Color(0xFFEF4B3F),
+    )
+}
+
+fun paletteFor(id: ThemeId, team: TeamThemeSpec? = null) = when (id) {
     ThemeId.Default -> DefaultPalette
     ThemeId.Stardew -> StardewPalette
     ThemeId.StarWars -> StarWarsPalette
+    ThemeId.Team -> team?.let { teamPalette(it.color, it.altColor) } ?: DefaultPalette
 }
 
-/**
- * The app's colors and font for the current theme. Each value is Compose state, so switching
- * themes (Settings → Theme) recolors every screen at once, including drawn backgrounds.
- */
 object Hub {
     var theme by mutableStateOf(ThemeId.Default)
+        private set
+    /** The team when [theme] is a team theme. */
+    var team by mutableStateOf<TeamThemeSpec?>(null)
         private set
     private var p by mutableStateOf(DefaultPalette)
 
@@ -89,18 +138,33 @@ object Hub {
     val Mint get() = p.mint
     val Gold get() = p.gold
     val Red get() = p.red
+    /** Section titles (crawl yellow in Star Wars). */
+    val Heading get() = p.heading
+    /** True for light themes (Stardew): dark text on light surfaces. */
+    val IsLight get() = p.light
+    /** The focus outline: the text color, except white on Stardew (it shows against the dark wood frame). */
+    val Focus: Color get() = if (theme == ThemeId.Stardew) Color.White else p.text
 
     /** The theme's accent as a brush (the wordmark dot, the selected-tab underline, progress). */
     val Accent: Brush get() = androidx.compose.ui.graphics.SolidColor(p.violet)
 
-    /** The current theme's font (Manrope, Pixelify Sans, Orbitron). */
-    val Font: FontFamily get() = fontFor(theme)
+    /** The current theme's display font (Manrope, Pixelify Sans, Orbitron, or the team's league font). */
+    val Font: FontFamily get() = fontFor(theme, team?.league)
 
     /** The font for scores, numbers and small text (see [bodyFontFor]). */
     val Body: FontFamily get() = bodyFontFor(theme)
 
-    fun apply(id: ThemeId) {
+    /** Card corners: soft by default, small and blocky for pixel art, sharp for Star Wars' HUD. */
+    val CardRadius: Dp get() = when (theme) {
+        ThemeId.Stardew -> 6.dp
+        ThemeId.StarWars -> 4.dp
+        ThemeId.Team -> 10.dp
+        ThemeId.Default -> 16.dp
+    }
+
+    fun apply(id: ThemeId, teamSpec: TeamThemeSpec? = null) {
         theme = id
-        p = paletteFor(id)
+        team = if (id == ThemeId.Team) teamSpec else null
+        p = paletteFor(id, team)
     }
 }

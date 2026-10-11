@@ -19,8 +19,39 @@ enum class DisplaySize(val label: String, val scale: Float) { Compact("Compact",
 /** Looks and sounds only: colors, background, font and UI sounds. Nothing else changes. */
 enum class ThemeId(val label: String, val tagline: String) {
     Default("Default", "Night game: charcoal and scoreboard amber"),
-    Stardew("Stardew Valley", "Dusk on the farm, pixel headings, chiptune sounds"),
-    StarWars("Star Wars", "Starfield, hologram blue, synth chirps"),
+    Stardew("Stardew Valley", "Pixel farm, parchment menus, soft pops"),
+    StarWars("Star Wars", "Starfield, crawl titles, droid chirps"),
+    /** A followed team's theme: its league's look in the team's colors (see TeamThemeSpec). */
+    Team("Team", "Your team's colors"),
+}
+
+/**
+ * What a team theme needs to draw itself without going online: the team, its league (which
+ * picks the background, font and sounds), its two colors and its logo.
+ */
+data class TeamThemeSpec(
+    val name: String,
+    val shortName: String,
+    val league: League,
+    val color: Long,
+    val altColor: Long,
+    val logo: String?,
+) {
+    /** Saved as one line: "league|color|altColor|shortName|logo|name". */
+    fun encode() = listOf(league.name, color.toString(16), altColor.toString(16), shortName, logo.orEmpty(), name).joinToString("|")
+
+    companion object {
+        fun decode(s: String?): TeamThemeSpec? = runCatching {
+            val p = s!!.split("|")
+            TeamThemeSpec(p[5], p[3], League.valueOf(p[0]), p[1].toLong(16), p[2].toLong(16), p[4].ifBlank { null })
+        }.getOrNull()
+
+        /** A team from the ESPN team list, or null when ESPN has no color for it. */
+        fun of(team: Team, league: League): TeamThemeSpec? {
+            val c = team.color ?: return null
+            return TeamThemeSpec(team.name, team.shortName.ifBlank { team.name }, league, c, team.altColor ?: 0xFFFFFFFF, team.logo)
+        }
+    }
 }
 
 /** App settings. Defaults: Standard size, betting lines on, UI sounds on, Default theme. */
@@ -31,6 +62,8 @@ data class AppPrefs(
     /** Soft clicks when moving around and selecting. */
     val uiSounds: Boolean = true,
     val theme: ThemeId = ThemeId.Default,
+    /** The team when [theme] is [ThemeId.Team]. */
+    val teamTheme: TeamThemeSpec? = null,
 )
 
 // One DataStore file for the whole app ("settings.preferences_pb" in the app's private storage).
@@ -47,6 +80,7 @@ class SettingsRepository(private val context: Context) {
     private val bettingKey = booleanPreferencesKey("show_betting")
     private val teamsKey = stringSetPreferencesKey("favorite_teams")
     private val themeKey = stringPreferencesKey("theme")
+    private val teamThemeKey = stringPreferencesKey("team_theme")
 
     /** Teams you follow, by full name (e.g. "San Diego Padres"). */
     val favoriteTeams: Flow<Set<String>> = context.dataStore.data.map { it[teamsKey].orEmpty() }
@@ -55,6 +89,11 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { p ->
             val current = p[teamsKey].orEmpty()
             p[teamsKey] = if (follow) current + team else current - team
+            // Unfollowing the team whose theme is on removes that theme: back to Default.
+            if (!follow && p[themeKey] == ThemeId.Team.name && TeamThemeSpec.decode(p[teamThemeKey])?.name == team) {
+                p[themeKey] = ThemeId.Default.name
+                p.remove(teamThemeKey)
+            }
         }
     }
 
@@ -67,6 +106,7 @@ class SettingsRepository(private val context: Context) {
             p[displaySizeKey] = n.displaySize.name
             p[bettingKey] = n.showBetting
             p[themeKey] = n.theme.name
+            n.teamTheme?.let { p[teamThemeKey] = it.encode() } ?: p.remove(teamThemeKey)
         }
     }
 
@@ -76,7 +116,10 @@ class SettingsRepository(private val context: Context) {
             displaySize = DisplaySize.entries.firstOrNull { it.name == p[displaySizeKey] } ?: d.displaySize,
             showBetting = p[bettingKey] ?: d.showBetting,
             uiSounds = p[uiSoundsKey] ?: d.uiSounds,
-            theme = ThemeId.entries.firstOrNull { it.name == p[themeKey] } ?: d.theme,
+            theme = ThemeId.entries.firstOrNull { it.name == p[themeKey] }
+                // A team theme without its saved team can't draw itself: fall back to Default.
+                ?.takeIf { it != ThemeId.Team || TeamThemeSpec.decode(p[teamThemeKey]) != null } ?: d.theme,
+            teamTheme = TeamThemeSpec.decode(p[teamThemeKey]),
         )
     }
 }

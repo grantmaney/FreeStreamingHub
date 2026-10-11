@@ -22,7 +22,7 @@ class HubApp : Application() {
         appScope.launch {
             settings.prefs.collect {
                 SoundFx.enabled = it.uiSounds
-                SoundFx.theme = it.theme
+                SoundFx.setTheme(it.theme, it.teamTheme?.league)
             }
         }
         // Followed teams, one per line, in the app's own folder on shared storage

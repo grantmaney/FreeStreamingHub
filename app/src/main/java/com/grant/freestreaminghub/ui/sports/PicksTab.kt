@@ -43,6 +43,7 @@ import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.themeCardDecor
 import java.time.ZonedDateTime
 import kotlin.math.roundToInt
 
@@ -161,17 +162,17 @@ private fun BoardHeader(market: Market) {
  */
 @Composable
 private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(minOf(Hub.CardRadius, 14.dp))
     val l = p.lines?.consensus ?: p.lines?.books?.firstOrNull()
     Card(
         onClick = { SoundFx.select(); onClick() },
         modifier = modifier.padding(horizontal = 56.dp).fillMaxWidth().onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.01f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Hub.Text), shape = shape)),
-        colors = CardDefaults.colors(containerColor = Hub.Surface.copy(alpha = 0.8f)),
+        border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Hub.Focus), shape = shape)),
+        colors = CardDefaults.colors(containerColor = Hub.Surface.copy(alpha = if (Hub.IsLight) 1f else 0.8f)),
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.themeCardDecor().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // When
                 Column(Modifier.width(COLS[0])) {

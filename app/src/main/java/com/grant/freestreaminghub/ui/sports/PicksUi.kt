@@ -44,6 +44,7 @@ import com.grant.freestreaminghub.ui.components.Shimmer
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.components.hubCardGlow
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.themeCardDecor
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -321,7 +322,7 @@ private fun Experts(g: Game, p: GamePicks) {
  */
 @Composable
 internal fun PickCard(g: Game, lean: Lean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Hub.CardRadius)
     Card(
         onClick = {
             SoundFx.select()
@@ -330,11 +331,11 @@ internal fun PickCard(g: Game, lean: Lean, modifier: Modifier = Modifier, onClic
         modifier = modifier.size(width = 300.dp, height = 172.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.05f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Text), shape = shape)),
+        border = CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Hub.Focus), shape = shape)),
         glow = hubCardGlow(),
         colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().themeCardDecor()) {
             Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Mint.copy(alpha = 0.14f), Color.Transparent), center = Offset(0f, 0f), radius = 600f)))
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

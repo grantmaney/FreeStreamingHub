@@ -77,6 +77,8 @@ data class Team(
     val probable: String? = null,
     /** AP/CFP ranking (1-25) for college teams, null when unranked. */
     val rank: Int? = null,
+    /** The team's second color as ARGB (team themes use both). */
+    val altColor: Long? = null,
 )
 
 /**
@@ -274,6 +276,7 @@ object Sports {
                 logo = t.arr("logos")?.firstOrNull().str("href")?.replace("/500/", "/500-dark/"),
                 color = t.str("color")?.toLongOrNull(16)?.let { it or 0xFF000000 },
                 record = null, score = null, periods = emptyList(), winner = false,
+                altColor = t.str("alternateColor")?.toLongOrNull(16)?.let { it or 0xFF000000 },
             )
         }
         if (league == League.CFB) fbsTeamIds()?.let { ids -> teams = teams.filter { it.id in ids } }

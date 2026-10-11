@@ -83,6 +83,7 @@ import com.grant.freestreaminghub.ui.components.hubCardGlow
 import com.grant.freestreaminghub.ui.components.rememberFocus
 import com.grant.freestreaminghub.ui.components.rememberFocusMemory
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.themeCardDecor
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
@@ -387,7 +388,7 @@ internal fun GameCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Hub.CardRadius)
     val picked = pickNumber != null && pickNumber >= 0
     val dimmed = picking && stream?.isBroadcast != true
     Card(
@@ -402,12 +403,12 @@ internal fun GameCard(
         scale = CardDefaults.scale(focusedScale = 1.05f),
         border = CardDefaults.border(
             border = if (picked) Border(BorderStroke(3.dp, Hub.Red), shape = shape) else Border.None,
-            focusedBorder = Border(BorderStroke(3.dp, if (picked) Hub.Red else Hub.Text), shape = shape),
+            focusedBorder = Border(BorderStroke(3.dp, if (picked) Hub.Red else Hub.Focus), shape = shape),
         ),
         glow = hubCardGlow(),
         colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().themeCardDecor()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when (g.state) {
@@ -526,7 +527,7 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
  */
 @Composable
 internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Hub.CardRadius)
     val picked = pickNumber != null && pickNumber >= 0
     Card(
         onClick = {
@@ -538,12 +539,12 @@ internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifie
         scale = CardDefaults.scale(focusedScale = 1.05f),
         border = CardDefaults.border(
             border = if (picked) Border(BorderStroke(3.dp, Hub.Red), shape = shape) else Border.None,
-            focusedBorder = Border(BorderStroke(3.dp, if (picked) Hub.Red else Hub.Text), shape = shape),
+            focusedBorder = Border(BorderStroke(3.dp, if (picked) Hub.Red else Hub.Focus), shape = shape),
         ),
         glow = hubCardGlow(),
         colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().themeCardDecor()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(e.category, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

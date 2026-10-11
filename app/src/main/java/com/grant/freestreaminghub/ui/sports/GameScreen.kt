@@ -71,6 +71,7 @@ import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.themeCardDecor
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
@@ -520,8 +521,9 @@ private fun Section(title: String, content: @Composable () -> Unit) {
                 focused = it.isFocused
             }
             .focusable()
-            .background(Hub.Surface.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
-            .border(BorderStroke(2.dp, if (focused) Hub.Text.copy(alpha = 0.6f) else Color.Transparent), RoundedCornerShape(18.dp))
+            .background(Hub.Surface.copy(alpha = if (Hub.IsLight) 0.94f else 0.7f), RoundedCornerShape(Hub.CardRadius))
+            .themeCardDecor()
+            .border(BorderStroke(2.dp, if (focused) Hub.Focus.copy(alpha = 0.8f) else Color.Transparent), RoundedCornerShape(Hub.CardRadius))
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

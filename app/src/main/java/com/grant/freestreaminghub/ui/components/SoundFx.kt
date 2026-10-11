@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
 import com.grant.freestreaminghub.R
+import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.ThemeId
 
 /**
@@ -13,18 +14,35 @@ import com.grant.freestreaminghub.data.ThemeId
  */
 object SoundFx {
     private var pool: SoundPool? = null
-    /** Each theme's sound ids: move, select, back, tick. */
-    private val sets = mutableMapOf<ThemeId, IntArray>()
+    /** Each sound set's ids: move, select, back, tick. Keyed by theme, or by league for team themes. */
+    private val sets = mutableMapOf<String, IntArray>()
     private var lastMove = 0L
 
     @Volatile var enabled = true
-    /** Which theme's sounds play (Settings → Theme). */
-    @Volatile var theme = ThemeId.Default
+    /** Which sound set plays (Settings → Theme). */
+    @Volatile private var key = "default"
 
-    private val move get() = sets[theme]?.get(0) ?: 0
-    private val select get() = sets[theme]?.get(1) ?: 0
-    private val back get() = sets[theme]?.get(2) ?: 0
-    private val tick get() = sets[theme]?.get(3) ?: 0
+    /** Built-in themes have their own sounds; a team theme uses its league's (stick taps for hockey, …). */
+    fun setTheme(theme: ThemeId, league: League?) {
+        key = when (theme) {
+            ThemeId.Default -> "default"
+            ThemeId.Stardew -> "stardew"
+            ThemeId.StarWars -> "starwars"
+            ThemeId.Team -> when (league) {
+                League.NFL, League.CFB -> "football"
+                League.NBA, League.WNBA -> "basketball"
+                League.NHL -> "hockey"
+                League.MLB -> "baseball"
+                League.MLS, League.EPL -> "soccer"
+                null -> "default"
+            }
+        }
+    }
+
+    private val move get() = sets[key]?.get(0) ?: 0
+    private val select get() = sets[key]?.get(1) ?: 0
+    private val back get() = sets[key]?.get(2) ?: 0
+    private val tick get() = sets[key]?.get(3) ?: 0
 
     fun init(context: Context) {
         if (pool != null) return
@@ -38,9 +56,14 @@ object SoundFx {
             )
             .build()
         fun load(vararg ids: Int) = IntArray(ids.size) { p.load(context, ids[it], 1) }
-        sets[ThemeId.Default] = load(R.raw.sfx_move, R.raw.sfx_select, R.raw.sfx_back, R.raw.sfx_tick)
-        sets[ThemeId.Stardew] = load(R.raw.sfx_stardew_move, R.raw.sfx_stardew_select, R.raw.sfx_stardew_back, R.raw.sfx_stardew_tick)
-        sets[ThemeId.StarWars] = load(R.raw.sfx_starwars_move, R.raw.sfx_starwars_select, R.raw.sfx_starwars_back, R.raw.sfx_starwars_tick)
+        sets["default"] = load(R.raw.sfx_move, R.raw.sfx_select, R.raw.sfx_back, R.raw.sfx_tick)
+        sets["stardew"] = load(R.raw.sfx_stardew_move, R.raw.sfx_stardew_select, R.raw.sfx_stardew_back, R.raw.sfx_stardew_tick)
+        sets["starwars"] = load(R.raw.sfx_starwars_move, R.raw.sfx_starwars_select, R.raw.sfx_starwars_back, R.raw.sfx_starwars_tick)
+        sets["football"] = load(R.raw.sfx_football_move, R.raw.sfx_football_select, R.raw.sfx_football_back, R.raw.sfx_football_tick)
+        sets["basketball"] = load(R.raw.sfx_basketball_move, R.raw.sfx_basketball_select, R.raw.sfx_basketball_back, R.raw.sfx_basketball_tick)
+        sets["hockey"] = load(R.raw.sfx_hockey_move, R.raw.sfx_hockey_select, R.raw.sfx_hockey_back, R.raw.sfx_hockey_tick)
+        sets["baseball"] = load(R.raw.sfx_baseball_move, R.raw.sfx_baseball_select, R.raw.sfx_baseball_back, R.raw.sfx_baseball_tick)
+        sets["soccer"] = load(R.raw.sfx_soccer_move, R.raw.sfx_soccer_select, R.raw.sfx_soccer_back, R.raw.sfx_soccer_tick)
         pool = p
     }
 

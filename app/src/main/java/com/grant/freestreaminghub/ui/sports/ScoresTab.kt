@@ -138,6 +138,8 @@ internal fun HubChip(label: String, selected: Boolean, onClick: () -> Unit, modi
         selected = selected,
         onClick = onClick,
         colors = FilterChipDefaults.colors(
+            // Light themes (Stardew) fill chips with parchment so the sky doesn't show through.
+            containerColor = if (Hub.IsLight) Hub.Surface else androidx.compose.ui.graphics.Color.Transparent,
             selectedContainerColor = Hub.Text.copy(alpha = 0.85f),
             selectedContentColor = Hub.Ink,
             focusedContainerColor = Hub.Text,

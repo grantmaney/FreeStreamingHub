@@ -50,6 +50,7 @@ import com.grant.freestreaminghub.data.AppPrefs
 import com.grant.freestreaminghub.data.ThemeId
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.themeCardDecor
 import kotlinx.coroutines.launch
 
 private enum class Section(val title: String) { Teams("Sports teams"), Theme("Theme"), Display("Display & sound"), About("About") }
@@ -67,7 +68,7 @@ fun SettingsScreen() {
     val railItems = remember { Section.entries.associateWith { FocusRequester() } }
 
     Row(Modifier.fillMaxSize()) {
-        SectionRail(section, teams.size, prefs.theme, railItems, onSection = { section = it })
+        SectionRail(section, teams.size, if (prefs.theme == ThemeId.Team) prefs.teamTheme?.shortName ?: "Team" else prefs.theme.label, railItems, onSection = { section = it })
         AnimatedContent(
             targetState = section,
             transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(120)) },
@@ -75,6 +76,11 @@ fun SettingsScreen() {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                // Light themes (Stardew): the settings sit on a framed parchment panel, like the game's menus.
+                .then(
+                    if (Hub.IsLight) Modifier.padding(top = 16.dp, bottom = 24.dp, end = 24.dp).background(Hub.Surface.copy(alpha = 0.96f)).themeCardDecor().padding(start = 8.dp)
+                    else Modifier,
+                )
                 // Left out of a section always goes to the menu (its own item), never up to the
                 // top bar: in the team grid the bar was "closer" and stole focus.
                 .focusProperties {
@@ -86,7 +92,11 @@ fun SettingsScreen() {
         ) { sec ->
             when (sec) {
                 Section.Teams -> TeamsSettings(Modifier.padding(start = 24.dp))
-                Section.Theme -> ThemeSettings(prefs.theme, { id -> scope.launch { HubApp.settings.updatePrefs { it.copy(theme = id) } } }, Modifier.padding(start = 24.dp))
+                Section.Theme -> ThemeSettings(
+                    prefs.theme, prefs.teamTheme?.name, teams,
+                    { id, team -> scope.launch { HubApp.settings.updatePrefs { it.copy(theme = id, teamTheme = team) } } },
+                    Modifier.padding(start = 24.dp),
+                )
                 Section.Display -> DisplaySettings(prefs, { change -> scope.launch { HubApp.settings.updatePrefs(change) } }, Modifier.padding(start = 24.dp))
                 Section.About -> About()
             }
@@ -99,7 +109,7 @@ fun SettingsScreen() {
  * left from the right side always lands on the current section.
  */
 @Composable
-private fun SectionRail(current: Section, teamCount: Int, theme: ThemeId, items: Map<Section, FocusRequester>, onSection: (Section) -> Unit) {
+private fun SectionRail(current: Section, teamCount: Int, themeName: String, items: Map<Section, FocusRequester>, onSection: (Section) -> Unit) {
     Column(
         Modifier
             .width(300.dp)
@@ -114,7 +124,7 @@ private fun SectionRail(current: Section, teamCount: Int, theme: ThemeId, items:
         Section.entries.forEach { s ->
             val sub = when (s) {
                 Section.Teams -> if (teamCount == 0) "Follow your teams" else "$teamCount followed"
-                Section.Theme -> ThemeId.entries.firstOrNull { it == theme }?.label ?: "Default"
+                Section.Theme -> themeName
                 Section.Display -> "Display size, betting, sounds"
                 Section.About -> "Credits and version"
             }
@@ -178,8 +188,8 @@ private fun About() {
             "Expert picks from CBS Sports; bettor consensus, computer picks, trends and prediction-market odds from Covers and OddsShark.",
             "Picks and lines are for entertainment. 21+. Gambling problem? Call 1-800-GAMBLER.",
             "Live streams come from your own stream list.",
-            "Fonts: Manrope, Pixelify Sans and Orbitron (SIL Open Font License).",
-            "Themes are fan-made tributes with original art and sounds; not affiliated with ConcernedApe or Lucasfilm.",
+            "Fonts: Manrope, Pixelify Sans, Orbitron, Anton, Graduate, Bebas Neue, Alfa Slab One, Barlow Condensed and Teko (SIL Open Font License).",
+            "Themes are fan-made tributes with original art and sounds, not affiliated with ConcernedApe, Lucasfilm or any league or team. Team colors and logos come from ESPN.",
         ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint) }
     }
 }
