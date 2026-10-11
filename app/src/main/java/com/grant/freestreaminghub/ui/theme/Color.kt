@@ -8,40 +8,58 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import com.grant.freestreaminghub.data.ThemeId
 
-/** One theme's colors. The names are roles, so every screen recolors without changes. */
+/**
+ * One theme's colors. The names are roles, so every screen recolors without changes.
+ *
+ * The rule (redesign 2026-10-11): each theme has ONE accent. [violet] is that accent; [mint]
+ * (selected, leans) and [gold] (followed-team stars, score flashes) are the same color, kept as
+ * names so screens read clearly. [red] means live and nothing else. [cyan] is only a second
+ * data color for charts (the other team's bar); never decoration.
+ */
 data class Palette(
     val ink: Color,          // App background
-    val surface: Color,      // Cards, dialogs
-    val surfaceHigh: Color,  // Unfocused buttons and chips
+    val surface: Color,      // Cards
+    val surfaceHigh: Color,  // Unfocused buttons, chips, neutral tags
     val line: Color,         // Hairlines and outlines
     val text: Color,
     val textDim: Color,
     val textFaint: Color,
-    val violet: Color,       // Accent 1: glows, the wordmark, highlights
-    val cyan: Color,         // Accent 2: start times, links
-    val mint: Color,         // "Yes" / selected / leans
-    val gold: Color,         // Badges, stars, warnings
+    val violet: Color,       // The accent
+    val cyan: Color,         // Second data color (charts only)
+    val mint: Color,         // = accent: selected, leans
+    val gold: Color,         // = accent: followed-team stars, score flashes
     val red: Color,          // Live
 )
 
-val DefaultPalette = Palette(
-    ink = Color(0xFF07080D), surface = Color(0xFF12141C), surfaceHigh = Color(0xFF1C1F2B), line = Color(0xFF2A2E3D),
-    text = Color(0xFFF4F5F8), textDim = Color(0xFFA3A8B8), textFaint = Color(0xFF6B7083),
-    violet = Color(0xFF8B5CF6), cyan = Color(0xFF22D3EE), mint = Color(0xFF34D399), gold = Color(0xFFFBBF24), red = Color(0xFFF43F5E),
+private fun palette(ink: Long, surface: Long, surfaceHigh: Long, line: Long, text: Long, textDim: Long, textFaint: Long, accent: Long, data2: Long, live: Long) =
+    Palette(
+        ink = Color(ink), surface = Color(surface), surfaceHigh = Color(surfaceHigh), line = Color(line),
+        text = Color(text), textDim = Color(textDim), textFaint = Color(textFaint),
+        violet = Color(accent), cyan = Color(data2), mint = Color(accent), gold = Color(accent), red = Color(live),
+    )
+
+/**
+ * Default, "night game": cool charcoal like a stadium after dark, and one accent, the warm amber
+ * of scoreboard bulbs. (Replaces the old violet-to-cyan gradient look.)
+ */
+val DefaultPalette = palette(
+    ink = 0xFF0C0F14, surface = 0xFF151920, surfaceHigh = 0xFF20252E, line = 0xFF2B313B,
+    text = 0xFFF2F4F7, textDim = 0xFFA9B0BC, textFaint = 0xFF7D8595,
+    accent = 0xFFEFB24E, data2 = 0xFF7FA6D6, live = 0xFFEF4B3F,
 )
 
-/** Stardew Valley (inspired): dark wood and soil, parchment text, leafy green and harvest gold. */
-val StardewPalette = Palette(
-    ink = Color(0xFF1A120B), surface = Color(0xFF2B1D12), surfaceHigh = Color(0xFF3B2A1A), line = Color(0xFF4F3824),
-    text = Color(0xFFFFF1D6), textDim = Color(0xFFD9C3A0), textFaint = Color(0xFFA08A6A),
-    violet = Color(0xFF8BC34A), cyan = Color(0xFFF2B33D), mint = Color(0xFF9CCC65), gold = Color(0xFFFFD54F), red = Color(0xFFE5573B),
+/** Stardew Valley (inspired): dark wood and soil, parchment text, one leafy green accent. */
+val StardewPalette = palette(
+    ink = 0xFF1A120B, surface = 0xFF2B1D12, surfaceHigh = 0xFF3B2A1A, line = 0xFF4F3824,
+    text = 0xFFFFF1D6, textDim = 0xFFDCC7A5, textFaint = 0xFFAA9474,
+    accent = 0xFF9BC85E, data2 = 0xFFE0A84A, live = 0xFFE5573B,
 )
 
-/** Star Wars (inspired): deep space, crawl-text gold, hologram blue, saber red. */
-val StarWarsPalette = Palette(
-    ink = Color(0xFF000004), surface = Color(0xFF0B0D16), surfaceHigh = Color(0xFF161A28), line = Color(0xFF262B3D),
-    text = Color(0xFFF2F4FA), textDim = Color(0xFFAEB5C8), textFaint = Color(0xFF6C7389),
-    violet = Color(0xFFFFE81F), cyan = Color(0xFF4FC3F7), mint = Color(0xFF5CE1E6), gold = Color(0xFFFFE81F), red = Color(0xFFFF3B30),
+/** Star Wars (inspired): deep space, one hologram-blue accent, saber red for live. */
+val StarWarsPalette = palette(
+    ink = 0xFF04050A, surface = 0xFF0D1019, surfaceHigh = 0xFF181C29, line = 0xFF282D3F,
+    text = 0xFFF2F4FA, textDim = 0xFFB0B7CA, textFaint = 0xFF7A8197,
+    accent = 0xFF7CC6F0, data2 = 0xFFE6D36A, live = 0xFFFF4A3D,
 )
 
 fun paletteFor(id: ThemeId) = when (id) {
@@ -72,8 +90,8 @@ object Hub {
     val Gold get() = p.gold
     val Red get() = p.red
 
-    /** The signature accent, used for the wordmark, progress, and highlights. */
-    val Accent: Brush get() = Brush.horizontalGradient(listOf(p.violet, p.cyan))
+    /** The theme's accent as a brush (the wordmark dot, the selected-tab underline, progress). */
+    val Accent: Brush get() = androidx.compose.ui.graphics.SolidColor(p.violet)
 
     /** The current theme's font (Manrope, Pixelify Sans, Orbitron). */
     val Font: FontFamily get() = fontFor(theme)

@@ -88,7 +88,7 @@ private fun ThemeCard(id: ThemeId, selected: Boolean, modifier: Modifier, onClic
                     Spacer(Modifier.weight(1f))
                     if (selected) {
                         Text(
-                            "✓ ON",
+                            "✓ In use",
                             style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 11.sp),
                             color = Color.Black,
                             modifier = Modifier.background(p.mint, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
@@ -102,8 +102,8 @@ private fun ThemeCard(id: ThemeId, selected: Boolean, modifier: Modifier, onClic
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        "LIVE · Q3",
-                        style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                        "Q3 4:12",
+                        style = TextStyle(fontFamily = body, fontWeight = FontWeight.Bold, fontSize = 10.sp),
                         color = Color.White,
                         modifier = Modifier.background(p.red, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                     )
@@ -114,7 +114,7 @@ private fun ThemeCard(id: ThemeId, selected: Boolean, modifier: Modifier, onClic
                 Text(id.label, style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 20.sp), color = p.text)
                 Text(id.tagline, style = TextStyle(fontFamily = font, fontSize = 12.sp), color = p.textDim, maxLines = 2)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(p.violet, p.cyan, p.mint, p.gold, p.red).forEach { c -> Box(Modifier.size(14.dp).background(c, CircleShape)) }
+                    listOf(p.violet, p.red, p.surfaceHigh, p.text).forEach { c -> Box(Modifier.size(14.dp).background(c, CircleShape)) }
                 }
             }
         }

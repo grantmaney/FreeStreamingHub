@@ -66,12 +66,12 @@ internal fun BaseballSituation(s: Situation, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Canvas(Modifier.size(150.dp)) { drawDiamond(s) }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CountDots("BALLS", s.balls ?: 0, 4, Hub.Mint)
-            CountDots("STRIKES", s.strikes ?: 0, 3, Hub.Gold)
-            CountDots("OUTS", s.outs ?: 0, 3, Hub.Red)
+            CountDots("Balls", s.balls ?: 0, 4, Hub.Mint)
+            CountDots("Strikes", s.strikes ?: 0, 3, Hub.Gold)
+            CountDots("Outs", s.outs ?: 0, 3, Hub.Red)
             Spacer(Modifier.height(4.dp))
-            s.pitcher?.let { LabeledLine("PITCHING", it) }
-            s.batter?.let { LabeledLine("AT BAT", it) }
+            s.pitcher?.let { LabeledLine("Pitching", it) }
+            s.batter?.let { LabeledLine("At bat", it) }
         }
     }
 }
@@ -163,7 +163,7 @@ internal fun FootballSituation(g: Game, s: Situation, modifier: Modifier = Modif
             s.downDistance?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Hub.Gold) }
             if (s.isRedZone) {
                 Spacer(Modifier.width(10.dp))
-                Text("RED ZONE", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.background(Hub.Red, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+                Text("Red zone", style = MaterialTheme.typography.labelMedium, color = Color.White, modifier = Modifier.background(Hub.Red, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -176,7 +176,7 @@ internal fun FootballSituation(g: Game, s: Situation, modifier: Modifier = Modif
 @Composable
 private fun Timeouts(abbr: String, left: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("$abbr TIMEOUTS", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
+        Text("$abbr timeouts", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint)
         Spacer(Modifier.width(8.dp))
         repeat(3) { i ->
             Box(Modifier.padding(end = 4.dp).size(width = 14.dp, height = 5.dp).background(if (i < left) Hub.Text else Color.White.copy(alpha = 0.15f), RoundedCornerShape(2.dp)))
@@ -314,7 +314,7 @@ internal fun WinProbability(g: Game, homePct: Double, modifier: Modifier = Modif
     val home = homePct.coerceIn(0.0, 1.0).toFloat()
     val (awayColor, homeColor) = teamColors(g)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("WIN PROBABILITY", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
+        Text("Win probability", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${g.away.abbr} ${((1 - home) * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(84.dp))
             Canvas(Modifier.weight(1f).height(10.dp)) {

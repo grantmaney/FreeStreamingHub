@@ -29,6 +29,6 @@ fun Spinner(modifier: Modifier = Modifier) {
     }
 }
 
-/** The violet glow under a focused card. */
+/** Focused cards get no colored glow: the white ring and the lift already say "you're here". */
 @Composable
-fun hubCardGlow() = CardDefaults.glow(focusedGlow = Glow(elevationColor = Hub.Violet.copy(alpha = 0.55f), elevation = 20.dp))
+fun hubCardGlow() = CardDefaults.glow(focusedGlow = Glow.None)

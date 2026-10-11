@@ -48,13 +48,12 @@ fun fontFor(id: ThemeId): FontFamily = when (id) {
 }
 
 /**
- * The font for numbers and small text. Pixel digits are hard to read at a glance (5 looks like
- * S), so Stardew keeps pixel type for headings and the top bar and uses Manrope for scores, lines and the rest.
+ * The font for scores, lines, times and small text: Manrope in every theme. Themed display
+ * fonts (pixel, Orbitron) are for headings and the top bar; numbers must read at a glance, and
+ * both themed fonts have hard-to-read digits (Pixelify's 5 looks like S, Orbitron's 0 is slashed).
  */
-fun bodyFontFor(id: ThemeId): FontFamily = when (id) {
-    ThemeId.Stardew -> Manrope
-    else -> fontFor(id)
-}
+@Suppress("UNUSED_PARAMETER")
+fun bodyFontFor(id: ThemeId): FontFamily = Manrope
 
 /** Orbitron runs wide, so its text is set a little smaller to fit the same cards. */
 private fun sizeScale(family: FontFamily) = if (family == Orbitron) 0.86f else 1f

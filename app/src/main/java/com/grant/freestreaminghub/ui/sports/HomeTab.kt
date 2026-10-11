@@ -114,7 +114,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         }
         if (live.isNotEmpty()) {
             item(key = "live") {
-                val subtitle = if (picking) "OK adds a game with a ▶ stream to Multi-View" else "${live.size} on now · OK to watch when there's a ▶ stream"
+                val subtitle = if (picking) "Pick games with a ▶ stream" else if (live.size == 1) "1 game" else "${live.size} games"
                 GameRow("Live now", subtitle, live) { g ->
                     val stream = board.streamFor[g.league to g.id]
                     GameCard(
@@ -162,7 +162,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         if (board.topPicks.isNotEmpty() || picksPending) {
             item(key = "picks") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionTitle("Top picks", Modifier.padding(start = 56.dp), subtitle = "Where the experts, bettors and computer models agree · more on Picks")
+                    SectionTitle("Top picks", Modifier.padding(start = 56.dp), subtitle = "Where experts, bettors and models agree")
                     LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (board.topPicks.isEmpty()) {
                             items(4) { PickCardPlaceholder() }
@@ -220,7 +220,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
 }
 
 /**
- * "Stream list updated 9:11 AM (2 min ago) · 6 of 10 playable": when your PC last uploaded the
+ * "List updated 9:11 AM, 2 min ago": when your PC last uploaded the
  * list, so you can see a sync from the phone or the PC has landed. Falls back to when the TV
  * last checked, if the update time isn't known.
  */
@@ -241,20 +241,18 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, total: Int) {
             val updated = LiveSportsFeedRepository.listUpdatedAt
             val checked = LiveSportsFeedRepository.lastFetchedAt
             fun ago(at: Long) = ((now - at) / 60_000).coerceAtLeast(0).let { if (it < 1) "just now" else if (it < 120) "$it min ago" else "${it / 60} h ago" }
-            listOfNotNull(
-                when {
-                    updated > 0 -> "Stream list updated " + java.time.Instant.ofEpochMilli(updated).atZone(java.time.ZoneId.systemDefault())
-                        .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")) + " (" + ago(updated) + ")"
-                    checked > 0 -> "Stream list checked " + ago(checked)
-                    else -> null
-                },
-                "$playable of $total playable",
-            ).joinToString("  ·  ")
+            val age = when {
+                updated > 0 -> "List updated " + java.time.Instant.ofEpochMilli(updated).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")) + ", " + ago(updated)
+                checked > 0 -> "List checked " + ago(checked)
+                else -> "List loaded"
+            }
+            if (playable == 0) "No streams live yet. $age" else age
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (playable > 0) {
-            LivePill(if (playable == 1) "1 STREAM" else "$playable STREAMS")
+            LivePill(if (playable == 1) "1 stream live" else "$playable streams live")
             Spacer(Modifier.width(14.dp))
         }
         Text(text, style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim)

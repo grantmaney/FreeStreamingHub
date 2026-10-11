@@ -399,7 +399,7 @@ private fun Tile(
             // The stream you're carrying: thick gold frame and a label.
             Box(Modifier.fillMaxSize().border(5.dp, Hub.Gold))
             Text(
-                "MOVING",
+                "Moving",
                 style = MaterialTheme.typography.labelMedium,
                 color = Hub.Ink,
                 modifier = Modifier.align(Alignment.TopStart).background(Hub.Gold, RoundedCornerShape(bottomEnd = 8.dp)).padding(horizontal = 10.dp, vertical = 4.dp),

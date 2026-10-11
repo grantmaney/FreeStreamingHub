@@ -32,36 +32,60 @@ import kotlin.random.Random
  */
 @Composable
 fun ThemeBackdrop(id: ThemeId, modifier: Modifier = Modifier, animated: Boolean = true) {
-    val t = if (animated) {
+    // Only themes with motion (fireflies, twinkling stars) animate; Default is still, so it
+    // never redraws (lighter on the TV).
+    val t = if (animated && id != ThemeId.Default) {
         val transition = rememberInfiniteTransition(label = "backdrop")
         transition.animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart), label = "t")
     } else {
         null
     }
-    val stars = remember { starfield(260) }
+    val stars = remember { starfield(170) }
+    val grain = remember { grain(1400) }
     val flies = remember { fireflies(14) }
     val palette = paletteFor(id)
     Canvas(modifier.fillMaxSize()) {
         // Read the animation only while drawing, so motion redraws without recomposing.
         val phase = t?.value ?: 0.3f
         when (id) {
-            ThemeId.Default -> defaultBackdrop(palette)
+            ThemeId.Default -> defaultBackdrop(palette, grain)
             ThemeId.Stardew -> farmBackdrop(phase, flies)
             ThemeId.StarWars -> spaceBackdrop(phase, stars)
         }
     }
 }
 
-private fun DrawScope.defaultBackdrop(p: Palette) {
+// ---- Default: a floodlit night ----
+
+private class Speck(val x: Float, val y: Float, val light: Boolean)
+
+private fun grain(n: Int): List<Speck> {
+    val r = Random(7)
+    return List(n) { Speck(r.nextFloat(), r.nextFloat(), r.nextBoolean()) }
+}
+
+/**
+ * Charcoal with the cool wash of stadium floodlights from the top left, and a faint grain so the
+ * big dark areas don't look flat. No color: the theme's one accent is saved for what matters.
+ */
+private fun DrawScope.defaultBackdrop(p: Palette, grain: List<Speck>) {
+    val w = size.width
+    val h = size.height
     drawRect(p.ink)
+    val light = Offset(w * 0.18f, -h * 0.25f)
     drawCircle(
-        Brush.radialGradient(listOf(p.violet.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = size.width * 0.55f),
-        radius = size.width * 0.55f, center = Offset(0f, 0f),
+        Brush.radialGradient(listOf(Color(0x1AD8E4FF), Color(0x08D8E4FF), Color.Transparent), center = light, radius = w * 0.75f),
+        radius = w * 0.75f, center = light,
     )
-    drawCircle(
-        Brush.radialGradient(listOf(p.cyan.copy(alpha = 0.08f), Color.Transparent), center = Offset(size.width, size.height), radius = size.width * 0.5f),
-        radius = size.width * 0.5f, center = Offset(size.width, size.height),
-    )
+    // Darker toward the bottom edge, like the stands.
+    drawRect(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f)))
+    val px = h / 900f
+    grain.forEach { g ->
+        drawRect(
+            if (g.light) Color.White.copy(alpha = 0.025f) else Color.Black.copy(alpha = 0.08f),
+            Offset(g.x * w, g.y * h), Size(px * 2f, px * 2f),
+        )
+    }
 }
 
 // ---- Stardew Valley: dusk on the farm ----
@@ -150,14 +174,15 @@ private fun starfield(n: Int): List<Star> {
 private fun DrawScope.spaceBackdrop(phase: Float, stars: List<Star>) {
     val w = size.width
     val h = size.height
-    drawRect(Color(0xFF000004))
+    drawRect(Color(0xFF04050A))
     // Faint nebula clouds.
     drawCircle(Brush.radialGradient(listOf(Color(0x2A4B2C83), Color.Transparent), center = Offset(w * 0.18f, h * 0.22f), radius = w * 0.38f), radius = w * 0.38f, center = Offset(w * 0.18f, h * 0.22f))
     drawCircle(Brush.radialGradient(listOf(Color(0x1E1E4F8A), Color.Transparent), center = Offset(w * 0.62f, h * 0.70f), radius = w * 0.42f), radius = w * 0.42f, center = Offset(w * 0.62f, h * 0.70f))
     // Stars; about a third twinkle.
     val unit = h / 540f
     stars.forEach { s ->
-        val alpha = if (s.twinkle < 0f) 0.75f else 0.35f + 0.65f * (0.5f + 0.5f * sin(2 * PI.toFloat() * (phase * 2 + s.twinkle)))
+        // Dim enough that stars never compete with text sitting on top of them.
+        val alpha = if (s.twinkle < 0f) 0.45f else 0.2f + 0.4f * (0.5f + 0.5f * sin(2 * PI.toFloat() * (phase * 2 + s.twinkle)))
         val c = if (s.warm) Color(0xFFFFE6B0) else Color.White
         drawCircle(c.copy(alpha = alpha), radius = s.r * unit, center = Offset(s.x * w, s.y * h))
     }
@@ -173,7 +198,4 @@ private fun DrawScope.spaceBackdrop(phase: Float, stars: List<Star>) {
         drawOval(Color(0x664FC3F7), topLeft = Offset(planet.x - pr * 1.7f, planet.y - pr * 0.28f), size = Size(pr * 3.4f, pr * 0.56f), style = Stroke(width = unit * 2.2f))
         drawOval(Color(0x334FC3F7), topLeft = Offset(planet.x - pr * 1.9f, planet.y - pr * 0.34f), size = Size(pr * 3.8f, pr * 0.68f), style = Stroke(width = unit * 1.2f))
     }
-    // A small far-off moon.
-    drawCircle(Color(0xFF8A8F9C), radius = h * 0.018f, center = Offset(w * 0.12f, h * 0.78f))
-    drawCircle(Color(0xFF000004).copy(alpha = 0.7f), radius = h * 0.018f, center = Offset(w * 0.12f + h * 0.008f, h * 0.78f - h * 0.004f))
 }

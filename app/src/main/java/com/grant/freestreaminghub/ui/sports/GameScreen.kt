@@ -336,7 +336,7 @@ private fun GameContent(
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column {
-                                            Text("${l.category.uppercase()}  ·  ${l.athlete}", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
+                                            Text("${l.category}: ${l.athlete}", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
                                             Text(l.value, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -367,7 +367,7 @@ private fun GameContent(
                                 Text(p.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 if (p.awayScore != null && p.homeScore != null) {
                                     Spacer(Modifier.width(12.dp))
-                                    Text("${p.awayScore}–${p.homeScore}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
+                                    Text("${p.awayScore}-${p.homeScore}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
                                 }
                             }
                         }
@@ -415,7 +415,7 @@ private fun Preview(g: Game) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         g.start?.let { Text(it.format(DateTimeFormatter.ofPattern("EEEE, MMM d · h:mm a")), style = MaterialTheme.typography.titleLarge) }
         if (g.away.probable != null || g.home.probable != null) {
-            Text("PROBABLE PITCHERS", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.padding(top = 6.dp))
+            Text("Probable pitchers", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, modifier = Modifier.padding(top = 6.dp))
             g.teams.forEach { t -> t.probable?.let { Text("${t.abbr}  $it", style = MaterialTheme.typography.bodyMedium) } }
         }
         g.odds?.let { Text("Line: $it", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, modifier = Modifier.padding(top = 6.dp)) }
@@ -446,7 +446,7 @@ private fun StandingsTable(group: StandingsGroup, highlight: Set<String>, modifi
 private fun Header(g: Game, favs: Set<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.Cyan)
+            Text(g.league.label, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
             g.note?.let {
                 Text("  ·  $it", style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -461,13 +461,13 @@ private fun Header(g: Game, favs: Set<String>) {
                     val h = g.home.score?.toIntOrNull()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BigScore(g.away.score ?: "0", dim = g.state == GameState.Final && a != null && h != null && a < h)
-                        Text("  –  ", style = MaterialTheme.typography.headlineMedium, color = Hub.TextFaint)
+                        Text("  -  ", style = MaterialTheme.typography.headlineMedium, color = Hub.TextFaint)
                         BigScore(g.home.score ?: "0", dim = g.state == GameState.Final && a != null && h != null && h < a)
                     }
                 }
                 Spacer(Modifier.size(6.dp))
                 when (g.state) {
-                    GameState.Live -> LivePill(g.detail.ifBlank { "LIVE" }.uppercase())
+                    GameState.Live -> LivePill(g.detail.ifBlank { "Live" })
                     // ESPN's pre-game text is the start time in Eastern; we already show it in local time.
                     GameState.Upcoming -> g.broadcasts.firstOrNull()?.let { Text("On $it", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim) }
                     GameState.Final -> Text(g.detail.ifBlank { "Final" }, style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
@@ -525,7 +525,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             .padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint)
+        Text(title, style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
         content()
     }
 }

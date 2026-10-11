@@ -147,11 +147,11 @@ private val COLS = listOf(170.dp, 230.dp, 150.dp)
 @Composable
 private fun BoardHeader(market: Market) {
     Row(Modifier.padding(horizontal = 76.dp)) {
-        listOf("GAME", "", if (market == Market.Total) "TOTAL" else "LINE").forEachIndexed { i, h ->
-            Text(h, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.width(if (i == 2) lineWidth(market) else COLS[i]))
+        listOf("Game", "", if (market == Market.Total) "Total" else "Line").forEachIndexed { i, h ->
+            Text(h, style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, modifier = Modifier.width(if (i == 2) lineWidth(market) else COLS[i]))
         }
-        Text("LEAN", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, modifier = Modifier.weight(1f))
-        Text("TO WIN", style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
+        Text("Lean", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint, modifier = Modifier.weight(1f))
+        Text("Chance to win", style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint)
     }
 }
 
@@ -176,8 +176,8 @@ private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifie
                 // When
                 Column(Modifier.width(COLS[0])) {
                     when (g.state) {
-                        GameState.Live -> LivePill(g.detail.ifBlank { "LIVE" }.uppercase())
-                        else -> Text(startLabel(g), style = MaterialTheme.typography.labelLarge, color = Hub.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        GameState.Live -> LivePill(g.detail.ifBlank { "Live" })
+                        else -> Text(startLabel(g), style = MaterialTheme.typography.labelLarge, color = Hub.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(g.league.label, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, maxLines = 1)
                 }
@@ -194,7 +194,7 @@ private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifie
                 // Lean
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (lean != null && lean.strength > 0) {
-                        Badge("LEAN", color = Hub.Mint, textColor = Hub.Ink)
+                        Badge("Lean", color = Hub.Mint, textColor = Hub.Ink)
                         Text("  ${lean.label}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     } else {
                         Text("No clear lean", style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint)

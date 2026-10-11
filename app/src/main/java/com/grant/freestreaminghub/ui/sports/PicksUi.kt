@@ -86,7 +86,7 @@ internal fun LinesAndPicks(g: Game, p: GamePicks, predictorHome: Double?) {
         Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
             Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 p.lines?.let { LinesTable(g, it.consensus, it.open, it.books) } ?: g.odds?.let {
-                    SubHead("LINE")
+                    SubHead("Line")
                     Text(it, style = MaterialTheme.typography.titleMedium)
                 }
                 movement(g, p)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.Gold) }
@@ -129,7 +129,7 @@ internal fun ExpertsAndTrends(g: Game, p: GamePicks, predictorHome: Double?) {
         if (p.experts.isNotEmpty()) Experts(g, p)
         if (p.trends.isNotEmpty() || p.topProp != null) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SubHead("TRENDS")
+                SubHead("Trends")
                 p.trends.take(4).forEach { Text("•  $it", style = MaterialTheme.typography.bodySmall, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 p.topProp?.let { Text("Top prop projection: $it", style = MaterialTheme.typography.bodySmall, color = Hub.Text) }
             }
@@ -153,7 +153,7 @@ private fun Credits(p: GamePicks, predictorHome: Double?) {
 
 @Composable
 private fun SubHead(text: String) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint)
+    Text(text, style = MaterialTheme.typography.labelMedium, color = Hub.TextFaint)
 }
 
 /** "DAL -8.5" in big type with the reasons under it, on a mint-tinted pill. */
@@ -165,9 +165,9 @@ private fun LeanChip(l: Lean) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("LEAN", style = MaterialTheme.typography.labelSmall, color = Hub.Mint)
+            Text("Lean", style = MaterialTheme.typography.labelMedium, color = Hub.Mint)
             Spacer(Modifier.width(10.dp))
-            Text(l.label, style = MaterialTheme.typography.titleLarge, color = Hub.Text)
+            Text(l.label, style = MaterialTheme.typography.titleLarge.copy(fontFamily = Hub.Body), color = Hub.Text)
         }
         Text(l.reasons.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Hub.TextDim)
     }
@@ -187,7 +187,7 @@ private fun LinesTable(g: Game, consensus: BookLine?, open: BookLine?, books: Li
     val headers = listOf("", "${g.away.abbr} spread", "${g.home.abbr} spread", "Total", "${g.away.abbr} ML", "${g.home.abbr} ML")
     val widths = listOf(96.dp, 100.dp, 100.dp, 56.dp, 62.dp, 62.dp)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SubHead("LINES")
+        SubHead("Lines")
         Row { headers.forEachIndexed { i, h -> Text(h, style = MaterialTheme.typography.labelSmall, color = Hub.TextFaint, textAlign = if (i == 0) TextAlign.Start else TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(widths[i])) } }
         rows.forEach { r ->
             val main = r === consensus
@@ -245,7 +245,7 @@ private fun WinChances(g: Game, p: GamePicks, predictorHome: Double?) {
     }
     if (rows.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SubHead("CHANCE TO WIN")
+        SubHead("Chance to win")
         rows.forEach { (label, home) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = MaterialTheme.typography.bodySmall, color = Hub.TextDim, modifier = Modifier.width(150.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -344,11 +344,11 @@ internal fun PickCard(g: Game, lean: Lean, modifier: Modifier = Modifier, onClic
                     Spacer(Modifier.width(6.dp))
                     TeamLogo(g.home, 24.dp)
                     Spacer(Modifier.weight(1f))
-                    if (g.state == GameState.Live) LivePill("LIVE") else Badge(startLabel(g), color = Hub.SurfaceHigh, textColor = Hub.TextDim)
+                    if (g.state == GameState.Live) LivePill("Live") else Badge(startLabel(g), color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                 }
                 Spacer(Modifier.weight(1f))
                 // A line with no lean is dimmed so it doesn't read as a pick.
-                Text(lean.label, style = MaterialTheme.typography.headlineMedium, color = if (lean.strength > 0) Hub.Text else Hub.TextDim, maxLines = 1)
+                Text(lean.label, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Hub.Body), color = if (lean.strength > 0) Hub.Text else Hub.TextDim, maxLines = 1)
                 Text(lean.reasons.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Canvas(Modifier.fillMaxWidth().height(4.dp)) {

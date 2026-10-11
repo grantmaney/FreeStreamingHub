@@ -408,21 +408,19 @@ internal fun GameCard(
         colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
         Box(Modifier.fillMaxSize()) {
-            val tint = if (g.state == GameState.Live) Hub.Red else Hub.Violet
-            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = 650f)))
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     when (g.state) {
-                        GameState.Live -> LivePill(g.detail.ifBlank { "LIVE" }.uppercase())
-                        GameState.Final -> Badge(g.detail.ifBlank { "Final" }.uppercase(), color = Hub.SurfaceHigh, textColor = Hub.Text)
-                        GameState.Upcoming -> Badge(startLabel(g), color = Hub.Cyan)
+                        GameState.Live -> LivePill(g.detail.ifBlank { "Live" })
+                        GameState.Final -> Badge(finalLabel(g), color = Hub.SurfaceHigh, textColor = Hub.TextDim)
+                        GameState.Upcoming -> Badge(startLabel(g), color = Hub.SurfaceHigh, textColor = Hub.Text)
                     }
                     Spacer(Modifier.weight(1f))
                     when {
-                        picked -> Badge("✓  BOX ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
-                        stream?.isBroadcast == true -> Badge("▶ STREAM", color = Hub.Text, textColor = Hub.Ink)
-                        stream != null && g.state == GameState.Live -> Badge("STREAM SOON", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
-                        showLeague -> Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
+                        picked -> Badge("✓ Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
+                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = Hub.Ink)
+                        stream != null && g.state == GameState.Live -> Badge("Stream soon", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
+                        showLeague -> Text(g.league.label, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -546,16 +544,13 @@ internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifie
         colors = CardDefaults.colors(containerColor = Hub.Surface),
     ) {
         Box(Modifier.fillMaxSize()) {
-            if (e.isBroadcast) {
-                Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Hub.Red.copy(alpha = 0.16f), Color.Transparent), center = Offset(0f, 0f), radius = 600f)))
-            }
             Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(e.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(e.category, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     when {
-                        picked -> Badge("✓  BOX ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
-                        e.isBroadcast -> LivePill("LIVE")
-                        else -> Badge("UPCOMING", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
+                        picked -> Badge("✓ Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
+                        e.isBroadcast -> LivePill("Live")
+                        else -> Badge("Upcoming", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -594,11 +589,14 @@ internal fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Uni
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SecondaryButton(if (picking) "Cancel" else "⊞  Multi-View", if (picking) onCancel else onStart)
         if (picking && pickedCount >= 2) PrimaryButton("Watch $pickedCount together", onWatch)
-        Text(
-            if (picking) "Pick up to ${MediaDataSources.MAX_MULTI_VIEW} games with a ▶ stream  ·  $pickedCount picked" else "Watch 2 to 4 live streams at once",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (picking) Hub.TextDim else Hub.TextFaint,
-        )
+        // Instructions only while picking; the button's name says what it does.
+        if (picking) {
+            Text(
+                "$pickedCount of up to ${MediaDataSources.MAX_MULTI_VIEW} picked",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Hub.TextDim,
+            )
+        }
     }
 }
 

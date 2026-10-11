@@ -18,9 +18,9 @@ enum class DisplaySize(val label: String, val scale: Float) { Compact("Compact",
 
 /** Looks and sounds only: colors, background, font and UI sounds. Nothing else changes. */
 enum class ThemeId(val label: String, val tagline: String) {
-    Default("Default", "Midnight violet and cyan"),
-    Stardew("Stardew Valley", "Dusk on the farm · pixel text · chiptune plinks"),
-    StarWars("Star Wars", "A galaxy far away · starfield · synth chirps"),
+    Default("Default", "Night game: charcoal and scoreboard amber"),
+    Stardew("Stardew Valley", "Dusk on the farm, pixel headings, chiptune sounds"),
+    StarWars("Star Wars", "Starfield, hologram blue, synth chirps"),
 }
 
 /** App settings. Defaults: Standard size, betting lines on, UI sounds on, Default theme. */

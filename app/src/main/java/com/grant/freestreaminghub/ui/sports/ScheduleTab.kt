@@ -18,6 +18,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,66 +115,85 @@ fun ScheduleTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
     }
 }
 
-/** One game on one line: time (or LIVE / FINAL), league, away at home, channel, stream. */
+/**
+ * One game on one line, in fixed columns so names, scores and channels always line up:
+ * status | league | away + score | at | home + score | channel | stream. Rows are flat (no card)
+ * until focused; long names cut off with "…" instead of wrapping into the next column.
+ */
 @Composable
 private fun ScheduleRow(g: Game, favs: Set<String>, stream: LiveEvent?, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Surface(
         onClick = { SoundFx.select(); onClick() },
         modifier = modifier
-            .padding(horizontal = 56.dp)
+            .padding(horizontal = 40.dp)
             .fillMaxWidth()
-            .height(64.dp)
+            .height(60.dp)
             .onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Hub.Surface.copy(alpha = 0.85f), focusedContainerColor = Hub.SurfaceHigh),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Hub.SurfaceHigh),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Hub.Text), shape = shape)),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.width(150.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(124.dp)) {
                 when (g.state) {
-                    GameState.Live -> LivePill(g.detail.ifBlank { "LIVE" }.uppercase())
-                    GameState.Final -> Text(g.detail.ifBlank { "Final" }, style = MaterialTheme.typography.titleSmall, color = Hub.TextFaint, maxLines = 1)
-                    GameState.Upcoming -> Text(g.start?.format(TimeOnly) ?: "TBD", style = MaterialTheme.typography.titleMedium, color = Hub.Cyan, maxLines = 1)
+                    GameState.Live -> LivePill(g.detail.ifBlank { "Live" })
+                    GameState.Final -> Text(finalLabel(g), style = MaterialTheme.typography.titleSmall, color = Hub.TextFaint, maxLines = 1)
+                    GameState.Upcoming -> Text(g.start?.format(TimeOnly) ?: "TBD", style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), color = Hub.Text, maxLines = 1)
                 }
             }
-            Text(g.league.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp))
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                val scores = g.state != GameState.Upcoming
-                TeamBit(g.away, if (scores) g.away.score else null, g.away.name in favs)
-                Text("  at  ", style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint)
-                TeamBit(g.home, if (scores) g.home.score else null, g.home.name in favs)
-            }
+            Text(g.league.label, style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(124.dp))
+            val scores = g.state != GameState.Upcoming
+            val a = g.away.score?.toIntOrNull()
+            val h = g.home.score?.toIntOrNull()
+            // After the final whistle the losing side dims; during play both stay bright.
+            fun dim(mine: Int?, other: Int?) = g.state == GameState.Final && mine != null && other != null && mine < other
+            TeamBit(g.away, if (scores) g.away.score else null, g.away.name in favs, dim(a, h), Modifier.weight(1f))
+            Text("at", style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint, modifier = Modifier.width(36.dp), textAlign = TextAlign.Center)
+            TeamBit(g.home, if (scores) g.home.score else null, g.home.name in favs, dim(h, a), Modifier.weight(1f))
             Text(
                 g.broadcasts.take(2).joinToString(", "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Hub.TextDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(220.dp),
+                modifier = Modifier.padding(start = 20.dp).width(170.dp),
             )
-            Row(Modifier.width(110.dp), horizontalArrangement = Arrangement.End) {
-                if (stream?.isBroadcast == true) Badge("▶ STREAM", color = Hub.Text, textColor = Hub.Ink)
+            Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
+                if (stream?.isBroadcast == true) Badge("▶ Stream", color = Hub.Text, textColor = Hub.Ink)
             }
         }
     }
 }
 
+/** Logo, name (cut off with "…" if long), star for a followed team, and the score in its own column. */
 @Composable
-private fun TeamBit(team: Team, score: String?, fav: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun TeamBit(team: Team, score: String?, fav: Boolean, dim: Boolean, modifier: Modifier) {
+    val color = if (dim) Hub.TextFaint else Hub.Text
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         TeamLogo(team, 34.dp)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            listOfNotNull(team.rank?.let { "#$it" }, team.shortName.ifBlank { team.name }).joinToString(" ") + if (fav) " ★" else "",
-            style = MaterialTheme.typography.titleMedium,
-            color = if (fav) Hub.Gold else Hub.Text,
-            maxLines = 1,
-        )
+        Spacer(Modifier.width(12.dp))
+        // Name and star share the flexible space; the score keeps its own column at the end.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                listOfNotNull(team.rank?.let { "#$it" }, team.shortName.ifBlank { team.name }).joinToString(" "),
+                style = MaterialTheme.typography.titleMedium,
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (fav) Text("  ★", style = MaterialTheme.typography.titleSmall, color = Hub.Gold)
+        }
         if (score != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(score, style = MaterialTheme.typography.titleMedium, color = Hub.Text)
+            Text(
+                score,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
+                color = color,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(48.dp),
+            )
         }
     }
 }

@@ -25,6 +25,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,7 +96,8 @@ fun MainScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Wordmark()
-                Text("SPORTS", style = MaterialTheme.typography.labelMedium, color = Hub.TextDim, modifier = Modifier.padding(start = 8.dp, top = 6.dp))
+                // "hub sports" lockup: the same lower case as the wordmark, lighter and dimmer.
+                Text("sports", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.5).sp), color = Hub.TextDim, modifier = Modifier.padding(start = 8.dp))
                 Spacer(Modifier.width(24.dp))
                 Tab.entries.forEach { t ->
                     NavItem(
@@ -108,7 +111,7 @@ fun MainScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 if (liveCount > 0) {
-                    LivePill("$liveCount LIVE")
+                    LivePill("$liveCount live")
                     Spacer(Modifier.width(18.dp))
                 }
                 Clock()
@@ -148,7 +151,8 @@ private fun Clock() {
     }
     Text(
         now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm")),
-        style = MaterialTheme.typography.titleLarge,
+        // Digits in the data font: themed display fonts have hard-to-read numerals.
+        style = MaterialTheme.typography.titleLarge.copy(fontFamily = Hub.Body, fontFeatureSettings = "tnum"),
         color = Hub.TextFaint,
     )
 }

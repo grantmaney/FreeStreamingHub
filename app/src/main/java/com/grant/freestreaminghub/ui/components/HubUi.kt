@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -51,12 +50,12 @@ fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.(
     }
 }
 
-/** The "hub" wordmark: bold, with a gradient dot. */
+/** The "hub" wordmark: bold, with a dot in the theme's accent. */
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.Bottom) {
         Text("hub", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp), color = Hub.Text)
-        Box(Modifier.padding(start = 3.dp, bottom = 9.dp).width(9.dp).height(9.dp).background(Hub.Accent, CircleShape))
+        Box(Modifier.padding(start = 3.dp, bottom = 9.dp).width(9.dp).height(9.dp).background(Hub.Violet, CircleShape))
     }
 }
 
@@ -120,7 +119,6 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
             focusedContentColor = Hub.Ink,
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.06f),
-        glow = ButtonDefaults.glow(focusedGlow = Glow(Hub.Violet.copy(alpha = 0.5f), 18.dp)),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
     ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
 }
@@ -152,12 +150,12 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, subtitle: String? 
     }
 }
 
-/** Small rounded label used on posters ("FREE", "97% MATCH"). */
+/** Small status tag on cards ("Final", "7:30 PM", "▶ Stream"). 12sp: readable from the couch. */
 @Composable
 fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Hub.Gold, textColor: Color = Hub.Ink) {
     Text(
         text,
-        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp),
+        style = TextStyle(fontFamily = Hub.Body, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.2.sp),
         color = textColor,
         modifier = modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
     )

@@ -250,9 +250,9 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LivePill(if (playing) "LIVE" else "PAUSED")
+                        LivePill(if (playing) "Live" else "Paused")
                         Spacer(Modifier.width(14.dp))
-                        Text(event.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
+                        Text(event.category, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                     }
                     Text(heading, style = MaterialTheme.typography.headlineLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(

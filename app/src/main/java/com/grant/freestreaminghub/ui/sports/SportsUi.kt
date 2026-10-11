@@ -78,6 +78,8 @@ internal fun UpdatedAgo(at: Long) {
         if (secs < 60) "Updated ${secs}s ago" else "Updated ${secs / 60}m ago",
         style = MaterialTheme.typography.labelMedium,
         color = Hub.TextFaint,
+        maxLines = 1,
+        softWrap = false,
     )
 }
 
@@ -89,14 +91,21 @@ internal fun TeamLogo(team: Team, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** "7:05 PM", "TMRW 1:10 PM", or "SAT OCT 10 12:30 PM". */
+/** "Final", "Final/OT" or "Final - Pens": ESPN's soccer "FT" reads as "Final" like every other sport. */
+internal fun finalLabel(g: Game): String = when {
+    g.detail.isBlank() || g.detail.equals("FT", ignoreCase = true) -> "Final"
+    g.detail.startsWith("FT", ignoreCase = true) -> "Final" + g.detail.drop(2)
+    else -> g.detail
+}
+
+/** "7:05 PM", "Tomorrow 1:10 PM", or "Sat Oct 10 12:30 PM". */
 internal fun startLabel(g: Game): String {
     val s = g.start ?: return "SOON"
     val today = LocalDate.now()
     val day = when (s.toLocalDate()) {
         today -> ""
-        today.plusDays(1) -> "TMRW "
-        else -> s.format(DayFmt).uppercase() + " "
+        today.plusDays(1) -> "Tomorrow "
+        else -> s.format(DayFmt) + " "
     }
     return day + s.format(TimeFmt)
 }
@@ -191,9 +200,9 @@ internal fun ScoreBug(g: Game, modifier: Modifier = Modifier, compact: Boolean =
             Spacer(Modifier.width(if (compact) 7.dp else 14.dp))
             Text(
                 when (g.state) {
-                    GameState.Final -> "FINAL"
+                    GameState.Final -> "Final"
                     GameState.Upcoming -> startLabel(g)
-                    GameState.Live -> g.detail.uppercase()
+                    GameState.Live -> g.detail
                 },
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = textSize, lineHeight = textSize),
                 color = if (g.state == GameState.Live) Hub.Gold else Hub.TextDim,
