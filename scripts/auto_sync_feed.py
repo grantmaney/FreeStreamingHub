@@ -24,7 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "feed_sync.log"
-SYNC_TIMEOUT_S = 15 * 60
+# The sync script can take 10+ minutes on busy sports days; 30 leaves room.
+SYNC_TIMEOUT_S = 30 * 60
 
 
 def log(msg: str) -> None:

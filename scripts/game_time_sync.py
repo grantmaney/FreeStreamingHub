@@ -10,6 +10,8 @@ Windows Task Scheduler runs this every 10 minutes (with pythonw, so no window). 
   3. If a followed team's game starts within 15 minutes or is live, and the list file has no
      live link (.m3u8 etc.) for it yet, runs auto_sync_feed.py (sync + upload to the gist).
      A run is skipped when the list was refreshed in the last 8 minutes.
+  4. Catch-up: if the list is more than 2 h 15 min old (the 2-hour task missed a run because
+     the PC was off, asleep or not signed in yet), runs the sync too.
 Otherwise it exits quietly. The 2-hour sync keeps running as before.
 
 Run by hand to see what it would do:  python scripts/game_time_sync.py --check
@@ -47,6 +49,7 @@ LEAGUES = {
 BEFORE_START = timedelta(minutes=15)
 LIVE_FOR_AT_MOST = timedelta(hours=4)
 MIN_GAP_S = 8 * 60
+STALE_AFTER_S = 135 * 60
 # Same rule as the app's LiveSportsFeed.isDirectMedia: a link to a media file is live.
 MEDIA_EXTENSIONS = (".m3u8", ".m3u", ".mpd", ".mp4", ".ts", ".m4s")
 
@@ -145,6 +148,12 @@ def has_stream(game: dict, titles: list[str]) -> bool:
 
 def main() -> int:
     check_only = "--check" in sys.argv
+    age = time.time() - feed.list_mtime()
+    if check_only:
+        print(f"list age: {age / 60:.0f} min (catch-up sync after {STALE_AFTER_S // 60} min)")
+    elif age > STALE_AFTER_S:
+        feed.log(f"catch-up sync: the list is {age / 3600:.1f} h old")
+        return feed.main()
     teams = followed_teams()
     if check_only:
         print(f"followed teams: {len(teams)} ({', '.join(teams) or 'none'})")
