@@ -82,7 +82,7 @@ Each phase ends with something that works, checked on the emulator during develo
 
 ## Status (update after every session)
 - **Current phase:** Hub Sports (sports-only app, installed on the TV 2026-10-08). Movies & TV live in **Hub Movies** (`C:\Dev\projects\HubMovies`, private repo grantmaney/HubMovies, PC only).
-- **Next step:** Grant tries the themes (emulator now; on the TV when he asks for an install).
+- **Next step:** Grant watches how soccer/golf/darts streams show up once their links go live (rows per sport on Home), and commits his own changes to scripts/sync_sports_feed.py when he's happy with them.
 - **Done (latest first):**
   - Feed clean-up (2026-10-11): stream titles lose status prefixes ("In 7 min", "Today 7:30 PM", "LIVE"), match minutes and scores ("LIVE 72' 2 A 0 B" → "A vs B"); the player shows the matched game's names. Catch-all categories ("Live Sports") get a sport from app-league teams, ESPN's other boards (all soccer, golf tours, tennis, racing, UFC) or keywords (Korn Ferry, PGA, Darts, …); Home shows unmatched playable streams in one row per sport. Sync: catch-up run when the list is over 2 h 15 min old (missed runs after a restart), timeout 30 min (feed script now takes up to 13 min)
   - Stream matching (2026-10-10): streams match games board-wide; whole-word names ignoring case/punctuation ("St" = "State", "&" = "and"); one team is enough when its name is unique among today's teams (college titles often spell the opponent differently); a name both teams share ("Tigers") identifies neither. On the 9:45 list: 17 of 25 matched (was 10). Home's "More live streams" shows only playable unmatched streams
