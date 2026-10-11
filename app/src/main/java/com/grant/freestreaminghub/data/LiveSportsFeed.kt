@@ -37,6 +37,8 @@ data class LiveEvent(
      * #EXTVLCOPT lines or a "link|Referer=..." suffix. Empty = the player's defaults.
      */
     val headers: Map<String, String> = emptyMap(),
+    /** The feed's own title before clean-up ("LIVE 72' 2 Man City 0 Liverpool"); used only to work out the sport. */
+    val rawTitle: String = title,
 )
 
 /** What the Sports page gets back from the feed. */
@@ -110,7 +112,7 @@ object LiveSportsFeedRepository {
             val fresh = System.currentTimeMillis() - cachedAt < CACHE_MS
             if (!force && fresh) return@withLock LiveFeedResult.Loaded(cached)
             try {
-                val events = parse(download())
+                val events = SportGuess.categorize(parse(download()))
                 cached = events
                 cachedAt = System.currentTimeMillis()
                 LiveFeedResult.Loaded(events)
@@ -185,6 +187,37 @@ object LiveSportsFeedRepository {
     }
 
     // ---- Parsing ----
+
+    /** "LIVE", "In 7 min", "Today 7:30 PM", "Tomorrow at 1 PM ET", "Starts in 2h" at the front. */
+    private val statusPrefix = Regex(
+        """^(?:live\b|(?:starts?\s+)?in\s+\d+\s*(?:min(?:ute)?s?|m|h|hrs?|hours?)\b\.?|(?:today|tonight|tomorrow|tmrw)\b(?:\s+at)?(?:\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?(?:\s+[ecmp][sd]?t\b)?)?)[\s:•·|\-–—]*""",
+        RegexOption.IGNORE_CASE,
+    )
+    /** A soccer minute at the front: 72'  45'+2'  90+3'. */
+    private val matchMinute = Regex("""^\d{1,3}'?(?:\s*\+\s*\d{1,2})?'\s*""")
+    /** A scoreline at the end: "2 Man City 0 Liverpool" (score first) … */
+    private val scoreFirst = Regex("""(?:^|\s)\d{1,3}\s+([A-Za-z][^\d]*?)\s+\d{1,3}\s+([A-Za-z][^\d]*?)\s*$""")
+    /** … or "Man City 2 Liverpool 0" (score after). */
+    private val scoreAfter = Regex("""^([A-Za-z][^\d]*?)\s+\d{1,3}\s+([A-Za-z][^\d]*?)\s+\d{1,3}\s*$""")
+
+    /**
+     * Readable stream titles. Feeds often put the status in the title ("In 7 min Bengals
+     * Dolphins", "Today 7:30 PM …", "LIVE 72' 2 Man City 0 Liverpool", "LIVE 4th … 14 16 Eagles
+     * 14 Jaguars"); this keeps the teams ("Bengals Dolphins", "Man City vs Liverpool",
+     * "Eagles vs Jaguars"). Streams matched to a game show that game's names instead.
+     */
+    internal fun cleanTitle(raw: String): String {
+        var t = raw.trim()
+        while (true) {
+            val next = t.replace(statusPrefix, "").trim()
+            if (next == t) break
+            t = next
+        }
+        t = t.replace(matchMinute, "").trim()
+        val score = scoreAfter.find(t) ?: scoreFirst.find(t)
+        if (score != null) t = "${score.groupValues[1].trim()} vs ${score.groupValues[2].trim()}"
+        return t.replace(Regex("""\s+"""), " ").trim().trim('-', '|', '•', '·', ':', '–', '—').trim().ifBlank { raw.trim() }
+    }
 
     private val attrRegex = Regex("""([A-Za-z0-9_-]+)="([^"]*)"""")
 
@@ -264,14 +297,18 @@ object LiveSportsFeedRepository {
             val header = when (k.lowercase()) { "referer", "referrer" -> "Referer"; "origin" -> "Origin"; "user-agent" -> "User-Agent"; else -> null }
             if (header != null && v.isNotEmpty()) header to v else null
         }.toMap()
+        // Cleaned before the id is made, so "In 7 min …" becoming "In 5 min …" on the next sync
+        // is still the same stream.
+        val clean = cleanTitle(title)
         return LiveEvent(
-            id = Integer.toHexString(url.hashCode()) + Integer.toHexString(title.hashCode()),
-            title = title.ifBlank { "Live event" },
+            id = Integer.toHexString(url.hashCode()) + Integer.toHexString(clean.hashCode()),
+            title = clean.ifBlank { "Live event" },
             category = normalizeCategory(category),
             streamUrl = url,
             logo = logo,
             isBroadcast = isDirectMedia(url),
             headers = extra + piped,
+            rawTitle = title,
         )
     }
 

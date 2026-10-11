@@ -29,6 +29,7 @@ import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveFeedResult
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
+import com.grant.freestreaminghub.data.SportGuess
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SectionTitle
@@ -131,19 +132,24 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         }
         // Playable feed streams that didn't match a game. Unmatched placeholders (no link yet)
         // stay hidden: there's nothing to play, and Refresh streams re-checks the list.
-        val others = board.otherStreams.filter { it.isBroadcast }
-        if (others.isNotEmpty()) {
-            item(key = "other") {
+        // One row per sport ("Soccer", "Golf", "Darts"), the busiest first; catch-all
+        // categories the sport couldn't be worked out for come last as "Other live streams".
+        val bySport = board.otherStreams.filter { it.isBroadcast }
+            .groupBy { if (SportGuess.isGeneric(it.category)) "" else it.category }
+            .toList()
+            .sortedWith(compareBy<Pair<String, List<LiveEvent>>>({ it.first.isEmpty() }, { -it.second.size }))
+        bySport.forEach { (sport, streams) ->
+            item(key = "other-$sport") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SectionTitle("More live streams", Modifier.padding(start = 56.dp), subtitle = "Playable, but not matched to a game on the schedule")
+                    SectionTitle(
+                        sport.ifEmpty { "Other live streams" },
+                        Modifier.padding(start = 56.dp),
+                        subtitle = "${streams.size} live " + if (streams.size == 1) "stream" else "streams",
+                    )
                     LazyRow(contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        items(others, key = { it.id }) { e ->
+                        items(streams, key = { it.id }) { e ->
                             StreamCard(e, pickNumber = if (picking) state.picked.indexOf(e.id) else null, modifier = Modifier.rememberFocus("o-${e.id}", focusMemory)) {
-                                when {
-                                    !e.isBroadcast -> viewModel.refreshStreams()
-                                    picking -> viewModel.togglePick(e.id)
-                                    else -> onPlayStream(e)
-                                }
+                                if (picking) viewModel.togglePick(e.id) else onPlayStream(e)
                             }
                         }
                     }

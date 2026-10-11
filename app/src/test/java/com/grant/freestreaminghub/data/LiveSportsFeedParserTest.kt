@@ -44,11 +44,11 @@ class LiveSportsFeedParserTest {
     fun mediaUrlsAreBroadcastsAndSortFirst() {
         val feed = """
             NFL | Upcoming Game | https://site.example/watch/game-page
-            NFL | Live Game | https://cdn.example/live/index.m3u8?token=abc
+            NFL | Broadcast Game | https://cdn.example/live/index.m3u8?token=abc
             NBA | Dash Game | https://cdn.example/live/manifest.mpd
         """.trimIndent()
         val events = LiveSportsFeedRepository.parse(feed)
-        assertEquals(listOf("Live Game", "Dash Game", "Upcoming Game"), events.map { it.title })
+        assertEquals(listOf("Broadcast Game", "Dash Game", "Upcoming Game"), events.map { it.title })
         assertEquals(listOf(true, true, false), events.map { it.isBroadcast })
         assertTrue(LiveSportsFeedRepository.isDirectMedia("https://x.example/a/b.m3u8/token"))
         assertTrue(!LiveSportsFeedRepository.isDirectMedia("https://x.example/watch?v=m3u8"))
@@ -80,5 +80,38 @@ class LiveSportsFeedParserTest {
     fun emptyOrJunkGivesNothing() {
         assertTrue(LiveSportsFeedRepository.parse("").isEmpty())
         assertTrue(LiveSportsFeedRepository.parse("<html>not a feed</html>").isEmpty())
+    }
+
+    @Test
+    fun titlesLoseStatusClocksAndScores() {
+        fun c(t: String) = LiveSportsFeedRepository.cleanTitle(t)
+        assertEquals("Bengals Dolphins", c("In 7 min Bengals Dolphins"))
+        assertEquals("Raiders Patriots", c("Today 7:30 PM Raiders Patriots"))
+        assertEquals("Lakers vs Celtics", c("Tomorrow at 1 PM ET Lakers vs Celtics"))
+        assertEquals("Man City vs Liverpool", c("LIVE 72' 2 Man City 0 Liverpool"))
+        assertEquals("Arsenal vs Chelsea", c("LIVE 45'+2' 1 Arsenal 1 Chelsea"))
+        assertEquals("Eagles vs Jaguars", c("LIVE 4th Qtr remaining 14 16 Eagles 14 Jaguars"))
+        assertEquals("Real Madrid vs Barcelona", c("Real Madrid 2 Barcelona 1"))
+        assertEquals("NFL Redzone", c("In 7 min NFL Redzone"))
+        assertEquals("UFC 300: Main Card", c("LIVE UFC 300: Main Card"))
+        assertEquals("Dodgers vs Braves", c("Dodgers vs Braves"))
+        // The same stream keeps its id when only the countdown changes.
+        val a = LiveSportsFeedRepository.parse("NFL | In 7 min Bengals Dolphins | https://cdn.example/s.m3u8").single()
+        val b = LiveSportsFeedRepository.parse("NFL | In 2 min Bengals Dolphins | https://cdn.example/s.m3u8").single()
+        assertEquals(a.id, b.id)
+    }
+
+    @Test
+    fun catchAllStreamsGetASportFromKeywords() {
+        fun k(t: String) = SportGuess.byKeyword(t)
+        assertEquals("Golf", k("Today 1:00 PM Korn Ferry Tour Championship Round 4"))
+        assertEquals("Golf", k("LIVE PGA Tour Champions: SAS Championship"))
+        assertEquals("Darts", k("LIVE World Grand Prix Darts"))
+        assertEquals("Soccer", k("LIVE 72' 2 Real Sociedad 0 Getafe"))
+        assertEquals("Soccer", k("Today 7:00 PM Bayer 04 Leverkusen vs SC Freiburg"))
+        assertEquals("Tennis", k("LIVE ATP Shanghai: Final"))
+        assertEquals(null, k("Today 7:30 PM Something Else"))
+        assertTrue(SportGuess.isGeneric("Live Sports"))
+        assertTrue(!SportGuess.isGeneric("NFL"))
     }
 }

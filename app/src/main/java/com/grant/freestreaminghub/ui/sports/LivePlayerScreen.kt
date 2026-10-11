@@ -142,6 +142,9 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title, event.headers) }
+    // The matching game's names ("Eagles vs Jaguars") read better than the feed's title.
+    val game = rememberGameFor(event)
+    val heading = game?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: event.title
 
     var buffering by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(true) }
@@ -251,7 +254,7 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
                         Spacer(Modifier.width(14.dp))
                         Text(event.category.uppercase(), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                     }
-                    Text(event.title, style = MaterialTheme.typography.headlineLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(heading, style = MaterialTheme.typography.headlineLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (playing) "OK to pause  ·  Back to leave" else "OK to rejoin live  ·  Back to leave",
                         style = MaterialTheme.typography.labelMedium,

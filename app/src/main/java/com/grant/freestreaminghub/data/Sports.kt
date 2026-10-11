@@ -307,7 +307,7 @@ object Sports {
         return cached?.value
     }
 
-    private suspend fun fetch(url: String): JsonObject = withContext(Dispatchers.IO) {
+    internal suspend fun fetch(url: String): JsonObject = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url).header("Accept", "application/json").build()
         client.newCall(request).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
