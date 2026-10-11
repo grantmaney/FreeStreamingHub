@@ -74,6 +74,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.exoplayer.hls)   // HLS (.m3u8) live streams
+    implementation(libs.androidx.media3.datasource.okhttp)   // stream downloads over OkHttp (reused connections, HTTP/2)
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.kotlinx.serialization)
     implementation(libs.okhttp)

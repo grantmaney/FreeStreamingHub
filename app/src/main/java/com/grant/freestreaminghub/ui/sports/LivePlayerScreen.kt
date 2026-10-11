@@ -48,7 +48,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
@@ -148,6 +152,8 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
 
     var buffering by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(true) }
+    var stalls by remember { mutableIntStateOf(0) }
+    var startedOnce by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val rootFocus = remember { FocusRequester() }
@@ -156,9 +162,12 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
-                if (isPlaying) onPlaying()
+                if (isPlaying) { onPlaying(); startedOnce = true }
             }
-            override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING }
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                if (buffering && startedOnce) stalls++
+            }
             override fun onPlayerError(e: PlaybackException) {
                 if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                     // Fell too far behind the broadcast (e.g. after a long pause): jump back to live.
@@ -261,8 +270,50 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
                         color = Color.White.copy(alpha = 0.5f),
                     )
                 }
+                StreamHealth(player, stalls, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 64.dp))
             }
         }
+    }
+}
+
+/**
+ * Why a stream stutters, in plain numbers (shown with the title bar): how fast video is arriving
+ * versus how fast the stream needs it, and how many seconds are saved up. If video arrives barely
+ * faster than the stream needs, the stream's server (or the connection) is the bottleneck; if it
+ * arrives much faster and still stalls, the server is sending chunks late.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun StreamHealth(player: ExoPlayer, stalls: Int, modifier: Modifier) {
+    val context = LocalContext.current
+    val stats by produceState(Triple(0L, 0, 0L), player) {
+        val meter = DefaultBandwidthMeter.getSingletonInstance(context)
+        while (true) {
+            val need = player.videoFormat?.bitrate?.takeIf { it != Format.NO_VALUE } ?: 0
+            value = Triple(meter.bitrateEstimate, need, player.totalBufferedDuration)
+            delay(1_000)
+        }
+    }
+    val (speed, need, bufferedMs) = stats
+    fun mbps(bps: Long) = "%.1f Mbps".format(bps / 1_000_000.0)
+    val verdict = when {
+        need <= 0 || speed <= 0 -> null
+        speed < need * 1.2 -> "Video is arriving barely as fast as it plays. The stream's server or the connection is slow."
+        stalls > 0 -> "Your connection is fast enough. The stream's server is sending video late."
+        else -> null
+    }
+    Column(
+        modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp)).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        val style = MaterialTheme.typography.labelMedium
+        val dim = Color.White.copy(alpha = 0.75f)
+        if (speed > 0) Text("Download speed ${mbps(speed)}", style = style, color = dim)
+        if (need > 0) Text("Stream needs ${mbps(need.toLong())}", style = style, color = dim)
+        Text("${bufferedMs / 1000} s saved up", style = style, color = dim)
+        Text(if (stalls == 1) "1 stall" else "$stalls stalls", style = style, color = dim)
+        verdict?.let { Text(it, style = style, color = Color.White, modifier = Modifier.padding(top = 4.dp).width(340.dp)) }
     }
 }
 

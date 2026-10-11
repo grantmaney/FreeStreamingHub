@@ -6,15 +6,38 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
 
 /**
  * Builds ExoPlayers for network streams. With the media3-exoplayer-hls module on the classpath,
  * DefaultMediaSourceFactory plays HLS (.m3u8) playlists, including live ones.
+ *
+ * Tuned for smooth playback over low delay: these streams come from busy servers that often
+ * deliver video barely faster than it plays, so the player keeps a cushion:
+ *  - each stall moves playback 3 s further behind live (up to what the stream allows), and it
+ *    never speeds up to catch back up, so the cushion it gained stays
+ *  - after a stall it waits for 6 s of video before playing again (instead of 5 s), so it doesn't
+ *    stutter play-stall-play
+ *  - downloads go through one shared OkHttp client, which keeps connections open between the
+ *    small video chunks (a live stream fetches one every 2-6 s)
  */
 object MediaDataSources {
+    /** Stream downloads only (no keys). Shared so connections are reused across chunks and players. */
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            // Live CDNs often redirect between http and https.
+            .followSslRedirects(true)
+            .build()
+    }
+
     /**
      * A player already loading [url] and set to start as soon as it can. For live HLS it
      * starts at the live edge. The caller owns the player and must release() it.
@@ -26,21 +49,28 @@ object MediaDataSources {
         // playlist named other values. Header values are never logged.
         val site = url.substringBefore("://") + "://" + url.substringAfter("://").substringBefore('/').substringBefore('?')
         val sent = mapOf("Referer" to "$site/", "Origin" to site) + headers.filterKeys { it != "User-Agent" }
-        val http = DefaultHttpDataSource.Factory()
+        val http = OkHttpDataSource.Factory(client)
             .setUserAgent(headers["User-Agent"] ?: BROWSER_UA)
             .setDefaultRequestProperties(sent)
-            // Live CDNs often redirect between http and https.
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10_000)
-            .setReadTimeoutMs(15_000)
         val media = MediaItem.Builder()
             .setUri(url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
             // Say it's HLS when the URL shows it; otherwise let ExoPlayer work it out.
             .apply { if (".m3u8" in url.substringBefore('?').lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            // Slow down a touch (unnoticeable) to grow the cushion; never speed up to chase live.
+            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1f).build())
             .build()
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    // Buffer 30-60 s ahead when the stream allows; start after 2.5 s; after a stall, 6 s.
+                    .setBufferDurationsMs(30_000, 60_000, 2_500, 6_000)
+                    .build(),
+            )
+            .setLivePlaybackSpeedControl(
+                DefaultLivePlaybackSpeedControl.Builder().setTargetLiveOffsetIncrementOnRebufferMs(3_000).build(),
+            )
             .build()
             .apply {
                 setMediaItem(media)
