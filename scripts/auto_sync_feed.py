@@ -104,37 +104,50 @@ def list_mtime() -> float:
         return 0.0
 
 
-def run_sync() -> bool:
+def run_sync(timeout_s: int) -> bool:
     """Headless first (no window); a normal run only if that fails or doesn't write a new list.
+    A run that hangs past [timeout_s] is stopped and not retried (a second try would usually hang
+    too and double the wait; the next scheduled run tries again).
     With --visible, only the normal run (a browser window opens, like running the script by hand)."""
     if "--visible" in sys.argv:
-        return run_once(headless=False)
+        return run_once(headless=False, timeout_s=timeout_s) == "ok"
     before = list_mtime()
-    if run_once(headless=True) and list_mtime() > before and list_lines() > 0:
+    result = run_once(headless=True, timeout_s=timeout_s)
+    if result == "ok" and list_mtime() > before and list_lines() > 0:
         return True
+    if result == "timeout":
+        return False
     log("sync: headless run failed or found nothing; trying a normal (visible) run")
-    return run_once(headless=False)
+    return run_once(headless=False, timeout_s=timeout_s) == "ok"
 
 
-def run_once(headless: bool) -> bool:
+def kill_tree(pid: int) -> None:
+    """Stops a process and everything it started (the sync's browser windows included)."""
+    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def run_once(headless: bool, timeout_s: int) -> str:
+    """"ok", "failed" or "timeout"."""
     started = time.time()
     python = sys.executable.replace("pythonw.exe", "python.exe")
     args = [python, "-c", HEADLESS_LAUNCHER] if headless else [python, "scripts/sync_sports_feed.py"]
+    # The sync script's own output isn't kept: it may contain stream links.
+    proc = subprocess.Popen(
+        args,
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     try:
-        # The sync script's own output isn't kept: it may contain stream links.
-        result = subprocess.run(
-            args,
-            cwd=ROOT,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=SYNC_TIMEOUT_S,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+        code = proc.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        log(f"sync: timed out after {SYNC_TIMEOUT_S // 60} min")
-        return False
-    log(f"sync ({'headless' if headless else 'visible'}): exit code {result.returncode} after {time.time() - started:.0f}s")
-    return result.returncode == 0
+        kill_tree(proc.pid)
+        log(f"sync ({'headless' if headless else 'visible'}): stopped, still running after {timeout_s // 60} min")
+        return "timeout"
+    log(f"sync ({'headless' if headless else 'visible'}): exit code {code} after {time.time() - started:.0f}s")
+    return "ok" if code == 0 else "failed"
 
 
 def upload(token: str, gist_id: str, file_name: str, content: str) -> None:
@@ -159,7 +172,7 @@ def upload(token: str, gist_id: str, file_name: str, content: str) -> None:
 LOCK = ROOT / "feed_sync.lock"
 
 
-def main() -> int:
+def main(timeout_s: int = SYNC_TIMEOUT_S) -> int:
     """One sync at a time: the 2-hour task and the game-time task can both call this."""
     try:
         if LOCK.exists() and time.time() - LOCK.stat().st_mtime > SYNC_TIMEOUT_S * 2 + 120:
@@ -170,12 +183,12 @@ def main() -> int:
         log("skipped: another sync is running")
         return 0
     try:
-        return sync_and_upload()
+        return sync_and_upload(timeout_s)
     finally:
         LOCK.unlink(missing_ok=True)
 
 
-def sync_and_upload() -> int:
+def sync_and_upload(timeout_s: int) -> int:
     try:
         props = read_properties()
         token = props.get("GIST_TOKEN", "")
@@ -188,7 +201,7 @@ def sync_and_upload() -> int:
         log(f"setup failed: {type(e).__name__}")
         return 1
 
-    if not run_sync():
+    if not run_sync(timeout_s):
         log("upload skipped: sync failed, the gist keeps the last good list")
         return 1
 

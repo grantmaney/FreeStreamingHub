@@ -9,7 +9,8 @@ Windows Task Scheduler runs this every 10 minutes (with pythonw, so no window). 
   2. Asks ESPN (free, no key) for today's games in every league the app shows.
   3. If a followed team's game starts within 15 minutes or is live, and the list file has no
      live link (.m3u8 etc.) for it yet, runs auto_sync_feed.py (sync + upload to the gist).
-     A run is skipped when the list was refreshed in the last 8 minutes.
+     A run is skipped when the list was refreshed in the last 8 minutes; a run stuck for
+     18 minutes is stopped (browsers included) so the next check can start a fresh one.
   4. Catch-up: if the list is more than 2 h 15 min old (the 2-hour task missed a run because
      the PC was off, asleep or not signed in yet), runs the sync too.
 Otherwise it exits quietly. The 2-hour sync keeps running as before.
@@ -50,6 +51,9 @@ BEFORE_START = timedelta(minutes=15)
 LIVE_FOR_AT_MOST = timedelta(hours=4)
 MIN_GAP_S = 8 * 60
 STALE_AFTER_S = 135 * 60
+# Normal syncs take 7-13 min. A game-time run stuck longer than this is stopped so the next
+# 10-minute check can start a fresh one, instead of waiting out the 30-minute limit.
+GAME_TIME_TIMEOUT_S = 18 * 60
 # Same rule as the app's LiveSportsFeed.isDirectMedia: a link to a media file is live.
 MEDIA_EXTENSIONS = (".m3u8", ".m3u", ".mpd", ".mp4", ".ts", ".m4s")
 
@@ -181,7 +185,7 @@ def main() -> int:
     if time.time() - feed.list_mtime() < MIN_GAP_S:
         return 0  # just refreshed (by this or the 2-hour task); try again next run
     feed.log(f"game-time sync for {', '.join(waiting)}")
-    return feed.main()
+    return feed.main(GAME_TIME_TIMEOUT_S)
 
 
 if __name__ == "__main__":
