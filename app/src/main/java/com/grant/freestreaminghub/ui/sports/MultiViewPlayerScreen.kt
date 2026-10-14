@@ -32,6 +32,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.data.Game
+import com.grant.freestreaminghub.data.GameState
+import com.grant.freestreaminghub.data.LiveFeedResult
+import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.data.gameForStream
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -69,9 +87,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 
 /**
- * Multi-View: 2 to 4 live streams on screen at once (side by side, one big + two small, or a
+ * Multi-View: 1 to 4 live streams on screen at once (side by side, one big + two small, or a
  * 2×2 grid). Move between boxes with the D-pad; the box you're on is the one you hear (the
- * others play muted). OK makes the box full screen; OK or Back goes back to the grid.
+ * others play muted). OK makes the box full screen; OK or Back goes back to the grid. Up from
+ * the top boxes opens the games panel to add, remove or swap streams without stopping the others.
  *
  * [eventIds] are the feed's event ids, comma-separated, in box order.
  */
@@ -94,134 +113,169 @@ fun MultiViewPlayerScreen(eventIds: String, onExit: () -> Unit) {
     }
 }
 
+/** One box's stream: its current link (replaced if the link dies mid-game), its player and status. */
+private class StreamBox(event: LiveEvent, player: ExoPlayer) {
+    var event by mutableStateOf(event)
+    var player by mutableStateOf(player)
+    var buffering by mutableStateOf(true)
+    var failed by mutableStateOf(false)
+    var failures = 0
+}
+
+/** A live stream the games panel offers, with its game when it matches one. */
+private data class Choice(val event: LiveEvent, val game: Game?, val mine: Boolean)
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // Stream k's current link and player; both can be replaced if its link dies mid-game.
-    val streams = remember(events) { mutableStateListOf(*events.toTypedArray()) }
-    val players = remember(events) { mutableStateListOf(*MediaDataSources.buildMultiViewPlayers(context, events).toTypedArray()) }
-    val failures = remember(events) { mutableStateListOf(*Array(players.size) { 0 }) }
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val buffering = remember(events) { mutableStateListOf(*Array(players.size) { true }) }
-    val failed = remember(events) { mutableStateListOf(*Array(players.size) { false }) }
-    val focus = remember(events) { List(players.size) { FocusRequester() } }
-
-    // Which stream each box shows: box (slot) s plays stream order[s]. Rearranged by moving.
-    val order = remember(events) { mutableStateListOf(*Array(players.size) { it }) }
+    // The boxes in screen order. Streams can be added, removed, swapped (games panel) and moved (hold OK).
+    val boxes = remember { mutableStateListOf<StreamBox>() }
+    val focus = remember { List(MediaDataSources.MAX_MULTI_VIEW) { FocusRequester() } }
     // The box you're on (and hear). Starts on the first one.
     var active by remember { mutableIntStateOf(0) }
     // Move mode (hold OK): the box holding the stream you picked up, or -1. It travels with
     // focus; [orderBefore] is the layout to go back to if you press Back.
     var moving by remember { mutableIntStateOf(-1) }
-    var orderBefore by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var orderBefore by remember { mutableStateOf<List<StreamBox>>(emptyList()) }
     // The box shown full screen, or -1 for the grid.
     var expanded by remember { mutableIntStateOf(-1) }
     var hintVisible by remember { mutableStateOf(true) }
+    // The games panel (Up from the top boxes): add, remove or swap streams without leaving.
+    var editing by remember { mutableStateOf(false) }
+
+    // The box you're on gets sound and full resolution (and best quality when it fills the screen).
+    fun applyFocus() = MediaDataSources.setMultiViewFocus(boxes.map { it.player }, active, fullScreen = expanded >= 0)
 
     // Recovery for one box: look up the newest link for its game and swap in a new player
     // (the other boxes keep playing); with no newer link, retry the same one. After 3 failures
     // in a row the box shows "This stream stopped".
-    lateinit var recover: (Int) -> Unit
-    fun listen(i: Int, player: ExoPlayer) = player.addListener(object : Player.Listener {
-        override fun onPlaybackStateChanged(state: Int) { if (players.getOrNull(i) === player) buffering[i] = state == Player.STATE_BUFFERING }
-        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying && players.getOrNull(i) === player) failures[i] = 0 }
+    lateinit var recover: (StreamBox) -> Unit
+    fun listen(box: StreamBox, player: ExoPlayer) = player.addListener(object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) { if (box.player === player) box.buffering = state == Player.STATE_BUFFERING }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying && box.player === player) box.failures = 0 }
         override fun onPlayerError(e: PlaybackException) {
-            if (players.getOrNull(i) !== player) return
+            if (box.player !== player || box !in boxes) return
             if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                 // Fell behind the broadcast: jump back to live.
                 player.seekToDefaultPosition()
                 player.prepare()
             } else {
-                failures[i] = failures[i] + 1
-                if (failures[i] >= 3) failed[i] = true else recover(i)
+                box.failures++
+                if (box.failures >= 3) box.failed = true else recover(box)
             }
         }
     })
-    recover = { i ->
-        val old = streams[i]
-        buffering[i] = true
+    fun newBox(e: LiveEvent): StreamBox {
+        val player = MediaDataSources.buildMultiViewPlayers(context, listOf(e)).first()
+        return StreamBox(e, player).also { listen(it, player) }
+    }
+    recover = { box ->
+        val old = box.event
+        box.buffering = true
         scope.launch {
             val fresh = runCatching { LiveSportsFeedRepository.freshFor(old) }.getOrNull()
+            if (box !in boxes) return@launch
             if (fresh != null && fresh.streamUrl != old.streamUrl) {
                 val next = MediaDataSources.buildMultiViewPlayers(context, listOf(fresh)).first()
-                val dead = players[i]
-                streams[i] = fresh
-                listen(i, next)
-                players[i] = next
+                val dead = box.player
+                box.event = fresh
+                listen(box, next)
+                box.player = next
                 dead.release()
-                MediaDataSources.setMultiViewFocus(players, order.getOrElse(active) { 0 })
+                applyFocus()
             } else {
                 delay(3_000)
-                players[i].seekToDefaultPosition()
-                players[i].prepare()
-                players[i].play()
+                if (box !in boxes) return@launch
+                box.player.seekToDefaultPosition()
+                box.player.prepare()
+                box.player.play()
+            }
+        }
+    }
+    remember { events.take(MediaDataSources.MAX_MULTI_VIEW).forEach { boxes.add(newBox(it)) }; true }
+
+    // Games panel actions. Removing or adding changes the layout, so full screen goes back to the grid.
+    fun remove(i: Int) {
+        if (boxes.size <= 1) return
+        val box = boxes.removeAt(i)
+        box.player.release()
+        expanded = -1
+        if (active > i || active >= boxes.size) active = (active - 1).coerceAtLeast(0)
+    }
+    fun pick(c: Choice) {
+        val onScreen = boxes.indexOfFirst { it.event.id == c.event.id || it.event.streamUrl == c.event.streamUrl }
+        when {
+            onScreen >= 0 -> remove(onScreen)
+            boxes.size < MediaDataSources.MAX_MULTI_VIEW -> { boxes.add(newBox(c.event)); expanded = -1 }
+            else -> {
+                // Full: the new stream takes the place of the box you were on.
+                val old = boxes[active]
+                boxes[active] = newBox(c.event)
+                old.player.release()
             }
         }
     }
 
-    DisposableEffect(events) {
-        players.forEachIndexed { i, player -> listen(i, player) }
+    DisposableEffect(Unit) {
         // Leaving the app pauses everything; coming back rejoins each stream at the live edge.
         val observer = LifecycleEventObserver { _, ev ->
             when (ev) {
-                Lifecycle.Event.ON_PAUSE -> players.forEach { it.pause() }
-                Lifecycle.Event.ON_RESUME -> players.forEach { it.seekToDefaultPosition(); it.play() }
+                Lifecycle.Event.ON_PAUSE -> boxes.forEach { it.player.pause() }
+                Lifecycle.Event.ON_RESUME -> boxes.forEach { it.player.seekToDefaultPosition(); it.player.play() }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            players.forEach { it.release() }
+            boxes.forEach { it.player.release() }
         }
     }
 
-    // Sound follows focus: unmute the stream in the box you're on, mute the rest.
-    val activeStream = order.getOrElse(active) { 0 }
-    LaunchedEffect(activeStream, players) { MediaDataSources.setMultiViewFocus(players, activeStream) }
-    // Put focus back on the right box whenever the layout changes (start, full screen, back to grid).
-    LaunchedEffect(expanded) { runCatching { focus[active].requestFocus() } }
+    // Sound and quality follow focus, and are set again whenever a box's player changes.
+    val players = boxes.map { it.player }
+    LaunchedEffect(active, expanded, players) { applyFocus() }
+    // Put focus back on the right box whenever the layout changes (start, full screen, panel closed).
+    LaunchedEffect(expanded, editing, boxes.size) { if (!editing) runCatching { focus[active].requestFocus() } }
     LaunchedEffect(Unit) {
         delay(6_000)
         hintVisible = false
     }
 
-    // Back: cancel a move (layout goes back), then leave full screen, then leave Multi-View.
-    BackHandler(enabled = moving >= 0) {
-        orderBefore.forEachIndexed { s, k -> order[s] = k }
+    // Back: close the games panel, cancel a move (layout goes back), leave full screen, leave Multi-View.
+    BackHandler(enabled = editing) { editing = false; SoundFx.back() }
+    BackHandler(enabled = !editing && moving >= 0) {
+        orderBefore.forEachIndexed { s, b -> boxes[s] = b }
         moving = -1
         SoundFx.back()
     }
-    BackHandler(enabled = moving < 0 && expanded >= 0) { expanded = -1 }
-    BackHandler(enabled = moving < 0 && expanded < 0) { onExit() }
+    BackHandler(enabled = !editing && moving < 0 && expanded >= 0) { expanded = -1 }
+    BackHandler(enabled = !editing && moving < 0 && expanded < 0) { onExit() }
 
-    // "Try again" on a box that gave up: start over, using the newest link.
-    val retry = { i: Int ->
-        failed[i] = false
-        failures[i] = 0
-        recover(i)
-    }
-    // i = the box (slot); k = the stream in it.
+    // i = the box (slot).
     val tile = @Composable { i: Int, modifier: Modifier ->
-        val k = order[i]
+        val box = boxes[i]
         Tile(
-            event = streams[k],
-            player = players[k],
+            event = box.event,
+            player = box.player,
             focused = active == i,
-            showFocus = expanded < 0 && players.size > 1,
+            showFocus = expanded < 0 && boxes.size > 1 && !editing,
             moving = moving == i,
-            buffering = buffering[k],
-            failed = failed[k],
+            buffering = box.buffering,
+            failed = box.failed,
+            enabled = !editing,
             modifier = modifier.focusRequester(focus[i]),
             onFocused = {
                 if (active != i) {
                     // Carrying a stream: it swaps into the box you move to.
                     if (moving >= 0 && moving != i) {
-                        val carried = order[moving]
-                        order[moving] = order[i]
-                        order[i] = carried
+                        val carried = boxes[moving]
+                        boxes[moving] = boxes[i]
+                        boxes[i] = carried
                         moving = i
                     }
                     active = i
@@ -232,15 +286,15 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                 SoundFx.select()
                 when {
                     moving >= 0 -> moving = -1 // drop it here
-                    failed[k] -> retry(k)
+                    box.failed -> { box.failed = false; box.failures = 0; recover(box) } // "Try again"
                     expanded >= 0 -> expanded = -1
                     else -> expanded = i
                 }
             },
             onLongPress = {
                 // Pick up this box's stream (grid only).
-                if (expanded < 0 && players.size > 1 && moving < 0) {
-                    orderBefore = order.toList()
+                if (expanded < 0 && boxes.size > 1 && moving < 0) {
+                    orderBefore = boxes.toList()
                     moving = i
                     SoundFx.select()
                 }
@@ -248,12 +302,26 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        if (expanded >= 0) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e ->
+                // Up with nothing above (top row, or full screen), or the remote's menu key, opens the games panel.
+                if (editing || moving >= 0 || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val up = e.key == Key.DirectionUp
+                if (!up && e.key != Key.Menu) return@onPreviewKeyEvent false
+                if (up && focusManager.moveFocus(FocusDirection.Up)) return@onPreviewKeyEvent true
+                editing = true
+                hintVisible = false
+                SoundFx.select()
+                true
+            },
+    ) {
+        if (expanded >= 0 && expanded < boxes.size) {
             // Only the full-screen box is drawn; the others keep playing (muted) and reappear on Back.
             tile(expanded, Modifier.fillMaxSize())
         } else {
-            MultiViewGrid(players.size, tile)
+            MultiViewGrid(boxes.size, tile)
         }
 
         AnimatedVisibility(
@@ -273,13 +341,13 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             )
         }
         AnimatedVisibility(
-            visible = hintVisible && moving < 0,
+            visible = hintVisible && moving < 0 && !editing,
             enter = fadeIn(tween(220)),
             exit = fadeOut(tween(400)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Text(
-                "Multi-View  ·  move to a box to hear it  ·  OK for full screen  ·  hold OK to move a stream  ·  Back to leave",
+                "Multi-View  ·  move to a box to hear it  ·  OK for full screen  ·  hold OK to move  ·  Up for games  ·  Back to leave",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
                 modifier = Modifier
@@ -288,11 +356,117 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
+        AnimatedVisibility(
+            visible = editing,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            GamesPanel(boxes, active, onPick = { pick(it); SoundFx.select() })
+        }
     }
 }
 
 /**
- * The grid for 2, 3 or 4 boxes on a 16:9 screen:
+ * The games panel on the right: every live stream in the list, your teams' games first. OK on
+ * one that's on screen removes it; on another one adds it (or, with 4 on screen, swaps it into
+ * the box you were on). The streams keep playing behind it; Back closes it.
+ */
+@Composable
+private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> Unit) {
+    val choices by produceState<List<Choice>?>(null) {
+        val feed = (LiveSportsFeedRepository.events() as? LiveFeedResult.Loaded)?.events.orEmpty().filter { it.isBroadcast }
+        val games = Sports.games()
+        val favs = HubApp.settings.favoriteTeams.first()
+        value = feed
+            .map { e -> gameForStream(e, games).let { g -> Choice(e, g, g?.involves(favs) == true) } }
+            .filter { it.game?.state != GameState.Final }
+            .sortedWith(
+                compareByDescending<Choice> { it.mine }
+                    .thenByDescending { it.game?.state == GameState.Live }
+                    .thenBy { it.game == null },
+            )
+    }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(choices != null) { if (!choices.isNullOrEmpty()) runCatching { first.requestFocus() } }
+
+    Column(
+        Modifier
+            .fillMaxHeight()
+            .width(560.dp)
+            .background(Color.Black.copy(alpha = 0.9f))
+            .padding(start = 32.dp, end = 32.dp, top = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Games on screen", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text(
+            "${boxes.size} of ${MediaDataSources.MAX_MULTI_VIEW}. OK adds or removes a game. Back when you're done.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.6f),
+        )
+        Spacer(Modifier.height(10.dp))
+        val list = choices
+        when {
+            list == null -> Spinner(Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally))
+            list.isEmpty() -> Text("No live streams in the list right now.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
+                itemsIndexed(list, key = { _, c -> c.event.id }) { index, c ->
+                    val slot = boxes.indexOfFirst { it.event.id == c.event.id || it.event.streamUrl == c.event.streamUrl }
+                    val action = when {
+                        slot >= 0 && boxes.size > 1 -> "Box ${slot + 1}. OK removes it"
+                        slot >= 0 -> "On screen"
+                        boxes.size < MediaDataSources.MAX_MULTI_VIEW -> "OK adds it"
+                        else -> "OK swaps it into box ${active + 1}"
+                    }
+                    ChoiceRow(c, onScreen = slot >= 0, action = action, modifier = if (index == 0) Modifier.focusRequester(first) else Modifier) { onPick(c) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(c: Choice, onScreen: Boolean, action: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    val g = c.game
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) SoundFx.move() },
+        shape = CardDefaults.shape(shape),
+        scale = CardDefaults.scale(focusedScale = 1.02f),
+        colors = CardDefaults.colors(
+            containerColor = if (onScreen) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
+            focusedContainerColor = Color.White.copy(alpha = 0.24f),
+        ),
+        border = CardDefaults.border(
+            border = if (onScreen) Border(BorderStroke(2.dp, Hub.Red), shape = shape) else Border.None,
+            focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = shape),
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    (if (c.mine) "★ " else "") + (g?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: c.event.title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = when {
+                    g == null -> c.event.category
+                    g.state == GameState.Live -> "${g.away.abbr} ${g.away.score.orEmpty()}  ${g.home.abbr} ${g.home.score.orEmpty()}   ${g.detail}"
+                    else -> g.detail
+                }
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(action, style = MaterialTheme.typography.labelMedium, color = if (onScreen) Color.White else Color.White.copy(alpha = 0.6f), maxLines = 1)
+        }
+    }
+}
+
+/**
+ * The grid for 1 to 4 boxes on a 16:9 screen (1 fills it):
  *  - Double: two 16:9 boxes side by side, centered.
  *  - Triple: one big box (2/3 of the width) and two small ones stacked on the right.
  *  - Quad: 2×2.
@@ -340,6 +514,7 @@ private fun Tile(
     moving: Boolean,
     buffering: Boolean,
     failed: Boolean,
+    enabled: Boolean,
     modifier: Modifier,
     onFocused: () -> Unit,
     onOk: () -> Unit,
@@ -364,7 +539,7 @@ private fun Tile(
                 }
                 ok
             }
-            .focusable(),
+            .focusable(enabled),
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),

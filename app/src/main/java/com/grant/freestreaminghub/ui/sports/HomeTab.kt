@@ -72,9 +72,12 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
     val finals = remember(board.games) {
         board.games.filter { it.state == GameState.Final && it.start?.toLocalDate() == today }.sortedByDescending { it.start }
     }
-    // Live games with a playable stream first, so they're the first cards in the row.
-    val live = remember(board.live, board.streamFor) {
-        board.live.sortedByDescending { board.streamFor[it.league to it.id]?.isBroadcast == true }
+    // Your teams' live games first (far left), then games with a playable stream.
+    val live = remember(board.live, board.streamFor, favs) {
+        board.live.sortedWith(
+            compareByDescending<Game> { it.involves(favs) }
+                .thenByDescending { board.streamFor[it.league to it.id]?.isBroadcast == true },
+        )
     }
 
     val onLiveCard: (Game) -> Unit = { g ->

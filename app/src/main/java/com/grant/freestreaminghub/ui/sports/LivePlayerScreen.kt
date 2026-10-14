@@ -51,7 +51,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -145,7 +144,9 @@ private val MISSING = LiveEvent("", "", "", "", null)
 private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: () -> Unit, onExit: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title, event.headers) }
+    // Full screen starts at the stream's best quality; after 3 stalls it lets ExoPlayer pick by
+    // speed instead (smoother on a slow link). Each new link starts at best again.
+    val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title, event.headers).also { MediaDataSources.setBestQuality(it, true) } }
     // The matching game's names ("Eagles vs Jaguars") read better than the feed's title.
     val game = rememberGameFor(event)
     val heading = game?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: event.title
@@ -166,7 +167,10 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
             }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (buffering && startedOnce) stalls++
+                if (buffering && startedOnce) {
+                    stalls++
+                    if (stalls == 3) MediaDataSources.setBestQuality(player, false)
+                }
             }
             override fun onPlayerError(e: PlaybackException) {
                 if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -287,7 +291,7 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
 private fun StreamHealth(player: ExoPlayer, stalls: Int, modifier: Modifier) {
     val context = LocalContext.current
     val stats by produceState(Triple(0L, 0, 0L), player) {
-        val meter = DefaultBandwidthMeter.getSingletonInstance(context)
+        val meter = MediaDataSources.bandwidthMeter(context)
         while (true) {
             val need = player.videoFormat?.bitrate?.takeIf { it != Format.NO_VALUE } ?: 0
             value = Triple(meter.bitrateEstimate, need, player.totalBufferedDuration)
@@ -295,6 +299,9 @@ private fun StreamHealth(player: ExoPlayer, stalls: Int, modifier: Modifier) {
         }
     }
     val (speed, need, bufferedMs) = stats
+    // The picture's height ("1080p") and whether best quality is still forced.
+    val height = player.videoSize.height
+    val best = player.trackSelectionParameters.forceHighestSupportedBitrate
     fun mbps(bps: Long) = "%.1f Mbps".format(bps / 1_000_000.0)
     val verdict = when {
         need <= 0 || speed <= 0 -> null
@@ -311,6 +318,7 @@ private fun StreamHealth(player: ExoPlayer, stalls: Int, modifier: Modifier) {
         val dim = Color.White.copy(alpha = 0.75f)
         if (speed > 0) Text("Download speed ${mbps(speed)}", style = style, color = dim)
         if (need > 0) Text("Stream needs ${mbps(need.toLong())}", style = style, color = dim)
+        if (height > 0) Text("Picture ${height}p" + if (best) ", best quality" else ", auto quality", style = style, color = dim)
         Text("${bufferedMs / 1000} s saved up", style = style, color = dim)
         Text(if (stalls == 1) "1 stall" else "$stalls stalls", style = style, color = dim)
         verdict?.let { Text(it, style = style, color = Color.White, modifier = Modifier.padding(top = 4.dp).width(340.dp)) }

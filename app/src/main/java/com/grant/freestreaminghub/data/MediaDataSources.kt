@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -38,6 +39,29 @@ object MediaDataSources {
             .build()
     }
 
+    @Volatile private var meter: DefaultBandwidthMeter? = null
+
+    /**
+     * The download-speed estimate every player shares (the player screen shows it). It starts at
+     * 8 Mbps instead of ExoPlayer's cautious guess, so a stream opens in HD on a good connection
+     * instead of starting blurry and creeping up; it corrects itself after the first chunks.
+     */
+    @OptIn(UnstableApi::class)
+    fun bandwidthMeter(context: Context): DefaultBandwidthMeter =
+        meter ?: synchronized(this) {
+            meter ?: DefaultBandwidthMeter.Builder(context.applicationContext).setInitialBitrateEstimate(8_000_000).build().also { meter = it }
+        }
+
+    /**
+     * Best quality on or off. On: always the stream's sharpest version, whatever the speed
+     * estimate says (busy stream servers make the estimate read low, which kept full screen
+     * blurrier than it needed to be). Off: ExoPlayer picks by measured speed (fewer stalls).
+     */
+    @OptIn(UnstableApi::class)
+    fun setBestQuality(player: ExoPlayer, on: Boolean) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setForceHighestSupportedBitrate(on).build()
+    }
+
     /**
      * A player already loading [url] and set to start as soon as it can. For live HLS it
      * starts at the live edge. The caller owns the player and must release() it.
@@ -62,6 +86,7 @@ object MediaDataSources {
             .build()
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setBandwidthMeter(bandwidthMeter(context))
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     // Buffer 30-60 s ahead when the stream allows; start after 2.5 s; after a stall, 6 s.
@@ -101,15 +126,17 @@ object MediaDataSources {
 
     /**
      * Makes [active] the one you hear: volume up and full resolution for it; the rest muted and
-     * back to the 720p cap. A negative [active] mutes all of them.
+     * back to the 720p cap. With [fullScreen] (that box fills the screen) it also plays at best
+     * quality. A negative [active] mutes all of them.
      */
     @OptIn(UnstableApi::class)
-    fun setMultiViewFocus(players: List<ExoPlayer>, active: Int) {
+    fun setMultiViewFocus(players: List<ExoPlayer>, active: Int, fullScreen: Boolean = false) {
         players.forEachIndexed { i, p ->
             val on = i == active
             p.volume = if (on) 1f else 0f
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .apply { if (on) clearVideoSizeConstraints() else setMaxVideoSize(1280, 720) }
+                .setForceHighestSupportedBitrate(on && fullScreen)
                 .build()
         }
     }
