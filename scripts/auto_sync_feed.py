@@ -3,7 +3,10 @@ Runs the stream-feed sync and publishes the result to the GitHub gist the TV app
 
 Windows Task Scheduler runs this (with pythonw, so no window pops up):
   1. python scripts/sync_sports_feed.py   (unchanged; writes the list file in the repo root)
-  2. uploads that file to the gist via GitHub's API (PATCH /gists/{id})
+  2. uploads that file to the gist via GitHub's API (PATCH /gists/{id}), plus an M3U copy
+     (hub_sports.m3u, from feed_to_m3u.py) for phone players like VLC
+
+--upload-only skips step 1 and uploads the list file as it is now.
 
 Settings come from local.properties in the repo root:
   GIST_TOKEN              a fine-grained GitHub token with only "Gists: Read and write"
@@ -21,6 +24,9 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import feed_to_m3u  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG = ROOT / "feed_sync.log"
@@ -150,8 +156,8 @@ def run_once(headless: bool, timeout_s: int) -> str:
     return "ok" if code == 0 else "failed"
 
 
-def upload(token: str, gist_id: str, file_name: str, content: str) -> None:
-    body = json.dumps({"files": {file_name: {"content": content}}}).encode("utf-8")
+def upload(token: str, gist_id: str, files: dict[str, str]) -> None:
+    body = json.dumps({"files": {name: {"content": content} for name, content in files.items()}}).encode("utf-8")
     req = urllib.request.Request(
         f"https://api.github.com/gists/{gist_id}",
         data=body,
@@ -201,7 +207,7 @@ def sync_and_upload(timeout_s: int) -> int:
         log(f"setup failed: {type(e).__name__}")
         return 1
 
-    if not run_sync(timeout_s):
+    if "--upload-only" not in sys.argv and not run_sync(timeout_s):
         log("upload skipped: sync failed, the gist keeps the last good list")
         return 1
 
@@ -217,8 +223,15 @@ def sync_and_upload(timeout_s: int) -> int:
         log("upload skipped: the new list is empty, the gist keeps the last good list")
         return 1
 
+    files = {file_name: content}
     try:
-        upload(token, gist_id, file_name, content)
+        playlist, streams = feed_to_m3u.to_m3u(content)
+        files[feed_to_m3u.PLAYLIST_NAME] = playlist
+    except Exception as e:  # noqa: BLE001 - the list still uploads without the phone copy
+        streams = -1
+        log(f"phone playlist skipped: {type(e).__name__}")
+    try:
+        upload(token, gist_id, files)
     except urllib.error.HTTPError as e:
         hint = {401: " (token wrong or expired)", 403: " (token lacks Gists: Read and write)", 404: " (gist not found for this token)"}.get(e.code, "")
         log(f"upload failed: HTTP {e.code}{hint}")
@@ -226,7 +239,7 @@ def sync_and_upload(timeout_s: int) -> int:
     except Exception as e:  # noqa: BLE001
         log(f"upload failed: {type(e).__name__}")
         return 1
-    log(f"uploaded: {entries} lines, {len(content.encode('utf-8'))} bytes")
+    log(f"uploaded: {entries} lines, {len(content.encode('utf-8'))} bytes" + (f"; phone playlist: {streams} streams" if streams >= 0 else ""))
     return 0
 
 
