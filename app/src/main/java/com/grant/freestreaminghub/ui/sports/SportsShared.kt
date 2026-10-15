@@ -307,8 +307,12 @@ fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean,
         val finals = games.filter { it.state == GameState.Final }.map { it.league to it.id }.toSet()
         matched.filterKeys { it !in finals }
     }
-    val otherStreams = remember(matched, allStreams, league) {
-        val matchedIds = matched.values.mapNotNull { it?.id }.toSet()
+    // Everything not already on a live game's card. A stream matched to a game that isn't live
+    // (ESPN hasn't started it yet, it's tomorrow's rematch, or it's over) still plays, so it
+    // stays listed instead of disappearing.
+    val otherStreams = remember(matched, allStreams, league, games) {
+        val liveKeys = games.filter { it.state == GameState.Live }.map { it.league to it.id }.toSet()
+        val matchedIds = matched.filterKeys { it in liveKeys }.values.mapNotNull { it?.id }.toSet()
         allStreams.filter { it.id !in matchedIds }
             .filter { e -> league == null || league.matches(e.category) }
             .sortedByDescending { it.isBroadcast }
