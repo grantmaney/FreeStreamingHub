@@ -8,6 +8,10 @@ Windows Task Scheduler runs this (with pythonw, so no window pops up):
 
 --upload-only skips step 1 and uploads the list file as it is now.
 
+The PC may be asleep between runs: the task wakes it (Task Scheduler "wake the computer"), this
+script keeps it awake until the upload is done (keep_awake), waits for the network to come back,
+and Windows puts it back to sleep once it's idle again.
+
 Settings come from local.properties in the repo root:
   GIST_TOKEN              a fine-grained GitHub token with only "Gists: Read and write"
   SPORTS_STREAM_FEED_URL  the gist's raw link the app already uses (gives the gist id and file name)
@@ -178,6 +182,31 @@ def upload(token: str, gist_id: str, files: dict[str, str]) -> None:
 LOCK = ROOT / "feed_sync.lock"
 
 
+def keep_awake(on: bool) -> None:
+    """Tells Windows not to sleep while this run is working (on=False lets it sleep again)."""
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
+    except Exception:  # noqa: BLE001 - not on Windows
+        pass
+
+
+def wait_for_network(limit_s: int = 90) -> bool:
+    """Right after waking from sleep the network takes a few seconds to come back."""
+    end = time.time() + limit_s
+    while True:
+        try:
+            urllib.request.urlopen("https://api.github.com", timeout=5).close()
+            return True
+        except urllib.error.HTTPError:
+            return True  # any answer means the network is up
+        except Exception:  # noqa: BLE001
+            if time.time() > end:
+                return False
+            time.sleep(5)
+
+
 def main(timeout_s: int = SYNC_TIMEOUT_S) -> int:
     """One sync at a time: the 2-hour task and the game-time task can both call this."""
     try:
@@ -188,9 +217,13 @@ def main(timeout_s: int = SYNC_TIMEOUT_S) -> int:
     except FileExistsError:
         log("skipped: another sync is running")
         return 0
+    keep_awake(True)
     try:
+        if not wait_for_network():
+            log("network not up after 90 s; trying anyway")
         return sync_and_upload(timeout_s)
     finally:
+        keep_awake(False)
         LOCK.unlink(missing_ok=True)
 
 

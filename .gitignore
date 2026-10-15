@@ -21,3 +21,5 @@ __pycache__/
 /feed_sync.lock
 /phone_sync_topic.txt
 /install_tv.log
+/phone_playlist_link.txt
+/awake.log
