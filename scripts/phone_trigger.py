@@ -9,10 +9,12 @@ the phone can show as a notification. Nothing on this PC is opened to the networ
 
 The topic name is the secret: it's random, lives in phone_sync_topic.txt (git-ignored, created
 on first run) and is never printed or logged. Only "sync" requests newer than 10 minutes run,
-and at most one sync every 3 minutes.
+and at most one sync every 3 minutes. Each request also keeps the PC awake 10 minutes, so
+Grant can reach Claude Code from his phone. While the PC sleeps, wake_check.py picks requests up.
 """
 import json
 import secrets
+import subprocess
 import sys
 import time
 import urllib.request
@@ -25,6 +27,27 @@ TOPIC_FILE = feed.ROOT / "phone_sync_topic.txt"
 SERVER = "https://ntfy.sh"
 MAX_AGE_S = 10 * 60
 MIN_GAP_S = 3 * 60
+HANDLED = feed.ROOT / "phone_handled.txt"  # request ids already run (shared with wake_check.py)
+AWAKE_MIN = 10
+
+
+def handled() -> set[str]:
+    try:
+        return set(HANDLED.read_text(encoding="utf-8").split())
+    except OSError:
+        return set()
+
+
+def mark_handled(msg_id: str) -> None:
+    ids = (HANDLED.read_text(encoding="utf-8").split() if HANDLED.exists() else []) + [msg_id]
+    HANDLED.write_text("\n".join(ids[-100:]) + "\n", encoding="utf-8")
+
+
+def stay_awake(minutes: int = AWAKE_MIN) -> None:
+    """Starts awake_window.py on its own, so the PC stays up after the sync ends."""
+    pythonw = sys.executable.replace("python.exe", "pythonw.exe")
+    subprocess.Popen([pythonw, str(Path(__file__).with_name("awake_window.py")), str(minutes)], cwd=feed.ROOT,
+                     creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def topic() -> str:
@@ -65,8 +88,10 @@ def listen(t: str) -> None:
                 continue
             if ev.get("event") != "message" or "sync" not in str(ev.get("message", "")).lower():
                 continue
-            if time.time() - float(ev.get("time", 0)) > MAX_AGE_S:
+            if time.time() - float(ev.get("time", 0)) > MAX_AGE_S or str(ev.get("id")) in handled():
                 continue
+            mark_handled(str(ev.get("id")))
+            stay_awake()
             if time.time() - last_run < MIN_GAP_S:
                 post(t + "-done", "A sync just ran; try again in a few minutes.", "Hub Sports")
                 continue
