@@ -142,10 +142,21 @@ def run_once(headless: bool, timeout_s: int) -> str:
     started = time.time()
     python = sys.executable.replace("pythonw.exe", "python.exe")
     args = [python, "-c", HEADLESS_LAUNCHER] if headless else [python, "scripts/sync_sports_feed.py"]
+    # The sync script reads its source site from SPORTS_FEED_SOURCE; it's kept private in
+    # local.properties, so pass it along unless it's already set in Windows.
+    env = dict(os.environ)
+    if not env.get("SPORTS_FEED_SOURCE"):
+        try:
+            source = read_properties().get("SPORTS_FEED_SOURCE", "")
+        except OSError:
+            source = ""
+        if source:
+            env["SPORTS_FEED_SOURCE"] = source
     # The sync script's own output isn't kept: it may contain stream links.
     proc = subprocess.Popen(
         args,
         cwd=ROOT,
+        env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

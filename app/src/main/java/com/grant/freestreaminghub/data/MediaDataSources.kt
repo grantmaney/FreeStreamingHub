@@ -70,9 +70,12 @@ object MediaDataSources {
     fun buildPlayer(context: Context, url: String, title: String, headers: Map<String, String> = emptyMap()): ExoPlayer {
         // Live stream hosts refuse requests that don't look like their own web player (403), so
         // send a browser User-Agent and the stream's own site as Referer/Origin, unless the
-        // playlist named other values. Header values are never logged.
-        val site = url.substringBefore("://") + "://" + url.substringAfter("://").substringBefore('/').substringBefore('?')
-        val sent = mapOf("Referer" to "$site/", "Origin" to site) + headers.filterKeys { it != "User-Agent" }
+        // playlist named other values. A named Referer (the player page) also sets the Origin to
+        // that page's site, as a browser would; some hosts refuse their own site as Origin.
+        // Header values are never logged.
+        fun siteOf(u: String) = u.substringBefore("://") + "://" + u.substringAfter("://").substringBefore('/').substringBefore('?')
+        val referer = headers["Referer"] ?: (siteOf(url) + "/")
+        val sent = mapOf("Referer" to referer, "Origin" to siteOf(referer)) + headers.filterKeys { it != "User-Agent" }
         val http = OkHttpDataSource.Factory(client)
             .setUserAgent(headers["User-Agent"] ?: BROWSER_UA)
             .setDefaultRequestProperties(sent)
