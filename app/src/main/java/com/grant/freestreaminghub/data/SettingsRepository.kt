@@ -1,12 +1,11 @@
 package com.grant.freestreaminghub.data
 
-import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -66,15 +65,12 @@ data class AppPrefs(
     val teamTheme: TeamThemeSpec? = null,
 )
 
-// One DataStore file for the whole app ("settings.preferences_pb" in the app's private storage).
-// The keys match the earlier Free Streaming Hub build, so an update keeps your settings.
-private val Context.dataStore by preferencesDataStore(name = "settings")
-
 /**
- * Small settings saved on the TV with Jetpack DataStore. Reads are Flows, so screens update
- * automatically when a setting changes.
+ * Small settings saved with Jetpack DataStore. Reads are Flows, so screens update automatically
+ * when a setting changes. [store] is the file: on the TV it's HubApp's "settings" DataStore in
+ * the app's private storage; the desktop app keeps its own file in the user's folder.
  */
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(private val store: DataStore<Preferences>) {
     private val uiSoundsKey = booleanPreferencesKey("ui_sounds")
     private val displaySizeKey = stringPreferencesKey("display_size")
     private val bettingKey = booleanPreferencesKey("show_betting")
@@ -83,10 +79,10 @@ class SettingsRepository(private val context: Context) {
     private val teamThemeKey = stringPreferencesKey("team_theme")
 
     /** Teams you follow, by full name (e.g. "San Diego Padres"). */
-    val favoriteTeams: Flow<Set<String>> = context.dataStore.data.map { it[teamsKey].orEmpty() }
+    val favoriteTeams: Flow<Set<String>> = store.data.map { it[teamsKey].orEmpty() }
 
     suspend fun setFavoriteTeam(team: String, follow: Boolean) {
-        context.dataStore.edit { p ->
+        store.edit { p ->
             val current = p[teamsKey].orEmpty()
             p[teamsKey] = if (follow) current + team else current - team
             // Unfollowing the team whose theme is on removes that theme: back to Default.
@@ -97,10 +93,10 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    val prefs: Flow<AppPrefs> = context.dataStore.data.map(::read)
+    val prefs: Flow<AppPrefs> = store.data.map(::read)
 
     suspend fun updatePrefs(change: (AppPrefs) -> AppPrefs) {
-        context.dataStore.edit { p ->
+        store.edit { p ->
             val n = change(read(p))
             p[uiSoundsKey] = n.uiSounds
             p[displaySizeKey] = n.displaySize.name

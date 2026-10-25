@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
+import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.TvApp
 
@@ -19,9 +20,11 @@ sealed interface LaunchResult {
 /**
  * Opens the TV app that carries a game ("ESPN", "Peacock", …) with an Android "intent" (a message
  * asking the system to start something), or its Play Store page if it isn't installed.
+ * The desktop app has its own AppLauncher that opens the service's website instead.
  */
 object AppLauncher {
-    fun open(context: Context, appName: String): LaunchResult {
+    fun open(appName: String): LaunchResult {
+        val context = HubApp.appContext
         val app = StreamingApps.appFor(appName) ?: return LaunchResult.UnknownApp(appName)
         val pm = context.packageManager
         // TV apps register a "leanback" launch intent; fall back to the regular one.
@@ -32,8 +35,8 @@ object AppLauncher {
     }
 
     /** The app's page in the Play Store, so it can be installed. */
-    fun openStorePage(context: Context, packageName: String) {
-        start(context, Intent(Intent.ACTION_VIEW, "market://details?id=$packageName".toUri()))
+    fun openStorePage(packageName: String) {
+        start(HubApp.appContext, Intent(Intent.ACTION_VIEW, "market://details?id=$packageName".toUri()))
     }
 
     private fun start(context: Context, intent: Intent): Boolean = try {

@@ -60,24 +60,23 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.MediaDataSources
+import com.grant.freestreaminghub.data.StreamPlayer
+import com.grant.freestreaminghub.ui.components.Keys
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.input.pointer.pointerInput
 import com.grant.freestreaminghub.ui.components.Spinner
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
@@ -114,10 +113,12 @@ fun MultiViewPlayerScreen(eventIds: String, onExit: () -> Unit) {
 }
 
 /** One box's stream: its current link (replaced if the link dies mid-game), its player and status. */
-private class StreamBox(event: LiveEvent, player: ExoPlayer) {
+private class StreamBox(event: LiveEvent, player: StreamPlayer) {
     var event by mutableStateOf(event)
     var player by mutableStateOf(player)
-    var buffering by mutableStateOf(true)
+    /** Looking up a newer link after a failure. */
+    var recovering by mutableStateOf(false)
+    val buffering get() = recovering || player.buffering
     var failed by mutableStateOf(false)
     var failures = 0
 }
@@ -125,10 +126,8 @@ private class StreamBox(event: LiveEvent, player: ExoPlayer) {
 /** A live stream the games panel offers, with its game when it matches one. */
 private data class Choice(val event: LiveEvent, val game: Game?, val mine: Boolean)
 
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -146,6 +145,19 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     var hintVisible by remember { mutableStateOf(true) }
     // The games panel (Up from the top boxes): add, remove or swap streams without leaving.
     var editing by remember { mutableStateOf(false) }
+    // Last mouse move (desktop app): shows the Games button for a few seconds.
+    var pointerAt by remember { mutableLongStateOf(0L) }
+    var pointerRecent by remember { mutableStateOf(false) }
+    LaunchedEffect(pointerAt) {
+        pointerRecent = pointerAt > 0
+        delay(3_000)
+        pointerRecent = false
+    }
+    fun openGames() {
+        editing = true
+        hintVisible = false
+        SoundFx.select()
+    }
 
     // The box you're on gets sound and full resolution (and best quality when it fills the screen).
     fun applyFocus() = MediaDataSources.setMultiViewFocus(boxes.map { it.player }, active, fullScreen = expanded >= 0)
@@ -154,33 +166,25 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     // (the other boxes keep playing); with no newer link, retry the same one. After 3 failures
     // in a row the box shows "This stream stopped".
     lateinit var recover: (StreamBox) -> Unit
-    fun listen(box: StreamBox, player: ExoPlayer) = player.addListener(object : Player.Listener {
-        override fun onPlaybackStateChanged(state: Int) { if (box.player === player) box.buffering = state == Player.STATE_BUFFERING }
-        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying && box.player === player) box.failures = 0 }
-        override fun onPlayerError(e: PlaybackException) {
-            if (box.player !== player || box !in boxes) return
-            if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                // Fell behind the broadcast: jump back to live.
-                player.seekToDefaultPosition()
-                player.prepare()
-            } else {
-                box.failures++
-                if (box.failures >= 3) box.failed = true else recover(box)
-            }
+    fun listen(box: StreamBox, player: StreamPlayer) {
+        player.onError = error@{
+            if (box.player !== player || box !in boxes) return@error
+            box.failures++
+            if (box.failures >= 3) box.failed = true else recover(box)
         }
-    })
+    }
     fun newBox(e: LiveEvent): StreamBox {
-        val player = MediaDataSources.buildMultiViewPlayers(context, listOf(e)).first()
+        val player = MediaDataSources.buildMultiViewPlayer(e)
         return StreamBox(e, player).also { listen(it, player) }
     }
     recover = { box ->
         val old = box.event
-        box.buffering = true
+        box.recovering = true
         scope.launch {
             val fresh = runCatching { LiveSportsFeedRepository.freshFor(old) }.getOrNull()
             if (box !in boxes) return@launch
             if (fresh != null && fresh.streamUrl != old.streamUrl) {
-                val next = MediaDataSources.buildMultiViewPlayers(context, listOf(fresh)).first()
+                val next = MediaDataSources.buildMultiViewPlayer(fresh)
                 val dead = box.player
                 box.event = fresh
                 listen(box, next)
@@ -190,11 +194,14 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             } else {
                 delay(3_000)
                 if (box !in boxes) return@launch
-                box.player.seekToDefaultPosition()
-                box.player.prepare()
-                box.player.play()
+                box.player.retry()
             }
+            box.recovering = false
         }
+    }
+    // A box that's playing again has recovered: its failure count starts over.
+    LaunchedEffect(Unit) {
+        snapshotFlow { boxes.map { it.player.playing } }.collect { boxes.forEach { b -> if (b.player.playing) b.failures = 0 } }
     }
     remember { events.take(MediaDataSources.MAX_MULTI_VIEW).forEach { boxes.add(newBox(it)) }; true }
 
@@ -225,7 +232,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         val observer = LifecycleEventObserver { _, ev ->
             when (ev) {
                 Lifecycle.Event.ON_PAUSE -> boxes.forEach { it.player.pause() }
-                Lifecycle.Event.ON_RESUME -> boxes.forEach { it.player.seekToDefaultPosition(); it.player.play() }
+                Lifecycle.Event.ON_RESUME -> boxes.forEach { it.player.goLive() }
                 else -> Unit
             }
         }
@@ -309,12 +316,18 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                 // Up with nothing above (top row, or full screen), or the remote's menu key, opens the games panel.
                 if (editing || moving >= 0 || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val up = e.key == Key.DirectionUp
-                if (!up && e.key != Key.Menu) return@onPreviewKeyEvent false
+                if (!up && e.key != Key.Menu && e.key != Key.G) return@onPreviewKeyEvent false
                 if (up && focusManager.moveFocus(FocusDirection.Up)) return@onPreviewKeyEvent true
-                editing = true
-                hintVisible = false
-                SoundFx.select()
+                openGames()
                 true
+            }
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                        pointerAt = System.currentTimeMillis()
+                    }
+                }
             },
     ) {
         if (expanded >= 0 && expanded < boxes.size) {
@@ -331,7 +344,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Text(
-                "Moving  ·  arrows to choose a spot  ·  OK to drop it  ·  Back to cancel",
+                "Moving  ·  ${Keys.ARROWS} to choose a spot  ·  ${Keys.OK} to drop it  ·  ${Keys.BACK} to cancel",
                 style = MaterialTheme.typography.labelMedium,
                 color = Hub.Ink,
                 modifier = Modifier
@@ -347,12 +360,29 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Text(
-                "Multi-View  ·  move to a box to hear it  ·  OK for full screen  ·  hold OK to move  ·  Up for games  ·  Back to leave",
+                "Multi-View  ·  move to a box to hear it  ·  ${Keys.OK} for full screen  ·  ${Keys.HOLD_OK} to move  ·  ${Keys.GAMES}  ·  ${Keys.BACK} to leave",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White,
                 modifier = Modifier
                     .padding(top = 20.dp)
                     .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(50))
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = pointerRecent && !editing && moving < 0,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(300)),
+            modifier = Modifier.align(Alignment.TopEnd),
+        ) {
+            Text(
+                "Games",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+                modifier = Modifier
+                    .padding(top = 20.dp, end = 20.dp)
+                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(50))
+                    .clickable { openGames() }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
@@ -400,7 +430,7 @@ private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> 
     ) {
         Text("Games on screen", style = MaterialTheme.typography.headlineSmall, color = Color.White)
         Text(
-            "${boxes.size} of ${MediaDataSources.MAX_MULTI_VIEW}. OK adds or removes a game. Back when you're done.",
+            "${boxes.size} of ${MediaDataSources.MAX_MULTI_VIEW}. ${Keys.OK} adds or removes a game. ${Keys.BACK} when you're done.",
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.6f),
         )
@@ -413,10 +443,10 @@ private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> 
                 itemsIndexed(list, key = { _, c -> c.event.id }) { index, c ->
                     val slot = boxes.indexOfFirst { it.event.id == c.event.id || it.event.streamUrl == c.event.streamUrl }
                     val action = when {
-                        slot >= 0 && boxes.size > 1 -> "Box ${slot + 1}. OK removes it"
+                        slot >= 0 && boxes.size > 1 -> "Box ${slot + 1}. ${Keys.OK} removes it"
                         slot >= 0 -> "On screen"
-                        boxes.size < MediaDataSources.MAX_MULTI_VIEW -> "OK adds it"
-                        else -> "OK swaps it into box ${active + 1}"
+                        boxes.size < MediaDataSources.MAX_MULTI_VIEW -> "${Keys.OK} adds it"
+                        else -> "${Keys.OK} swaps it into box ${active + 1}"
                     }
                     ChoiceRow(c, onScreen = slot >= 0, action = action, modifier = if (index == 0) Modifier.focusRequester(first) else Modifier) { onPick(c) }
                 }
@@ -504,11 +534,10 @@ private fun MultiViewGrid(count: Int, tile: @Composable (Int, Modifier) -> Unit)
 }
 
 /** One box: the video, a white frame and title strip when it's the one you're on, and its own spinner/error. */
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun Tile(
     event: LiveEvent,
-    player: ExoPlayer,
+    player: StreamPlayer,
     focused: Boolean,
     showFocus: Boolean,
     moving: Boolean,
@@ -520,9 +549,11 @@ private fun Tile(
     onOk: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    // A held OK repeats key-downs; the first repeat (~half a second) is a long press, and the
+    // A held OK repeats key-downs; once it's been down half a second it's a long press, and the
     // key-up that ends it shouldn't also count as a click.
+    var downAt by remember { mutableLongStateOf(0L) }
     var heldHandled by remember { mutableStateOf(false) }
+    val self = remember { FocusRequester() }
     Box(
         modifier
             .background(Color.Black)
@@ -530,31 +561,32 @@ private fun Tile(
             .onKeyEvent { e ->
                 val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                 if (ok) {
-                    val repeats = e.nativeKeyEvent.repeatCount
+                    val now = System.currentTimeMillis()
                     when {
-                        e.type == KeyEventType.KeyDown && repeats == 1 -> { heldHandled = true; onLongPress() }
-                        e.type == KeyEventType.KeyUp && heldHandled -> heldHandled = false
-                        e.type == KeyEventType.KeyUp -> onOk()
+                        e.type == KeyEventType.KeyDown && downAt == 0L -> downAt = now
+                        e.type == KeyEventType.KeyDown && !heldHandled && now - downAt >= 500 -> { heldHandled = true; onLongPress() }
+                        e.type == KeyEventType.KeyUp -> {
+                            if (!heldHandled) onOk()
+                            heldHandled = false
+                            downAt = 0L
+                        }
                     }
                 }
                 ok
             }
-            .focusable(enabled),
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    keepScreenOn = true
-                    isFocusable = false
-                }
+            .focusRequester(self)
+            .focusable(enabled)
+            // Mouse (desktop app): click a box to hear it, click it again for full screen (or back
+            // to the grid); press and hold to pick it up and move it.
+            .pointerInput(enabled, focused) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(
+                    onTap = { if (focused) onOk() else runCatching { self.requestFocus() } },
+                    onLongPress = { runCatching { self.requestFocus() }; onLongPress() },
+                )
             },
-            // Set in update (not factory) so a box re-attached after full screen gets its player back.
-            update = { it.player = player },
-            onRelease = { it.player = null },
-        )
+    ) {
+        MediaDataSources.VideoSurface(player, Modifier.fillMaxSize())
 
         when {
             failed -> Column(
@@ -562,7 +594,7 @@ private fun Tile(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("This stream stopped", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                Text(if (focused) "OK to try again" else "Move here and press OK to retry", style = MaterialTheme.typography.labelSmall, color = Hub.TextDim)
+                Text(if (focused) "${Keys.OK} to try again" else "Move here and press ${Keys.OK} to retry", style = MaterialTheme.typography.labelSmall, color = Hub.TextDim)
             }
             buffering -> Spinner(Modifier.align(Alignment.Center))
         }

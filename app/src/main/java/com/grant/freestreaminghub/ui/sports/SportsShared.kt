@@ -78,6 +78,7 @@ import com.grant.freestreaminghub.ui.components.HubBackground
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
 import com.grant.freestreaminghub.ui.components.SectionTitle
+import com.grant.freestreaminghub.ui.components.Keys
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.components.hubCardGlow
 import com.grant.freestreaminghub.ui.components.rememberFocus
@@ -452,8 +453,8 @@ internal fun GameCard(
                     Text(
                         when {
                             dimmed -> "No live stream for this game"
-                            picked -> "OK to remove from Multi-View"
-                            pickNumber != null -> "OK to add to Multi-View"
+                            picked -> "${Keys.OK} to remove from Multi-View"
+                            pickNumber != null -> "${Keys.OK} to add to Multi-View"
                             else -> footer.orEmpty()
                         },
                         style = MaterialTheme.typography.labelMedium,
@@ -568,10 +569,10 @@ internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifie
                 }
                 Text(
                     when {
-                        !e.isBroadcast -> if (pickNumber != null) "Not streaming yet" else "Not streaming yet  ·  OK to check again"
+                        !e.isBroadcast -> if (pickNumber != null) "Not streaming yet" else "Not streaming yet  ·  ${Keys.OK} to check again"
                         pickNumber == null -> "▶  Watch here"
-                        picked -> "OK to remove from Multi-View"
-                        else -> "OK to add to Multi-View"
+                        picked -> "${Keys.OK} to remove from Multi-View"
+                        else -> "${Keys.OK} to add to Multi-View"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = Hub.TextFaint,

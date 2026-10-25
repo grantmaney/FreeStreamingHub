@@ -1,6 +1,8 @@
 package com.grant.freestreaminghub
 
 import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.preferencesDataStore
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,11 +15,15 @@ import kotlinx.coroutines.launch
  * Runs once when the app process starts, before any screen. It's the natural home for
  * app-wide objects that need a Context, like the settings store.
  */
+// One DataStore file for the whole app ("settings.preferences_pb" in the app's private storage).
+// The keys match the earlier Free Streaming Hub build, so an update keeps your settings.
+private val Context.dataStore by preferencesDataStore(name = "settings")
+
 class HubApp : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = this
-        settings = SettingsRepository(this)
+        settings = SettingsRepository(dataStore)
         SoundFx.init(this)
         appScope.launch {
             settings.prefs.collect {

@@ -60,7 +60,7 @@ fun MainScreen(
     onGame: (Game) -> Unit,
     onPlayStream: (LiveEvent) -> Unit,
     onMultiView: (List<LiveEvent>) -> Unit,
-    viewModel: SportsViewModel = viewModel(),
+    viewModel: SportsViewModel = viewModel { SportsViewModel() },
 ) {
     // Fresh scores, streams and picks only while this screen is showing.
     val lifecycle = LocalLifecycleOwner.current.lifecycle

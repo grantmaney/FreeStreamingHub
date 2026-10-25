@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Free Streaming Hub"
 include(":app")
+// Hub Sports for Windows: the same screens as the TV app (shared from app/), see desktop/build.gradle.kts.
+include(":desktop")

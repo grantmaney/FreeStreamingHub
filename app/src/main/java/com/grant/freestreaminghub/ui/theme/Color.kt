@@ -81,8 +81,8 @@ val StarWarsPalette = palette(
  * reads on the dark base). Live stays red.
  */
 fun teamPalette(primary: Long, alt: Long): Palette {
-    fun hsl(c: Long) = FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(c.toInt(), it) }
-    fun color(h: Float, s: Float, l: Float) = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
+    fun hsl(c: Long) = colorToHsl(c.toInt())
+    fun color(h: Float, s: Float, l: Float) = Color(hslToColor(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f)))
     val p = hsl(primary)
     // Greys (black, white, silver) carry no hue; tint the base with the other color then.
     val base = if (p[1] < 0.12f || p[2] < 0.06f || p[2] > 0.94f) hsl(alt).takeIf { it[1] >= 0.12f } ?: p else p
@@ -167,4 +167,40 @@ object Hub {
         team = if (id == ThemeId.Team) teamSpec else null
         p = paletteFor(id, team)
     }
+}
+
+/** [hue 0-360, saturation 0-1, lightness 0-1] of an ARGB color (same math as androidx.core's ColorUtils). */
+internal fun colorToHsl(argb: Int): FloatArray {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val l = (max + min) / 2f
+    if (max == min) return floatArrayOf(0f, 0f, l)
+    val h = when (max) {
+        r -> ((g - b) / delta) % 6f
+        g -> (b - r) / delta + 2f
+        else -> (r - g) / delta + 4f
+    }
+    val s = delta / (1f - kotlin.math.abs(2f * l - 1f))
+    return floatArrayOf(((h * 60f) % 360f + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+/** An opaque ARGB color from hue (0-360), saturation and lightness (0-1). */
+internal fun hslToColor(h: Float, s: Float, l: Float): Int {
+    val c = (1f - kotlin.math.abs(2 * l - 1f)) * s
+    val m = l - 0.5f * c
+    val x = c * (1f - kotlin.math.abs((h / 60f % 2f) - 1f))
+    val (r, g, b) = when ((h.toInt() / 60).coerceIn(0, 5)) {
+        0 -> Triple(c, x, 0f)
+        1 -> Triple(x, c, 0f)
+        2 -> Triple(0f, c, x)
+        3 -> Triple(0f, x, c)
+        4 -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    fun ch(v: Float) = ((v + m) * 255f).let { kotlin.math.round(it).toInt() }.coerceIn(0, 255)
+    return (0xFF shl 24) or (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
 }

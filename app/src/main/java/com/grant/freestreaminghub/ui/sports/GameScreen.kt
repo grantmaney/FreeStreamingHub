@@ -32,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +43,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.createSavedStateHandle
 import androidx.navigation.toRoute
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -172,7 +172,7 @@ class GameViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun GameScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: GameViewModel = viewModel()) {
+fun GameScreen(onPlayStream: (LiveEvent) -> Unit, viewModel: GameViewModel = viewModel { GameViewModel(createSavedStateHandle()) }) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.keepFresh() } }
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -204,7 +204,6 @@ private fun GameContent(
     onPlayStream: (LiveEvent) -> Unit,
     onToggleFavorite: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
     val firstButton = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { firstButton.requestFocus() } }
@@ -230,9 +229,9 @@ private fun GameContent(
                             "Open $name",
                             onClick = {
                                 message = null
-                                when (val r = AppLauncher.open(context, name)) {
+                                when (val r = AppLauncher.open(name)) {
                                     LaunchResult.Opened -> Unit
-                                    is LaunchResult.NotInstalled -> AppLauncher.openStorePage(context, r.app.packageName)
+                                    is LaunchResult.NotInstalled -> AppLauncher.openStorePage(r.app.packageName)
                                     is LaunchResult.UnknownApp -> message = "No TV app known for $name."
                                 }
                             },

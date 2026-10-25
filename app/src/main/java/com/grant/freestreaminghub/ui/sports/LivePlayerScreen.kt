@@ -28,6 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -39,26 +43,19 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.Format
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.MediaDataSources
+import com.grant.freestreaminghub.data.StreamPlayer
+import com.grant.freestreaminghub.ui.components.Keys
 import com.grant.freestreaminghub.ui.components.Spinner
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SecondaryButton
@@ -139,68 +136,62 @@ fun LivePlayerScreen(eventId: String, onExit: () -> Unit) {
 /** Placeholder for "looked it up, not there". */
 private val MISSING = LiveEvent("", "", "", "", null)
 
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: () -> Unit, onExit: () -> Unit) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    // Full screen starts at the stream's best quality; after 3 stalls it lets ExoPlayer pick by
+    // Full screen starts at the stream's best quality; after 3 stalls it lets the player pick by
     // speed instead (smoother on a slow link). Each new link starts at best again.
-    val player = remember { MediaDataSources.buildPlayer(context, event.streamUrl, event.title, event.headers).also { MediaDataSources.setBestQuality(it, true) } }
+    val player = remember { MediaDataSources.buildPlayer(event.streamUrl, event.title, event.headers).also { it.setQuality(maxHeight = null, best = true) } }
     // The matching game's names ("Eagles vs Jaguars") read better than the feed's title.
     val game = rememberGameFor(event)
     val heading = game?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: event.title
 
-    var buffering by remember { mutableStateOf(true) }
-    var playing by remember { mutableStateOf(true) }
+    val buffering = player.buffering
+    val playing = player.playing
     var stalls by remember { mutableIntStateOf(0) }
-    var startedOnce by remember { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val rootFocus = remember { FocusRequester() }
 
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
-                if (isPlaying) { onPlaying(); startedOnce = true }
-            }
-            override fun onPlaybackStateChanged(state: Int) {
-                buffering = state == Player.STATE_BUFFERING
-                if (buffering && startedOnce) {
-                    stalls++
-                    if (stalls == 3) MediaDataSources.setBestQuality(player, false)
-                }
-            }
-            override fun onPlayerError(e: PlaybackException) {
-                if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-                    // Fell too far behind the broadcast (e.g. after a long pause): jump back to live.
-                    player.seekToDefaultPosition()
-                    player.prepare()
-                } else {
-                    // The error's name only (e.g. "io bad http status"); its message can contain the stream URL.
-                    onFailed(e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' '))
-                }
+    // Started playing: the stream works (failures reset). Buffering again after that is a stall.
+    var startedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(player) {
+        snapshotFlow { player.playing }.collect { if (it) { onPlaying(); startedOnce = true } }
+    }
+    LaunchedEffect(player) {
+        snapshotFlow { player.buffering }.collect { isBuffering ->
+            if (isBuffering && startedOnce) {
+                stalls++
+                if (stalls == 3) player.setQuality(maxHeight = null, best = false)
             }
         }
-        player.addListener(listener)
+    }
+
+    DisposableEffect(player) {
+        player.onError = onFailed
         // Leaving the app (Home button) pauses; a live stream picks up at the live edge on return.
         val observer = LifecycleEventObserver { _, ev ->
             when (ev) {
                 Lifecycle.Event.ON_PAUSE -> player.pause()
-                Lifecycle.Event.ON_RESUME -> { player.seekToDefaultPosition(); player.play() }
+                Lifecycle.Event.ON_RESUME -> player.goLive()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            player.removeListener(listener)
+            player.onError = null
             player.release()
         }
     }
 
-    // Hide the title bar 4 s after the last key press while playing.
+    // Pause, or rejoin live (resuming a live broadcast goes back to live, not to where it was paused).
+    val togglePause = {
+        if (player.playing) player.pause() else player.goLive()
+        SoundFx.select()
+    }
+
+    // Hide the title bar 4 s after the last key press (or mouse move) while playing.
     LaunchedEffect(controlsVisible, lastInteraction, playing) {
         if (controlsVisible && playing) {
             delay(4_000)
@@ -220,35 +211,27 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown || e.key == Key.Back) return@onPreviewKeyEvent false
+                // Back (Esc on a keyboard) is for the BackHandlers below.
+                if (e.type != KeyEventType.KeyDown || e.key == Key.Back || e.key == Key.Escape) return@onPreviewKeyEvent false
                 lastInteraction = System.currentTimeMillis()
                 controlsVisible = true
-                val toggle = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.MediaPlayPause
-                if (toggle) {
-                    if (player.isPlaying) {
-                        player.pause()
-                    } else {
-                        // Resuming a live broadcast goes back to live, not to where it was paused.
-                        player.seekToDefaultPosition()
-                        player.play()
-                    }
-                    SoundFx.select()
-                }
+                val toggle = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.MediaPlayPause || e.key == Key.Spacebar
+                if (toggle) togglePause()
                 true
-            },
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    keepScreenOn = true
-                    isFocusable = false
+            }
+            // Mouse (desktop app): moving it shows the title bar, a click pauses or rejoins live.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent()
+                        lastInteraction = System.currentTimeMillis()
+                        controlsVisible = true
+                    }
                 }
-            },
-        )
+            }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { togglePause() },
+    ) {
+        MediaDataSources.VideoSurface(player, Modifier.fillMaxSize())
 
         if (buffering) Spinner(Modifier.align(Alignment.Center))
 
@@ -269,7 +252,7 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
                     }
                     Text(heading, style = MaterialTheme.typography.headlineLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        if (playing) "OK to pause  ·  Back to leave" else "OK to rejoin live  ·  Back to leave",
+                        if (playing) "${Keys.OK} to pause  ·  ${Keys.BACK} to leave" else "${Keys.OK} to rejoin live  ·  ${Keys.BACK} to leave",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.5f),
                     )
@@ -286,22 +269,20 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
  * faster than the stream needs, the stream's server (or the connection) is the bottleneck; if it
  * arrives much faster and still stalls, the server is sending chunks late.
  */
-@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun StreamHealth(player: ExoPlayer, stalls: Int, modifier: Modifier) {
-    val context = LocalContext.current
-    val stats by produceState(Triple(0L, 0, 0L), player) {
-        val meter = MediaDataSources.bandwidthMeter(context)
+private fun StreamHealth(player: StreamPlayer, stalls: Int, modifier: Modifier) {
+    val stats by produceState(player.stats(), player) {
         while (true) {
-            val need = player.videoFormat?.bitrate?.takeIf { it != Format.NO_VALUE } ?: 0
-            value = Triple(meter.bitrateEstimate, need, player.totalBufferedDuration)
+            value = player.stats()
             delay(1_000)
         }
     }
-    val (speed, need, bufferedMs) = stats
+    val speed = stats.downloadBps
+    val need = stats.needBps
+    val bufferedMs = stats.bufferedMs
     // The picture's height ("1080p") and whether best quality is still forced.
-    val height = player.videoSize.height
-    val best = player.trackSelectionParameters.forceHighestSupportedBitrate
+    val height = stats.height
+    val best = stats.best
     fun mbps(bps: Long) = "%.1f Mbps".format(bps / 1_000_000.0)
     val verdict = when {
         need <= 0 || speed <= 0 -> null
@@ -317,9 +298,9 @@ private fun StreamHealth(player: ExoPlayer, stalls: Int, modifier: Modifier) {
         val style = MaterialTheme.typography.labelMedium
         val dim = Color.White.copy(alpha = 0.75f)
         if (speed > 0) Text("Download speed ${mbps(speed)}", style = style, color = dim)
-        if (need > 0) Text("Stream needs ${mbps(need.toLong())}", style = style, color = dim)
+        if (need > 0) Text("Stream needs ${mbps(need)}", style = style, color = dim)
         if (height > 0) Text("Picture ${height}p" + if (best) ", best quality" else ", auto quality", style = style, color = dim)
-        Text("${bufferedMs / 1000} s saved up", style = style, color = dim)
+        if (bufferedMs >= 0) Text("${bufferedMs / 1000} s saved up", style = style, color = dim)
         Text(if (stalls == 1) "1 stall" else "$stalls stalls", style = style, color = dim)
         verdict?.let { Text(it, style = style, color = Color.White, modifier = Modifier.padding(top = 4.dp).width(340.dp)) }
     }

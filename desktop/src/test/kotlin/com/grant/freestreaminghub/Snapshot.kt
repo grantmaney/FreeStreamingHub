@@ -1,0 +1,128 @@
+package com.grant.freestreaminghub
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import java.io.File
+import kotlin.system.exitProcess
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.EncodedImageFormat
+
+/**
+ * Test tool: runs the desktop app off-screen (no window), follows a short script of key presses
+ * and clicks, and saves screenshots. It's how changes get checked without a window popping up.
+ *
+ *   ./gradlew :desktop:snapshot -Pscript="wait 8; shot home; key Down; wait 1; shot next"
+ *
+ * Steps (separated by ';'):
+ *  - wait <seconds>          let the app run (data loads, animations)
+ *  - shot <name>             save <out>/<name>.png (out = desktop/build/snapshots)
+ *  - key <name> [times]      press and release a key: Up, Down, Left, Right, Enter, Esc, Space, G
+ *  - hold <name> <seconds>   hold a key down (long press)
+ *  - move <x> <y>            move the mouse (pixels in the 1920x1080 picture)
+ *  - click <x> <y>           left click
+ *  - wheel <x> <y> <amount>  scroll the mouse wheel
+ */
+@OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+fun main(args: Array<String>) {
+    val script = args.joinToString(" ").split(';').map { it.trim() }.filter { it.isNotEmpty() }
+    val out = File(System.getProperty("snapshot.out") ?: "build/snapshots").apply { mkdirs() }
+    HubApp.init()
+    val owner = object : LifecycleOwner, ViewModelStoreOwner {
+        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+        override val viewModelStore = ViewModelStore()
+    }
+    runBlocking {
+        withContext(Dispatchers.Main) {
+            val scene = ImageComposeScene(1920, 1080, Density(1f), coroutineContext = coroutineContext)
+            scene.setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner, LocalViewModelStoreOwner provides owner) { App() }
+            }
+            val source = java.awt.Canvas()
+            var frame = 0L
+            suspend fun run(seconds: Double) {
+                val end = System.nanoTime() + (seconds * 1e9).toLong()
+                do {
+                    frame = System.nanoTime()
+                    scene.render(frame)
+                    delay(16)
+                } while (System.nanoTime() < end)
+            }
+            fun awtKey(id: Int, name: String) {
+                val key = when (name.lowercase()) {
+                    "up" -> Key.DirectionUp
+                    "down" -> Key.DirectionDown
+                    "left" -> Key.DirectionLeft
+                    "right" -> Key.DirectionRight
+                    "enter" -> Key.Enter
+                    "esc" -> Key.Escape
+                    "space" -> Key.Spacebar
+                    "tab" -> Key.Tab
+                    "g" -> Key.G
+                    else -> error("unknown key " + name)
+                }
+                val type = if (id == java.awt.event.KeyEvent.KEY_PRESSED) KeyEventType.KeyDown else KeyEventType.KeyUp
+                val native = java.awt.event.KeyEvent(source, id, System.currentTimeMillis(), 0, (key.keyCode).toInt(), java.awt.event.KeyEvent.CHAR_UNDEFINED)
+                scene.sendKeyEvent(KeyEvent(key, type, nativeEvent = native))
+            }
+            for (step in script) {
+                val p = step.split(Regex("\\s+"))
+                when (p[0]) {
+                    "wait" -> run(p[1].toDouble())
+                    "shot" -> {
+                        run(0.1)
+                        File(out, "${p[1]}.png").writeBytes(scene.render(System.nanoTime()).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+                        println("saved ${p[1]}.png")
+                    }
+                    "key" -> repeat(p.getOrNull(2)?.toInt() ?: 1) {
+                        awtKey(java.awt.event.KeyEvent.KEY_PRESSED, p[1])
+                        awtKey(java.awt.event.KeyEvent.KEY_RELEASED, p[1])
+                        run(0.25)
+                    }
+                    "hold" -> {
+                        val end = System.nanoTime() + (p[2].toDouble() * 1e9).toLong()
+                        while (System.nanoTime() < end) {
+                            awtKey(java.awt.event.KeyEvent.KEY_PRESSED, p[1])
+                            run(0.05)
+                        }
+                        awtKey(java.awt.event.KeyEvent.KEY_RELEASED, p[1])
+                        run(0.25)
+                    }
+                    "move" -> { scene.sendPointerEvent(PointerEventType.Move, Offset(p[1].toFloat(), p[2].toFloat())); run(0.25) }
+                    "click" -> {
+                        val at = Offset(p[1].toFloat(), p[2].toFloat())
+                        scene.sendPointerEvent(PointerEventType.Move, at)
+                        scene.sendPointerEvent(PointerEventType.Press, at, button = PointerButton.Primary)
+                        run(0.05)
+                        scene.sendPointerEvent(PointerEventType.Release, at, button = PointerButton.Primary)
+                        run(0.3)
+                    }
+                    "wheel" -> {
+                        scene.sendPointerEvent(PointerEventType.Scroll, Offset(p[1].toFloat(), p[2].toFloat()), scrollDelta = Offset(0f, p[3].toFloat()))
+                        run(0.4)
+                    }
+                    else -> println("unknown step: $step")
+                }
+            }
+            scene.close()
+        }
+    }
+    exitProcess(0)
+}

@@ -28,19 +28,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.grant.freestreaminghub.R
 import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.TeamThemeSpec
 import com.grant.freestreaminghub.data.ThemeId
@@ -115,7 +109,7 @@ private fun DrawScope.defaultBackdrop(p: Palette, grain: List<Speck>) {
 private fun StardewBackdrop(animated: Boolean) {
     // FilterQuality.None scales the 384x216 art with no smoothing: crisp pixel blocks.
     Image(
-        bitmap = ImageBitmapCache.get(R.drawable.bg_stardew),
+        bitmap = themeArt(ThemeArt.Stardew),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         filterQuality = FilterQuality.None,
@@ -128,7 +122,7 @@ private fun StardewBackdrop(animated: Boolean) {
     } else 0.2f
     // The strip is drawn once at twice the screen width (and again after it, for the wrap-around);
     // the layer then slides left. Drawing outside the canvas is fine: the layer keeps it.
-    val clouds = ImageBitmapCache.get(R.drawable.bg_stardew_clouds)
+    val clouds = themeArt(ThemeArt.StardewClouds)
     Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = -drift * size.width * 2 }) {
         val w = size.width * 2
         // Keep the strip's proportions (768x216), anchored to the top, so clouds never stretch.
@@ -151,7 +145,7 @@ private fun stars(seed: Int, n: Int): List<Star> {
 @Composable
 private fun StarWarsBackdrop(animated: Boolean) {
     Image(
-        bitmap = ImageBitmapCache.get(R.drawable.bg_starwars),
+        bitmap = themeArt(ThemeArt.StarWars),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize(),
@@ -252,25 +246,11 @@ private fun DrawScope.gridiron(p: Palette, team: Color, name: String) {
         val x = ez + field * i / 50f
         listOf(0.4f, 0.6f).forEach { y -> drawRect(Color.White.copy(alpha = 0.08f), Offset(x - 1f, h * y), Size(2f, h * 0.02f)) }
     }
-    drawIntoCanvas { c ->
-        val paint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            textSize = h * 0.06f
-            color = Color.White.copy(alpha = 0.07f).toArgb()
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            textAlign = android.graphics.Paint.Align.CENTER
-        }
-        listOf("10", "20", "30", "40", "50", "40", "30", "20", "10").forEachIndexed { i, n ->
-            c.nativeCanvas.drawText(n, ez + field * (i + 1) / 10f, h * 0.92f, paint)
-        }
-        paint.textSize = ez * 0.55f
-        paint.color = Color.White.copy(alpha = 0.16f).toArgb()
-        listOf(ez / 2 to -90f, w - ez / 2 to 90f).forEach { (x, angle) ->
-            c.nativeCanvas.save()
-            c.nativeCanvas.rotate(angle, x, h * 0.62f)
-            c.nativeCanvas.drawText(name.uppercase(), x, h * 0.62f + ez * 0.2f, paint)
-            c.nativeCanvas.restore()
-        }
+    listOf("10", "20", "30", "40", "50", "40", "30", "20", "10").forEachIndexed { i, n ->
+        drawCenteredText(n, ez + field * (i + 1) / 10f, h * 0.92f, h * 0.06f, Color.White.copy(alpha = 0.07f))
+    }
+    listOf(ez / 2 to -90f, w - ez / 2 to 90f).forEach { (x, angle) ->
+        drawCenteredText(name.uppercase(), x, h * 0.62f + ez * 0.2f, ez * 0.55f, Color.White.copy(alpha = 0.16f), rotate = angle, pivotY = h * 0.62f)
     }
 }
 
@@ -348,16 +328,5 @@ private fun DrawScope.pitch(p: Palette) {
         drawRect(white, Offset(if (dir > 0) x else x - boxW, h * 0.36f), Size(boxW, h * 0.44f), style = Stroke(line))
         val six = w * 0.05f
         drawRect(white, Offset(if (dir > 0) x else x - six, h * 0.48f), Size(six, h * 0.2f), style = Stroke(line))
-    }
-}
-
-/** Decoded background images, kept for the app's lifetime so a theme switch never decodes them again. */
-private object ImageBitmapCache {
-    private val cache = mutableMapOf<Int, androidx.compose.ui.graphics.ImageBitmap>()
-
-    @Composable
-    fun get(id: Int): androidx.compose.ui.graphics.ImageBitmap {
-        cache[id]?.let { return it }
-        return ImageBitmap.imageResource(id).also { cache[id] = it }
     }
 }
