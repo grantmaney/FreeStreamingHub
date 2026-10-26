@@ -121,6 +121,9 @@ private class StreamBox(event: LiveEvent, player: StreamPlayer) {
     val buffering get() = recovering || player.buffering
     var failed by mutableStateOf(false)
     var failures = 0
+    /** The game this stream shows, kept up to date (null when it matches none). */
+    var game by mutableStateOf<Game?>(null)
+    val gameOver get() = game?.state == GameState.Final
 }
 
 /** A live stream the games panel offers, with its game when it matches one. */
@@ -145,6 +148,14 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     var hintVisible by remember { mutableStateOf(true) }
     // The games panel (Up from the top boxes): add, remove or swap streams without leaving.
     var editing by remember { mutableStateOf(false) }
+    // A short message at the bottom ("Game over: ... was removed"), cleared after a few seconds.
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(5_000)
+            notice = null
+        }
+    }
     // Last mouse move (desktop app): shows the Games button for a few seconds.
     var pointerAt by remember { mutableLongStateOf(0L) }
     var pointerRecent by remember { mutableStateOf(false) }
@@ -166,9 +177,12 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     // (the other boxes keep playing); with no newer link, retry the same one. After 3 failures
     // in a row the box shows "This stream stopped".
     lateinit var recover: (StreamBox) -> Unit
+    lateinit var finish: (StreamBox) -> Unit
     fun listen(box: StreamBox, player: StreamPlayer) {
         player.onError = error@{
             if (box.player !== player || box !in boxes) return@error
+            // The game is over and so is its stream: nothing to retry.
+            if (box.gameOver) return@error finish(box)
             box.failures++
             if (box.failures >= 3) box.failed = true else recover(box)
         }
@@ -204,6 +218,14 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         snapshotFlow { boxes.map { it.player.playing } }.collect { boxes.forEach { b -> if (b.player.playing) b.failures = 0 } }
     }
     remember { events.take(MediaDataSources.MAX_MULTI_VIEW).forEach { boxes.add(newBox(it)) }; true }
+    // Each box's game (score bug, and whether it's over): every 15 s while one is live.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val games = runCatching { Sports.games() }.getOrNull()
+            if (games != null) boxes.toList().forEach { it.game = gameForStream(it.event, games) }
+            delay(if (boxes.any { it.game?.state == GameState.Live }) 15_000 else 60_000)
+        }
+    }
 
     // Games panel actions. Removing or adding changes the layout, so full screen goes back to the grid.
     fun remove(i: Int) {
@@ -212,6 +234,23 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         box.player.release()
         expanded = -1
         if (active > i || active >= boxes.size) active = (active - 1).coerceAtLeast(0)
+    }
+    // A finished game whose stream stopped leaves the screen by itself (the last box stays, saying so).
+    finish = { box ->
+        val i = boxes.indexOf(box)
+        if (i >= 0) {
+            if (boxes.size > 1) {
+                remove(i)
+                notice = "Game over: ${box.game?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: box.event.title} was removed"
+            } else {
+                box.failed = true
+            }
+        }
+    }
+    // A box that had already stopped when its game went final.
+    LaunchedEffect(Unit) {
+        snapshotFlow { boxes.filter { it.failed && it.gameOver } }
+            .collect { done -> done.forEach { if (boxes.size > 1) finish(it) } }
     }
     fun pick(c: Choice) {
         val onScreen = boxes.indexOfFirst { it.event.id == c.event.id || it.event.streamUrl == c.event.streamUrl }
@@ -274,6 +313,8 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             moving = moving == i,
             buffering = box.buffering,
             failed = box.failed,
+            game = box.game,
+            canRemove = boxes.size > 1,
             enabled = !editing,
             modifier = modifier.focusRequester(focus[i]),
             onFocused = {
@@ -299,8 +340,10 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                 }
             },
             onLongPress = {
-                // Pick up this box's stream (grid only).
-                if (expanded < 0 && boxes.size > 1 && moving < 0) {
+                // On a stopped stream: remove it. Otherwise pick up this box's stream (grid only).
+                if (box.failed && moving < 0) {
+                    if (boxes.size > 1) { remove(i); SoundFx.back() }
+                } else if (expanded < 0 && boxes.size > 1 && moving < 0) {
                     orderBefore = boxes.toList()
                     moving = i
                     SoundFx.select()
@@ -394,13 +437,30 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         ) {
             GamesPanel(boxes, active, onPick = { pick(it); SoundFx.select() })
         }
+        AnimatedVisibility(
+            visible = notice != null && !editing && moving < 0,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(400)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Text(
+                notice.orEmpty(),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .padding(bottom = 20.dp)
+                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(50))
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 
 /**
- * The games panel on the right: every live stream in the list, your teams' games first. OK on
- * one that's on screen removes it; on another one adds it (or, with 4 on screen, swaps it into
- * the box you were on). The streams keep playing behind it; Back closes it.
+ * The games panel on the right: the streams on screen first (in box order, so they're quick to
+ * remove), then every other live stream in the list, your teams' games first. OK on one that's
+ * on screen removes it; on another one adds it (or, with 4 on screen, swaps it into the box you
+ * were on). The streams keep playing behind it; Back closes it.
  */
 @Composable
 private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> Unit) {
@@ -408,8 +468,12 @@ private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> 
         val feed = (LiveSportsFeedRepository.events() as? LiveFeedResult.Loaded)?.events.orEmpty().filter { it.isBroadcast }
         val games = Sports.games()
         val favs = HubApp.settings.favoriteTeams.first()
-        value = feed
-            .map { e -> gameForStream(e, games).let { g -> Choice(e, g, g?.involves(favs) == true) } }
+        fun choice(e: LiveEvent) = gameForStream(e, games).let { g -> Choice(e, g, g?.involves(favs) == true) }
+        // On screen: always listed, even when the game ended or the list dropped the link.
+        val onScreen = boxes.map { choice(it.event) }
+        value = onScreen + feed
+            .filter { e -> boxes.none { it.event.id == e.id || it.event.streamUrl == e.streamUrl } }
+            .map(::choice)
             .filter { it.game?.state != GameState.Final }
             .sortedWith(
                 compareByDescending<Choice> { it.mine }
@@ -440,7 +504,7 @@ private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> 
             list == null -> Spinner(Modifier.padding(top = 24.dp).align(Alignment.CenterHorizontally))
             list.isEmpty() -> Text("No live streams in the list right now.", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f))
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
-                itemsIndexed(list, key = { _, c -> c.event.id }) { index, c ->
+                itemsIndexed(list, key = { _, c -> c.event.id + c.event.streamUrl }) { index, c ->
                     val slot = boxes.indexOfFirst { it.event.id == c.event.id || it.event.streamUrl == c.event.streamUrl }
                     val action = when {
                         slot >= 0 && boxes.size > 1 -> "Box ${slot + 1}. ${Keys.OK} removes it"
@@ -543,6 +607,8 @@ private fun Tile(
     moving: Boolean,
     buffering: Boolean,
     failed: Boolean,
+    game: Game?,
+    canRemove: Boolean,
     enabled: Boolean,
     modifier: Modifier,
     onFocused: () -> Unit,
@@ -593,14 +659,24 @@ private fun Tile(
                 Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(12.dp)).padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("This stream stopped", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                Text(if (focused) "${Keys.OK} to try again" else "Move here and press ${Keys.OK} to retry", style = MaterialTheme.typography.labelSmall, color = Hub.TextDim)
+                val over = game?.state == GameState.Final
+                Text(if (over) "Game over" else "This stream stopped", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                val then = if (canRemove) "${Keys.HOLD_OK} to remove" else "${Keys.BACK} to leave"
+                Text(
+                    when {
+                        over && !canRemove -> "${Keys.BACK} to leave"
+                        focused -> "${Keys.OK} to try again  ·  $then"
+                        else -> "Move here: ${Keys.OK} to retry  ·  $then"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Hub.TextDim,
+                )
             }
             buffering -> Spinner(Modifier.align(Alignment.Center))
         }
 
         // Each box's game score, small, in its top corner.
-        rememberGameFor(event)?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd), compact = true) }
+        game?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd), compact = true) }
 
         if (moving) {
             // The stream you're carrying: thick gold frame and a label.
