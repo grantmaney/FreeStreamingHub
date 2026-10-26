@@ -80,6 +80,8 @@ internal fun UpdatedAgo(at: Long) {
         color = Hub.TextFaint,
         maxLines = 1,
         softWrap = false,
+        // Stardew: it sits on the sky, so on a parchment plate.
+        modifier = if (Hub.IsLight) Modifier.background(Hub.Surface.copy(alpha = 0.92f)).padding(horizontal = 6.dp, vertical = 2.dp) else Modifier,
     )
 }
 

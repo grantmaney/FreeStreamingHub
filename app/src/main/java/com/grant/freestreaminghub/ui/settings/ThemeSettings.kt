@@ -153,12 +153,15 @@ private fun ThemeCard(id: ThemeId, team: TeamThemeSpec?, title: String, tagline:
                         color = Color.White,
                         modifier = Modifier.background(p.red, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
                     )
-                    Row { Text(team?.shortName ?: "Home", style = TextStyle(fontFamily = font, fontSize = 16.sp, fontSynthesis = FontSynthesis.None), color = p.text, modifier = Modifier.weight(1f), maxLines = 1); Text("24", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp), color = p.text) }
-                    Row { Text("Away", style = TextStyle(fontFamily = font, fontSize = 16.sp, fontSynthesis = FontSynthesis.None), color = p.textFaint, modifier = Modifier.weight(1f)); Text("17", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp), color = p.textFaint) }
+                    Row { Text(team?.shortName ?: "Home", style = TextStyle(fontFamily = body, fontWeight = FontWeight.Bold, fontSize = 16.sp), color = p.text, modifier = Modifier.weight(1f), maxLines = 1); Text("24", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp), color = p.text) }
+                    Row { Text("Away", style = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp), color = p.textFaint, modifier = Modifier.weight(1f)); Text("17", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp), color = p.textFaint) }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(title, style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 22.sp, fontSynthesis = FontSynthesis.None), color = if (id == ThemeId.Stardew) p.text else p.heading, maxLines = 1)
-                Text(tagline, style = TextStyle(fontFamily = body, fontSize = 12.sp), color = if (id == ThemeId.Stardew) p.text else p.textDim, maxLines = 2)
+                // Stardew's name sits on the grass in the preview, so on a parchment plate.
+                Column(if (id == ThemeId.Stardew) Modifier.background(p.surface.copy(alpha = 0.92f)).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier) {
+                    Text(title, style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 22.sp, fontSynthesis = FontSynthesis.None), color = if (id == ThemeId.Stardew) p.text else p.heading, maxLines = 1)
+                    Text(tagline, style = TextStyle(fontFamily = body, fontSize = 12.sp), color = if (id == ThemeId.Stardew) p.text else p.textDim, maxLines = 2)
+                }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(p.violet, p.red, p.surfaceHigh, p.text).forEach { c -> Box(Modifier.size(14.dp).background(c, CircleShape)) }
                 }

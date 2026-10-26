@@ -16,6 +16,9 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.grant.freestreaminghub.data.League
+import com.grant.freestreaminghub.data.TeamThemeSpec
+import com.grant.freestreaminghub.data.ThemeId
 import java.io.File
 import kotlin.system.exitProcess
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +41,10 @@ import org.jetbrains.skia.EncodedImageFormat
  *  - move <x> <y>            move the mouse (pixels in the 1920x1080 picture)
  *  - click <x> <y>           left click
  *  - wheel <x> <y> <amount>  scroll the mouse wheel
+ *  - theme <id> [...]        switch theme (Default, Stardew, StarWars, or Team <league> <color> <alt> <name> [logo])
+ *  - follow <Team_Name>      follow a team (-Team_Name unfollows)
+ *
+ * Settings for these runs live in desktop/build/snapshot-data, apart from the installed app's.
  */
 @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
 fun main(args: Array<String>) {
@@ -117,6 +124,19 @@ fun main(args: Array<String>) {
                     "wheel" -> {
                         scene.sendPointerEvent(PointerEventType.Scroll, Offset(p[1].toFloat(), p[2].toFloat()), scrollDelta = Offset(0f, p[3].toFloat()))
                         run(0.4)
+                    }
+                    "theme" -> {
+                        // theme Default | Stardew | StarWars | Team <league> <color hex> <alt hex> <short name> [logo url]
+                        val id = ThemeId.valueOf(p[1])
+                        val team = if (id == ThemeId.Team) TeamThemeSpec(p[5], p[5], League.valueOf(p[2]), p[3].toLong(16) or 0xFF000000, p[4].toLong(16) or 0xFF000000, p.getOrNull(6)) else null
+                        HubApp.settings.updatePrefs { it.copy(theme = id, teamTheme = team) }
+                        run(1.0)
+                    }
+                    // follow <full team name, spaces as _> (unfollow with a leading -)
+                    "follow" -> {
+                        val name = p[1].removePrefix("-").replace('_', ' ')
+                        HubApp.settings.setFavoriteTeam(name, !p[1].startsWith("-"))
+                        run(0.5)
                     }
                     else -> println("unknown step: $step")
                 }

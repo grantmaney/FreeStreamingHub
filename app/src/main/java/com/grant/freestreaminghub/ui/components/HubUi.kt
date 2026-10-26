@@ -55,7 +55,7 @@ fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.(
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.Bottom) {
-        Text("hub", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp), color = Hub.Text)
+        Text("hub", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp), color = Hub.BarText)
         Box(Modifier.padding(start = 3.dp, bottom = 9.dp).width(9.dp).height(9.dp).background(Hub.Violet, CircleShape))
     }
 }
@@ -76,9 +76,10 @@ fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            focusedContainerColor = Hub.Text,
-            contentColor = if (selected) Hub.Text else Hub.TextDim,
-            focusedContentColor = Hub.Ink,
+            // Stardew's bar is dark wood: a parchment pill with brown text when focused.
+            focusedContainerColor = if (Hub.IsLight) Hub.Surface else Hub.Text,
+            contentColor = if (selected) Hub.BarText else Hub.BarTextDim,
+            focusedContentColor = if (Hub.IsLight) Hub.Text else Hub.Ink,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
@@ -168,7 +169,15 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, subtitle: String? 
                     .themeCardDecor()
                     .padding(horizontal = 18.dp, vertical = 8.dp),
             ) { Text(text, style = MaterialTheme.typography.headlineSmall, color = Hub.Text) }
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.Text, modifier = Modifier.padding(top = 4.dp, start = 4.dp)) }
+            // On a parchment plate: the farm behind it (trees, sky) is too busy for small text.
+            subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Hub.Text,
+                    modifier = Modifier.padding(top = 6.dp).background(Hub.Surface.copy(alpha = 0.92f)).padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
         } else {
             Text(text, style = MaterialTheme.typography.headlineSmall, color = Hub.Heading)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint) }

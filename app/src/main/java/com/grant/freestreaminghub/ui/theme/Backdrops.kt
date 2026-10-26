@@ -185,6 +185,11 @@ private fun TeamBackdrop(team: TeamThemeSpec) {
             League.MLB -> diamond(palette)
             League.MLS, League.EPL -> pitch(palette)
         }
+        // The field stays a hint: a veil of the base color over it, so cards and text win.
+        drawRect(palette.ink.copy(alpha = 0.4f))
+        // Floodlight in the team's main color from the top left.
+        val glow = Offset(size.width * 0.1f, -size.height * 0.2f)
+        drawCircle(Brush.radialGradient(listOf(teamColor.copy(alpha = 0.42f), Color.Transparent), center = glow, radius = size.width * 0.7f), size.width * 0.7f, glow)
         // Darker at the top (the top bar and titles sit there) and at the edges.
         drawRect(Brush.verticalGradient(0f to palette.ink.copy(alpha = 0.85f), 0.32f to palette.ink.copy(alpha = 0.25f), 1f to Color.Transparent))
         drawRect(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.15f to Color.Transparent, 0.85f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.25f)))
@@ -246,11 +251,12 @@ private fun DrawScope.gridiron(p: Palette, team: Color, name: String) {
         val x = ez + field * i / 50f
         listOf(0.4f, 0.6f).forEach { y -> drawRect(Color.White.copy(alpha = 0.08f), Offset(x - 1f, h * y), Size(2f, h * 0.02f)) }
     }
+    // Yard numbers only along the very bottom, below the rows of cards.
     listOf("10", "20", "30", "40", "50", "40", "30", "20", "10").forEachIndexed { i, n ->
-        drawCenteredText(n, ez + field * (i + 1) / 10f, h * 0.92f, h * 0.06f, Color.White.copy(alpha = 0.07f))
+        drawCenteredText(n, ez + field * (i + 1) / 10f, h * 0.97f, h * 0.05f, Color.White.copy(alpha = 0.05f))
     }
     listOf(ez / 2 to -90f, w - ez / 2 to 90f).forEach { (x, angle) ->
-        drawCenteredText(name.uppercase(), x, h * 0.62f + ez * 0.2f, ez * 0.55f, Color.White.copy(alpha = 0.16f), rotate = angle, pivotY = h * 0.62f)
+        drawCenteredText(name.uppercase(), x, h * 0.62f + ez * 0.2f, ez * 0.55f, Color.White.copy(alpha = 0.045f), rotate = angle, pivotY = h * 0.62f)
     }
 }
 

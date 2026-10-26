@@ -55,9 +55,9 @@ object HubApp {
     lateinit var settings: SettingsRepository
         private set
 
-    /** The app's own folder for settings. */
+    /** The app's own folder for settings (the snapshot test tool passes its own in hub.data). */
     val dataDir: File by lazy {
-        File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "HubSports").apply { mkdirs() }
+        (System.getProperty("hub.data")?.let(::File) ?: File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "HubSports")).apply { mkdirs() }
     }
 
     fun init() {

@@ -17,9 +17,9 @@ enum class DisplaySize(val label: String, val scale: Float) { Compact("Compact",
 
 /** Looks and sounds only: colors, background, font and UI sounds. Nothing else changes. */
 enum class ThemeId(val label: String, val tagline: String) {
-    Default("Default", "Night game: charcoal and scoreboard amber"),
-    Stardew("Stardew Valley", "Pixel farm, parchment menus, soft pops"),
-    StarWars("Star Wars", "Starfield, crawl titles, droid chirps"),
+    Default("Default", "Night game: graphite and scoreboard amber"),
+    Stardew("Stardew Valley", "Farm day, wooden menus, soft pops"),
+    StarWars("Star Wars", "Black space, crawl titles, droid chirps"),
     /** A followed team's theme: its league's look in the team's colors (see TeamThemeSpec). */
     Team("Team", "Your team's colors"),
 }
@@ -77,6 +77,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val teamsKey = stringSetPreferencesKey("favorite_teams")
     private val themeKey = stringPreferencesKey("theme")
     private val teamThemeKey = stringPreferencesKey("team_theme")
+    private val watchLogKey = stringPreferencesKey("watch_log")
 
     /** Teams you follow, by full name (e.g. "San Diego Padres"). */
     val favoriteTeams: Flow<Set<String>> = store.data.map { it[teamsKey].orEmpty() }
@@ -91,6 +92,14 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
                 p.remove(teamThemeKey)
             }
         }
+    }
+
+    /** What you've played and opened (ForYou uses it to order Home). */
+    val watchLog: Flow<WatchLog> = store.data.map { WatchLog.decode(it[watchLogKey]) }
+
+    /** Counts one watch: [weight] 3 for playing a stream, 1 for opening a game page. */
+    suspend fun recordWatch(league: League?, teamNames: List<String>, weight: Int) {
+        store.edit { p -> p[watchLogKey] = WatchLog.decode(p[watchLogKey]).plus(league, teamNames, weight).encode() }
     }
 
     val prefs: Flow<AppPrefs> = store.data.map(::read)

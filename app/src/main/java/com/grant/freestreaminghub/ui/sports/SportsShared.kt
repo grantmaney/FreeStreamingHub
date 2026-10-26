@@ -177,6 +177,10 @@ class SportsViewModel : ViewModel() {
     val showBetting: StateFlow<Boolean> = HubApp.settings.prefs.map { it.showBetting }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    /** What you've played and opened: Home's spotlight and live row are ordered by it. */
+    val watchLog: StateFlow<com.grant.freestreaminghub.data.WatchLog> = HubApp.settings.watchLog
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.grant.freestreaminghub.data.WatchLog())
+
     /** Teams you follow: their games get a row of their own near the top, and a star. */
     val favorites: StateFlow<Set<String>> = HubApp.settings.favoriteTeams
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
@@ -421,10 +425,15 @@ internal fun GameCard(
                         GameState.Final -> Badge(finalLabel(g), color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                         GameState.Upcoming -> Badge(startLabel(g), color = Hub.SurfaceHigh, textColor = Hub.Text)
                     }
+                    // Within one score in the second half: worth switching to.
+                    if (com.grant.freestreaminghub.data.ForYou.isClose(g)) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("Close", style = MaterialTheme.typography.labelMedium, color = Hub.Gold)
+                    }
                     Spacer(Modifier.weight(1f))
                     when {
                         picked -> Badge("✓ Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
-                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = Hub.Ink)
+                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = if (Hub.IsLight) Hub.Surface else Hub.Ink)
                         stream != null && g.state == GameState.Live -> Badge("Stream soon", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                         showLeague -> Text(g.league.label, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     }
@@ -468,8 +477,13 @@ internal fun GameCard(
     }
 }
 
+/**
+ * One team's line on a score card: a mark in the team's color, logo, name, score. Names are
+ * always in the readable body font (theme display fonts made "Chiefs" read as "Ohiefs").
+ * [hero] is the bigger size of Home's spotlight card.
+ */
 @Composable
-private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boolean, fav: Boolean, dim: Boolean, hasBall: Boolean = false) {
+internal fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boolean, fav: Boolean, dim: Boolean, hasBall: Boolean = false, hero: Boolean = false) {
     val base = when {
         dim -> Hub.TextFaint.copy(alpha = 0.6f)
         leading -> Hub.Text
@@ -485,8 +499,11 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
         }
         last = score
     }
+    val logo = if (hero) 46.dp else if (big) 40.dp else 32.dp
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TeamLogo(team, if (big) 40.dp else 32.dp)
+        Box(Modifier.size(width = 3.dp, height = logo * 0.85f).background(Hub.teamMark(team.color, team.altColor).copy(alpha = if (dim) 0.4f else 1f), RoundedCornerShape(2.dp)))
+        Spacer(Modifier.width(10.dp))
+        TeamLogo(team, logo)
         Spacer(Modifier.width(12.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             team.rank?.let { r ->
@@ -494,7 +511,11 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
             }
             Text(
                 team.shortName,
-                style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                style = when {
+                    hero -> TextStyle(fontFamily = Hub.Body, fontSize = 27.sp, fontWeight = if (leading) FontWeight.Bold else FontWeight.SemiBold)
+                    big -> MaterialTheme.typography.titleLarge.copy(fontFamily = Hub.Body, fontWeight = if (leading) FontWeight.Bold else FontWeight.SemiBold)
+                    else -> MaterialTheme.typography.titleMedium.copy(fontWeight = if (leading) FontWeight.Bold else FontWeight.SemiBold)
+                },
                 color = base,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -515,8 +536,8 @@ private fun TeamScoreLine(team: Team, score: String?, leading: Boolean, big: Boo
                 style = TextStyle(
                     fontFamily = Hub.Body,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = if (big) 44.sp else 32.sp,
-                    lineHeight = if (big) 46.sp else 34.sp,
+                    fontSize = if (hero) 54.sp else if (big) 44.sp else 32.sp,
+                    lineHeight = if (hero) 56.sp else if (big) 46.sp else 34.sp,
                     fontFeatureSettings = "tnum", // digits all the same width, so scores don't wobble
                 ),
                 color = lerp(base, Hub.Gold, flash.value),

@@ -6,7 +6,7 @@ Stardew Valley (inspired): a bright day on a farm at 384x216, shown scaled 5x wi
 (1920x1080 on the TV), so every pixel is a crisp block like the game's sprites.
   bg_stardew.png         sky, hills, tree line, field, crops, fence, farmhouse
   bg_stardew_clouds.png  puffy clouds on a transparent strip twice the screen width, scrolled slowly
-Star Wars (inspired): bg_starwars.jpg, a 1920x1080 starfield with nebulae and a ringed planet,
+Star Wars (inspired): bg_starwars.jpg, a 1920x1080 black starfield with faint cool dust,
 drawn once here instead of on every frame on the TV.
 """
 import math
@@ -140,14 +140,14 @@ def stardew_clouds():
 def starwars():
     rnd = random.Random(42)
     SW, SH = 1920, 1080
-    img = Image.new("RGB", (SW, SH), hexc("04050A"))
-    # Nebulae: big soft blobs, blurred.
+    img = Image.new("RGB", (SW, SH), hexc("030407"))
+    # Faint cool dust low on the right (no purple/pink nebulae: the films' space is black).
     neb = Image.new("RGB", (SW // 4, SH // 4), (0, 0, 0))
     nd = ImageDraw.Draw(neb)
-    for cx, cy, r, col in [(90, 60, 90, (40, 26, 70)), (330, 190, 110, (16, 34, 70)), (420, 40, 60, (50, 20, 40))]:
+    for cx, cy, r, col in [(420, 250, 150, (30, 40, 60)), (300, 280, 90, (22, 30, 46))]:
         nd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
-    neb = neb.filter(ImageFilter.GaussianBlur(28)).resize((SW, SH), Image.BILINEAR)
-    img = Image.blend(img, neb, 0.55)
+    neb = neb.filter(ImageFilter.GaussianBlur(34)).resize((SW, SH), Image.BILINEAR)
+    img = Image.blend(img, neb, 0.5)
     d = ImageDraw.Draw(img)
     # Stars: many faint, a few bright with a cross glint. Kept dim so text on top always wins.
     for _ in range(1400):
@@ -161,21 +161,7 @@ def starwars():
         d.ellipse([x - 1, y - 1, x + 1, y + 1], fill=(225, 230, 240))
         d.line([x - 5, y, x + 5, y], fill=(110, 120, 140))
         d.line([x, y - 5, x, y + 5], fill=(110, 120, 140))
-    # Ringed planet, half off the bottom-right corner.
-    pcx, pcy, pr = int(SW * 0.9), int(SH * 1.03), int(SH * 0.34)
-    planet = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
-    pd = ImageDraw.Draw(planet)
-    for i in range(pr, 0, -2):
-        t = i / pr
-        col = lerp(hexc("3A5A8C"), hexc("070A12"), min(1, (1 - t) * 0.2 + max(0, (pcx - pcx) / pr)))
-        pd.ellipse([pcx - i - int((1 - t) * pr * 0.3), pcy - i - int((1 - t) * pr * 0.3), pcx + i - int((1 - t) * pr * 0.3), pcy + i - int((1 - t) * pr * 0.3)], fill=lerp(hexc("0A0F1C"), hexc("456CA8"), t ** 3) + (255,))
-    img.paste(planet, (0, 0), planet)
-    ring = Image.new("RGBA", (SW, SH), (0, 0, 0, 0))
-    rd = ImageDraw.Draw(ring)
-    rd.ellipse([pcx - int(pr * 1.8), pcy - int(pr * 0.3), pcx + int(pr * 1.8), pcy + int(pr * 0.3)], outline=(79, 195, 247, 90), width=4)
-    rd.ellipse([pcx - int(pr * 2.0), pcy - int(pr * 0.36), pcx + int(pr * 2.0), pcy + int(pr * 0.36)], outline=(79, 195, 247, 45), width=2)
-    ring = ring.rotate(14, center=(pcx, pcy))
-    img.paste(ring, (0, 0), ring)
+    # (The ringed planet of the first version is gone: it sat behind the card rows.)
     img.save(OUT / "bg_starwars.jpg", quality=86, optimize=True)
 
 

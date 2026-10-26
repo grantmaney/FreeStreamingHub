@@ -42,6 +42,10 @@ import com.grant.freestreaminghub.ui.components.NavItem
 import com.grant.freestreaminghub.ui.components.Wordmark
 import com.grant.freestreaminghub.ui.settings.SettingsScreen
 import com.grant.freestreaminghub.ui.theme.Hub
+import com.grant.freestreaminghub.ui.theme.themeTopBar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import kotlinx.coroutines.delay
 
 enum class Tab(val label: String) { Home("Home"), Scores("Scores"), Picks("Picks"), Schedule("Schedule"), Settings("Settings") }
@@ -91,13 +95,14 @@ fun MainScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 56.dp, end = 56.dp, top = 26.dp, bottom = 6.dp)
+                    .themeTopBar()
+                    .padding(start = 56.dp, end = 56.dp, top = 22.dp, bottom = 10.dp)
                     .onFocusChanged { barHasFocus = it.hasFocus },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Wordmark()
                 // "hub sports" lockup: the same lower case as the wordmark, lighter and dimmer.
-                Text("sports", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.5).sp), color = Hub.TextDim, modifier = Modifier.padding(start = 8.dp))
+                Text("sports", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.5).sp), color = Hub.BarTextDim, modifier = Modifier.padding(start = 8.dp))
                 Spacer(Modifier.width(24.dp))
                 Tab.entries.forEach { t ->
                     NavItem(
@@ -110,9 +115,12 @@ fun MainScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                // A quiet count (a red dot, not a red pill): the cards below carry the live tags.
                 if (liveCount > 0) {
-                    LivePill("$liveCount live")
-                    Spacer(Modifier.width(18.dp))
+                    Box(Modifier.size(8.dp).background(Hub.Red, CircleShape))
+                    Spacer(Modifier.width(7.dp))
+                    Text("$liveCount live", style = MaterialTheme.typography.titleMedium, color = Hub.BarText)
+                    Spacer(Modifier.width(20.dp))
                 }
                 Clock()
             }
@@ -153,6 +161,6 @@ private fun Clock() {
         now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm")),
         // Digits in the data font: themed display fonts have hard-to-read numerals.
         style = MaterialTheme.typography.titleLarge.copy(fontFamily = Hub.Body, fontFeatureSettings = "tnum"),
-        color = Hub.TextFaint,
+        color = Hub.BarTextDim,
     )
 }

@@ -12,6 +12,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.LiveEvent
+import com.grant.freestreaminghub.data.League
+import com.grant.freestreaminghub.data.Sports
+import com.grant.freestreaminghub.data.gameForStream
+import com.grant.freestreaminghub.HubApp
+import kotlinx.coroutines.launch
 import com.grant.freestreaminghub.ui.sports.GameScreen
 import com.grant.freestreaminghub.ui.sports.LivePlayerScreen
 import com.grant.freestreaminghub.ui.sports.MainScreen
@@ -41,8 +46,19 @@ data class MultiViewRoute(val eventIds: String)
 fun AppNavigation() {
     // Remembers the back stack. The remote's Back button pops it automatically.
     val navController = rememberNavController()
-    val openGame: (Game) -> Unit = { navController.navigate(GameRoute(it.league.name, it.id)) }
-    val playStream: (LiveEvent) -> Unit = { navController.navigate(LiveStreamRoute(it.id)) }
+    // Each game opened (1) or stream played (3) is counted in the watch history, which orders Home for you.
+    val openGame: (Game) -> Unit = { g ->
+        HubApp.appScope.launch { HubApp.settings.recordWatch(g.league, g.teams.map { it.name }, weight = 1) }
+        navController.navigate(GameRoute(g.league.name, g.id))
+    }
+    val playStream: (LiveEvent) -> Unit = { e ->
+        HubApp.appScope.launch {
+            val g = runCatching { gameForStream(e, Sports.games()) }.getOrNull()
+            val league = g?.league ?: League.entries.firstOrNull { it.matches(e.category) }
+            HubApp.settings.recordWatch(league, g?.teams?.map { it.name }.orEmpty(), weight = 3)
+        }
+        navController.navigate(LiveStreamRoute(e.id))
+    }
 
     NavHost(
         navController = navController,
@@ -56,7 +72,12 @@ fun AppNavigation() {
             MainScreen(
                 onGame = openGame,
                 onPlayStream = playStream,
-                onMultiView = { events -> navController.navigate(MultiViewRoute(events.joinToString(",") { it.id })) },
+                onMultiView = { events ->
+                    HubApp.appScope.launch {
+                        val games = runCatching { Sports.games() }.getOrNull().orEmpty()
+                        events.forEach { e -> gameForStream(e, games)?.let { g -> HubApp.settings.recordWatch(g.league, g.teams.map { it.name }, weight = 2) } }
+                    }
+                    navController.navigate(MultiViewRoute(events.joinToString(",") { it.id })) },
             )
         }
         composable<GameRoute> {

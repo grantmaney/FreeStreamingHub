@@ -127,4 +127,6 @@ tasks.register<JavaExec>("snapshot") {
     args(providers.gradleProperty("script").orElse("wait 8; shot home").get())
     systemProperty("hub.silent", "true")   // no stream audio from test runs
     systemProperty("snapshot.out", layout.buildDirectory.dir("snapshots").get().asFile.absolutePath)
+    // Its own settings (theme, followed teams), apart from the installed app's.
+    systemProperty("hub.data", layout.buildDirectory.dir("snapshot-data").get().asFile.absolutePath)
 }

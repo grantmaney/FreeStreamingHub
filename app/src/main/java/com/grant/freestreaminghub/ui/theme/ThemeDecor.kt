@@ -1,6 +1,7 @@
 package com.grant.freestreaminghub.ui.theme
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -13,9 +14,9 @@ import com.grant.freestreaminghub.data.ThemeId
  * Theme touches drawn on top of a card's edges (inside its bounds, so they never shift layout):
  *  Stardew    the wooden pixel frame of the game's menus: dark outline, two-tone wood band,
  *             cream highlight (colors sampled from the game's menus)
- *  Star Wars  holographic HUD corner brackets and faint scan lines
+ *  Star Wars  a thin hologram-blue edge and small HUD corner brackets
  *  Team       a jersey stripe in the team's two colors along the top edge
- *  Default    nothing
+ *  Default    a faint lit top edge
  */
 fun Modifier.themeCardDecor(): Modifier = drawWithContent {
     drawContent()
@@ -23,8 +24,21 @@ fun Modifier.themeCardDecor(): Modifier = drawWithContent {
         ThemeId.Stardew -> woodFrame()
         ThemeId.StarWars -> holoBrackets()
         ThemeId.Team -> Hub.team?.let { jerseyStripe(Color(it.color), Color(it.altColor)) }
-        ThemeId.Default -> Unit
+        // A one-pixel lit top edge, as if the floodlights were above.
+        ThemeId.Default -> drawRect(Color.White.copy(alpha = 0.06f), Offset.Zero, Size(size.width, 1.dp.toPx()))
     }
+}
+
+/**
+ * Behind the top bar. Stardew: a dark wooden plank (cream text on it is 8.4:1), so the tabs
+ * never sit on the bright sky. Other themes: nothing.
+ */
+fun Modifier.themeTopBar(): Modifier = if (Hub.theme != ThemeId.Stardew) this else drawBehind {
+    val px = 1.5.dp.toPx()
+    drawRect(WoodDark)
+    drawRect(WoodLight, Offset.Zero, Size(size.width, px * 4))                  // lit top edge
+    drawRect(Color(0xFF6B2B04), Offset(0f, size.height - px * 6), Size(size.width, px * 4))  // shade
+    drawRect(Outline, Offset(0f, size.height - px * 2), Size(size.width, px * 2))
 }
 
 private val Outline = Color(0xFF44121C)
@@ -52,28 +66,26 @@ private fun DrawScope.woodFrame() {
     ring(px * 5, px, Highlight)
 }
 
-/** Star Wars: HUD brackets at the corners and faint horizontal scan lines. */
+/**
+ * Star Wars: a thin hologram-blue edge and small HUD brackets at the corners. (The scan lines
+ * of the first version are gone: on the TV they read as a muddy haze over the text.)
+ */
 private fun DrawScope.holoBrackets() {
-    val c = Color(0xFF7CC6F0)
-    val len = 18.dp.toPx()
-    val t = 2.dp.toPx()
+    val c = Color(0xFF72C7F2)
+    val len = 12.dp.toPx()
+    val t = 1.5.dp.toPx()
     val w = size.width
     val h = size.height
-    val inset = 6.dp.toPx()
-    // Scan lines.
-    var y = 0f
-    val gap = 4.dp.toPx()
-    while (y < h) {
-        drawRect(c.copy(alpha = 0.035f), Offset(0f, y), Size(w, 1f))
-        y += gap
-    }
+    val inset = 5.dp.toPx()
+    val hair = 0.75.dp.toPx()
+    drawRect(c.copy(alpha = 0.24f), Offset(hair / 2, hair / 2), Size(w - hair, h - hair), style = androidx.compose.ui.graphics.drawscope.Stroke(hair))
     listOf(
         Offset(inset, inset) to Pair(1f, 1f), Offset(w - inset, inset) to Pair(-1f, 1f),
         Offset(inset, h - inset) to Pair(1f, -1f), Offset(w - inset, h - inset) to Pair(-1f, -1f),
     ).forEach { (o, d) ->
         val (dx, dy) = d
-        drawRect(c.copy(alpha = 0.7f), Offset(if (dx > 0) o.x else o.x - len, if (dy > 0) o.y else o.y - t), Size(len, t))
-        drawRect(c.copy(alpha = 0.7f), Offset(if (dx > 0) o.x else o.x - t, if (dy > 0) o.y else o.y - len), Size(t, len))
+        drawRect(c.copy(alpha = 0.6f), Offset(if (dx > 0) o.x else o.x - len, if (dy > 0) o.y else o.y - t), Size(len, t))
+        drawRect(c.copy(alpha = 0.6f), Offset(if (dx > 0) o.x else o.x - t, if (dy > 0) o.y else o.y - len), Size(t, len))
     }
 }
 
