@@ -5,7 +5,7 @@ A personal Android TV app for Grant's TCL Google TV, all about sports: live scor
 **Split on 2026-10-08.** This project (`C:\Dev\projects\FreeStreamingHub`, applicationId `com.grant.freestreaminghub`, app name "Hub Sports") is the sports app. The movies & TV half became **Hub Movies** in `C:\Dev\projects\HubMovies` (applicationId `com.grant.hubmovies`, local git only, not on the TV); it has its own CLAUDE.md. Grant may combine them again later.
 - Tabs: Today, Scores, Picks, Watch, Settings (`ui/sports/MainScreen.kt`); game page `GameScreen.kt`; player `LivePlayerScreen.kt`; Multi-View `MultiViewPlayerScreen.kt`.
 - Data: `data/Sports.kt` (ESPN), `data/Betting.kt` (Action Network, CBS, Covers/OddsShark), `data/LiveSportsFeed.kt` (stream list from the gist in SPORTS_STREAM_FEED_URL).
-- Stream list automation: `scripts/auto_sync_feed.py` runs Grant's `scripts/sync_sports_feed.py` (never read it) and uploads to the gist with GIST_TOKEN; Windows task "FreeStreamingHub feed sync" every 2 hours; log `feed_sync.log`.
+- Stream list automation: `scripts/auto_sync_feed.py` runs Grant's `scripts/sync_sports_feed.py` (readable since 2026-10-29, Grant took the source link out; it reads it from SPORTS_FEED_SOURCE. Never print its output: it contains stream links) and uploads to the gist with GIST_TOKEN; Windows task "FreeStreamingHub feed sync" every 2 hours; log `feed_sync.log`.
 - Testing: the emulator by default. Install on the TV only when Grant asks.
 
 The full plan, phases, and current Status are in the plan file:
@@ -22,7 +22,7 @@ Read the Status section before starting any work, and update it at the end of ev
 ## Hard rules
 1. **Never read, print, log, or display any API key or token.**
    - Keys live in `local.properties` (e.g. `TMDB_READ_TOKEN`, and later keys for the availability and sports APIs) and reach code only via `BuildConfig`.
-   - Do not open `local.properties`, generated `BuildConfig` files, anything under `app/build/`, 'list.txt', or 'sync_sports_feed.py'
+   - Do not open `local.properties`, generated `BuildConfig` files, anything under `app/build/`, or 'list.txt'
    - Do not run commands that would print them (`cat`, `type`, `Get-Content`, `grep`, `findstr`, etc.).
    - Never add logging (including OkHttp's logging interceptor at HEADERS/BODY level) that could output an `Authorization` header or a key.
    - To verify a key loaded, show only safe facts: loaded true/false, length.
