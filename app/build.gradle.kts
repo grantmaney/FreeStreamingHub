@@ -16,6 +16,9 @@ val localProps = Properties().apply {
 // Treated like a key: it can carry an access token, so it's never logged. Escaped for the Java string.
 val sportsStreamFeedUrl: String = localProps.getProperty("SPORTS_STREAM_FEED_URL", "").trim()
     .replace("\\", "\\\\").replace("\"", "\\\"")
+// The private ntfy topic the PC listens on (scripts/phone_trigger.py; git-ignored file). Home's
+// refresh button posts "sync" to it so the PC builds a new stream list. Never logged.
+val syncTopic: String = rootProject.file("phone_sync_topic.txt").takeIf { it.exists() }?.readText()?.trim().orEmpty()
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -33,6 +36,7 @@ android {
         // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.
         buildConfigField("String", "SPORTS_STREAM_FEED_URL", "\"$sportsStreamFeedUrl\"")
+        buildConfigField("String", "SYNC_TOPIC", "\"$syncTopic\"")
     }
 
     buildTypes {

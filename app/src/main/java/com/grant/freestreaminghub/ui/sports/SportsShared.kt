@@ -108,6 +108,10 @@ data class SportsUiState(
     val streams: LiveFeedResult? = null,
     /** True while Refresh is re-reading the stream list. */
     val streamsChecking: Boolean = false,
+    /** When Refresh asked the PC for a new list (0 = not waiting); cleared when it lands. */
+    val syncRequestedAt: Long = 0,
+    /** The last Refresh couldn't reach the PC's relay (no internet, ntfy down). */
+    val syncRequestFailed: Boolean = false,
     /** Multi-View pick mode: OK on a card with a live stream adds it to [picked] instead of opening it. */
     val picking: Boolean = false,
     /** Stream ids picked for Multi-View, in the order they were picked (that's their box order). */
@@ -229,7 +233,11 @@ class SportsViewModel : ViewModel() {
         _state.update { it.copy(streams = result, picked = it.picked.filter { id -> id in liveIds }) }
     }
 
-    /** Refresh (or OK on a placeholder): read the stream list again now. */
+    /**
+     * Refresh (or OK on a placeholder): reads the stream list again now, and asks the PC to build
+     * a new one (like the phone shortcut). While the PC works (about 4-5 min), the list is
+     * re-read every 30 s until the new upload lands, so streams appear without pressing again.
+     */
     fun refreshStreams() {
         if (_state.value.streamsChecking) return
         viewModelScope.launch {
@@ -238,6 +246,27 @@ class SportsViewModel : ViewModel() {
                 loadStreams(force = true)
             } finally {
                 _state.update { it.copy(streamsChecking = false) }
+            }
+        }
+        // Already waiting on the PC: pressing again just re-reads.
+        if (_state.value.syncRequestedAt > 0 || !LiveSportsFeedRepository.canRequestSync) return
+        val asked = System.currentTimeMillis()
+        _state.update { it.copy(syncRequestedAt = asked, syncRequestFailed = false) }
+        viewModelScope.launch {
+            if (!LiveSportsFeedRepository.requestSync()) {
+                _state.update { it.copy(syncRequestedAt = 0, syncRequestFailed = true) }
+                return@launch
+            }
+            try {
+                // A list uploaded after the press is the new one. 12 minutes covers a slow sync
+                // (a busy Sunday) or a PC that was asleep and woke for the request.
+                val until = asked + 12 * 60_000
+                while (System.currentTimeMillis() < until && LiveSportsFeedRepository.listUpdatedAt < asked) {
+                    delay(30_000)
+                    loadStreams(force = true)
+                }
+            } finally {
+                _state.update { it.copy(syncRequestedAt = 0) }
             }
         }
     }

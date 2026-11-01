@@ -165,9 +165,9 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                         )
                         if (!picking && state.streams != LiveFeedResult.NotConfigured) {
                             // Just the icon: the status beside it says what it refreshes.
-                            SecondaryButton(if (state.streamsChecking) "…" else "↻", { viewModel.refreshStreams() })
+                            SecondaryButton(if (state.streamsChecking || state.syncRequestedAt > 0) "…" else "↻", { viewModel.refreshStreams() })
                         }
-                        if (!picking) FeedStatus(state.streams, playable, Modifier.weight(1f))
+                        if (!picking) FeedStatus(state.streams, playable, state.syncRequestedAt, state.syncRequestFailed, Modifier.weight(1f))
                     }
                 }
             }
@@ -435,7 +435,7 @@ private fun UpNextRow(g: Game, favs: Set<String>, modifier: Modifier, onClick: (
  * you can see a sync from the phone or the PC has landed. Falls back to when the TV last checked.
  */
 @Composable
-private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifier = Modifier) {
+private fun FeedStatus(result: LiveFeedResult?, playable: Int, syncRequestedAt: Long, syncFailed: Boolean, modifier: Modifier = Modifier) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -452,6 +452,9 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifie
             val checked = LiveSportsFeedRepository.lastFetchedAt
             fun ago(at: Long) = ((now - at) / 60_000).coerceAtLeast(0).let { if (it < 1) "just now" else if (it < 120) "$it min ago" else "${it / 60} h ago" }
             val age = when {
+                // Refresh asked the PC for a new list: say so until it lands (about 4-5 min).
+                syncRequestedAt > 0 -> "getting new streams…"
+                syncFailed -> "couldn't reach the PC"
                 // "just now" reads oddly after "updated"; the rest are "updated 29 min ago".
                 updated > 0 -> ago(updated).let { if (it == "just now") "updated just now" else "updated $it" }
                 checked > 0 -> "checked " + ago(checked)
