@@ -1,6 +1,7 @@
 package com.grant.freestreaminghub.data
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,7 +12,12 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.UriUtil
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -21,6 +27,14 @@ import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.grant.freestreaminghub.HubApp
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -35,6 +49,9 @@ import okhttp3.OkHttpClient
  *    never speeds up to catch back up, so the cushion it gained stays
  *  - after a stall it waits for 6 s of video before playing again (instead of 5 s), so it doesn't
  *    stutter play-stall-play
+ *  - it plays 30 s behind live (when the stream keeps that much), so there's more to save up
+ *  - it downloads the next few video chunks at once ([ChunkPrefetcher]), since busy servers send
+ *    each connection video slower than it plays
  *  - downloads go through one shared OkHttp client, which keeps connections open between the
  *    small video chunks (a live stream fetches one every 2-6 s)
  */
@@ -80,16 +97,20 @@ object MediaDataSources {
         val http = OkHttpDataSource.Factory(client)
             .setUserAgent(headers["User-Agent"] ?: BROWSER_UA)
             .setDefaultRequestProperties(sent)
+        val prefetch = ChunkPrefetcher(http, bandwidthMeter(context))
         val media = MediaItem.Builder()
             .setUri(url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
             // Say it's HLS when the URL shows it; otherwise let ExoPlayer work it out.
             .apply { if (".m3u8" in url.substringBefore('?').lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
-            // Slow down a touch (unnoticeable) to grow the cushion; never speed up to chase live.
-            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1f).build())
+            // Play 30 s behind live (or as far back as the stream keeps) for a bigger cushion. Slow
+            // down a touch (unnoticeable) to grow it; never speed up to chase live.
+            .setLiveConfiguration(
+                MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(30_000).setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1f).build(),
+            )
             .build()
         val exo = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { PrefetchingDataSource(http.createDataSource(), prefetch) }))
             .setBandwidthMeter(bandwidthMeter(context))
             .setLoadControl(
                 DefaultLoadControl.Builder()
@@ -101,7 +122,7 @@ object MediaDataSources {
                 DefaultLivePlaybackSpeedControl.Builder().setTargetLiveOffsetIncrementOnRebufferMs(3_000).build(),
             )
             .build()
-        return ExoStreamPlayer(exo, bandwidthMeter(context)).apply {
+        return ExoStreamPlayer(exo, bandwidthMeter(context), onRelease = prefetch::close).apply {
             exo.setMediaItem(media)
             exo.prepare()
             exo.playWhenReady = true
@@ -161,7 +182,11 @@ object MediaDataSources {
 
 /** ExoPlayer as a [StreamPlayer]. */
 @OptIn(UnstableApi::class)
-private class ExoStreamPlayer(val exo: ExoPlayer, private val meter: DefaultBandwidthMeter) : StreamPlayer() {
+private class ExoStreamPlayer(
+    val exo: ExoPlayer,
+    private val meter: DefaultBandwidthMeter,
+    private val onRelease: () -> Unit,
+) : StreamPlayer() {
     init {
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -183,7 +208,10 @@ private class ExoStreamPlayer(val exo: ExoPlayer, private val meter: DefaultBand
     override fun pause() = exo.pause()
     override fun goLive() { exo.seekToDefaultPosition(); exo.play() }
     override fun retry() { exo.seekToDefaultPosition(); exo.prepare(); exo.play() }
-    override fun release() = exo.release()
+    override fun release() {
+        exo.release()
+        onRelease()
+    }
 
     override var volume: Float
         get() = exo.volume
@@ -203,4 +231,169 @@ private class ExoStreamPlayer(val exo: ExoPlayer, private val meter: DefaultBand
         height = exo.videoSize.height,
         best = exo.trackSelectionParameters.forceHighestSupportedBitrate,
     )
+}
+
+/**
+ * Downloads a live stream's next few video chunks at the same time instead of one after another.
+ * Busy stream servers send each connection video slower than it plays (RedZone, 2026-11-01: a
+ * 6-second chunk took 5-18 s on one connection; 4 at once arrived 2-3x faster), and ExoPlayer
+ * fetches one chunk at a time, so it kept running dry. [PrefetchingDataSource] shows this every
+ * playlist that passes; when the player asks for a chunk, this also starts the [AHEAD] after it,
+ * and those requests are then answered from memory.
+ * Playlists that cut one file into byte ranges, or use fMP4 init sections or LL-HLS parts, pass
+ * straight through (whole-file downloads would be wrong there).
+ */
+@OptIn(UnstableApi::class)
+private class ChunkPrefetcher(private val http: DataSource.Factory, private val meter: TransferListener) {
+    private val pool = Executors.newFixedThreadPool(AHEAD + 1)
+    /** Each media playlist's chunk links, in play order. */
+    private val lists = ConcurrentHashMap<String, List<String>>()
+    private val chunks = ConcurrentHashMap<String, Future<ByteArray>>()
+
+    fun onPlaylist(url: String, text: String) {
+        if ("#EXTINF" !in text || "#EXT-X-BYTERANGE" in text || "#EXT-X-MAP" in text || "#EXT-X-PART:" in text) return
+        // Resolved the way ExoPlayer's HLS parser does, so the links match its requests.
+        lists[url] = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+            .map { UriUtil.resolve(url, it) }.toList()
+        // Forget chunks that have left every playlist.
+        chunks.keys.removeAll { key -> lists.values.none { key in it } }
+    }
+
+    fun isChunk(url: String) = lists.values.any { url in it }
+
+    /** The chunk's bytes (waiting for its download if needed); also starts the next [AHEAD]. */
+    fun get(url: String, headers: Map<String, String>): ByteArray {
+        val task = start(url, headers)
+        lists.values.firstOrNull { url in it }?.let { list ->
+            val i = list.indexOf(url)
+            list.drop(i + 1).take(AHEAD).forEach { start(it, headers) }
+            // Chunks before the one just before this have been played.
+            list.take((i - 1).coerceAtLeast(0)).forEach { chunks.remove(it) }
+        }
+        return try {
+            task.get()
+        } catch (e: ExecutionException) {
+            chunks.remove(url, task)   // asked again later, it downloads again
+            throw e.cause as? IOException ?: IOException(e.cause)
+        } catch (e: InterruptedException) {
+            // ExoPlayer cancelled this load; the download carries on for the next request.
+            Thread.currentThread().interrupt()
+            throw InterruptedIOException()
+        }
+    }
+
+    private fun start(url: String, headers: Map<String, String>): Future<ByteArray> =
+        chunks.computeIfAbsent(url) { pool.submit(Callable { download(url, headers) }) }
+
+    private fun download(url: String, headers: Map<String, String>): ByteArray {
+        // Reports to the shared speed meter, which adds up downloads running at the same time.
+        val source = http.createDataSource().apply { addTransferListener(meter) }
+        try {
+            source.open(DataSpec.Builder().setUri(url).setHttpRequestHeaders(headers).build())
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = source.read(buf, 0, buf.size)
+                if (n == C.RESULT_END_OF_INPUT) break
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        } finally {
+            source.close()
+        }
+    }
+
+    fun close() {
+        pool.shutdownNow()
+        chunks.clear()
+    }
+
+    companion object {
+        /** Chunks downloaded ahead of the one playing next (so up to 4 at once). */
+        const val AHEAD = 3
+    }
+}
+
+/**
+ * ExoPlayer's view of the network, for one player: chunks [prefetch] knows come from it; anything
+ * else goes to [upstream], and playlists are read whole on the way so [prefetch] learns the chunks.
+ */
+@OptIn(UnstableApi::class)
+private class PrefetchingDataSource(private val upstream: DataSource, private val prefetch: ChunkPrefetcher) : DataSource {
+    private var passthrough = false
+    private var bytes: ByteArray? = null
+    private var pos = 0
+    private var end = 0
+    private var uri: Uri? = null
+
+    // Only direct downloads report here; prefetched chunks reported theirs when they downloaded.
+    override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
+
+    override fun open(dataSpec: DataSpec): Long {
+        val url = dataSpec.uri.toString()
+        if (prefetch.isChunk(url)) {
+            uri = dataSpec.uri
+            return serve(prefetch.get(url, dataSpec.httpRequestHeaders), dataSpec)
+        }
+        val length = upstream.open(dataSpec)
+        val type = upstream.responseHeaders.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.firstOrNull().orEmpty()
+        if (".m3u8" !in url.substringBefore('?').lowercase() && "mpegurl" !in type.lowercase()) {
+            passthrough = true
+            return length
+        }
+        // A playlist (a few KB): read it whole, show it to the prefetcher, then serve the copy.
+        // Its links are relative to where it was actually served from (after redirects).
+        val real = upstream.uri ?: dataSpec.uri
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        try {
+            while (true) {
+                val n = upstream.read(buf, 0, buf.size)
+                if (n == C.RESULT_END_OF_INPUT) break
+                out.write(buf, 0, n)
+            }
+        } finally {
+            upstream.close()
+        }
+        val all = out.toByteArray()
+        prefetch.onPlaylist(real.toString(), String(all, Charsets.UTF_8))
+        uri = real
+        bytes = all
+        pos = 0
+        end = all.size
+        return all.size.toLong()
+    }
+
+    /** Serves [all] from the requested position (a resumed load asks for the rest of a chunk). */
+    private fun serve(all: ByteArray, dataSpec: DataSpec): Long {
+        val from = dataSpec.position.coerceAtMost(all.size.toLong()).toInt()
+        val left = all.size - from
+        val length = if (dataSpec.length == C.LENGTH_UNSET.toLong()) left else minOf(dataSpec.length, left.toLong()).toInt()
+        bytes = all
+        pos = from
+        end = from + length
+        return length.toLong()
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (passthrough) return upstream.read(buffer, offset, length)
+        val b = bytes ?: return C.RESULT_END_OF_INPUT
+        if (length == 0) return 0
+        if (pos >= end) return C.RESULT_END_OF_INPUT
+        val n = minOf(length, end - pos)
+        System.arraycopy(b, pos, buffer, offset, n)
+        pos += n
+        return n
+    }
+
+    override fun getUri(): Uri? = if (passthrough) upstream.uri else uri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = if (passthrough) upstream.responseHeaders else emptyMap()
+
+    override fun close() {
+        if (passthrough) upstream.close()
+        passthrough = false
+        bytes = null
+        uri = null
+    }
 }

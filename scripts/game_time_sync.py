@@ -1,6 +1,7 @@
 """
 Game-time stream sync: runs the feed sync while a team you follow is about to play or playing,
-until the stream list has a live link for that game.
+until the stream list has a live link for that game, and once for any game that kicked off
+after the list was made.
 
 Windows Task Scheduler runs this every 10 minutes (with pythonw, so no window). Each run:
   1. Reads the teams you follow in the TV app (the app writes them to
@@ -11,7 +12,11 @@ Windows Task Scheduler runs this every 10 minutes (with pythonw, so no window). 
      live link (.m3u8 etc.) for it yet, runs auto_sync_feed.py (sync + upload to the gist).
      A run is skipped when the list was refreshed in the last 8 minutes; a run stuck for
      18 minutes is stopped (browsers included) so the next check can start a fresh one.
-  4. Catch-up: if the list is more than 2 h 15 min old (the 2-hour task missed a run because
+  4. Any other game in those leagues that is live, started after the list was made (so that
+     sync couldn't have caught it) and has no live link gets one sync too. A game that was
+     already live at the last sync doesn't count again, so a game the source doesn't offer
+     free (paywalled soccer, 2026-11-01) can't keep it syncing.
+  5. Catch-up: if the list is more than 2 h 15 min old (the 2-hour task missed a run because
      the PC was off, asleep or not signed in yet), runs the sync too.
 Otherwise it exits quietly. The 2-hour sync keeps running as before.
 
@@ -75,8 +80,8 @@ def followed_teams() -> list[str]:
         return []
 
 
-def games_for(teams: set[str]) -> list[dict]:
-    """Today's ESPN games involving any of [teams]: names, nicknames, start time and state."""
+def games_today(teams: set[str]) -> list[dict]:
+    """Today's ESPN games: names, nicknames, start time, state, and whether one of [teams] plays."""
     out = []
     for path, query in LEAGUES.items():
         url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard" + (f"?{query}" if query else "")
@@ -89,14 +94,14 @@ def games_for(teams: set[str]) -> list[dict]:
             comp = (ev.get("competitions") or [{}])[0]
             sides = [c.get("team", {}) for c in comp.get("competitors", [])]
             mine = [s for s in sides if s.get("displayName") in teams]
-            if not mine:
-                continue
             try:
                 start = datetime.strptime(ev["date"], "%Y-%m-%dT%H:%MZ").replace(tzinfo=timezone.utc)
             except (KeyError, ValueError):
                 continue
             out.append({
-                "team": mine[0]["displayName"],
+                "team": (mine or sides or [{}])[0].get("displayName", "?"),
+                "followed": bool(mine),
+                "label": ev.get("shortName", "?"),
                 "nicknames": [s.get("shortDisplayName") or s.get("name") or "" for s in sides],
                 "start": start,
                 "state": ev.get("status", {}).get("type", {}).get("state", ""),
@@ -161,20 +166,25 @@ def main() -> int:
     teams = followed_teams()
     if check_only:
         print(f"followed teams: {len(teams)} ({', '.join(teams) or 'none'})")
-    if not teams:
-        return 0
     now = datetime.now(timezone.utc)
-    games = games_for(set(teams))
+    made = datetime.fromtimestamp(feed.list_mtime(), timezone.utc)
+    games = games_today(set(teams))
     titles = live_titles()
     waiting = []
     for g in games:
         live_link = has_stream(g, titles)
-        window = in_window(g, now)
-        if check_only:
-            local = g["start"].astimezone().strftime("%a %I:%M %p")
-            print(f"  {g['team']}: {local}, state={g['state']}, game-time window={'yes' if window else 'no'}, live link in list={'yes' if live_link else 'no'}")
-        if window and not live_link:
-            waiting.append(g["team"])
+        if g["followed"]:
+            window = in_window(g, now)
+            if check_only:
+                local = g["start"].astimezone().strftime("%a %I:%M %p")
+                print(f"  {g['team']}: {local}, state={g['state']}, game-time window={'yes' if window else 'no'}, live link in list={'yes' if live_link else 'no'}")
+            if window and not live_link:
+                waiting.append(g["team"])
+        # Kicked off after the list was made (5 min slack: links appear around kickoff).
+        elif g["state"] == "in" and g["start"] > made - timedelta(minutes=5) and not live_link:
+            if check_only:
+                print(f"  {g['label']}: live, started after the list was made, no live link")
+            waiting.append(g["label"])
     if not waiting:
         if check_only:
             print("nothing to do")
