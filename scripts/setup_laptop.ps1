@@ -85,9 +85,17 @@ Write-Host "`nConnecting to the TV to read your followed teams. The TV may now a
 Write-Host "tick 'Always allow from this computer' and choose Allow."
 $env:ANDROID_USER_HOME = Join-Path $Kit "android-user"
 $adb = Join-Path $Kit "platform-tools\adb.exe"
-& $adb connect 192.168.1.66:5555
+# adb can wait a long time on a TV that's off or asleep; give up after 20 s.
+function Connect-Tv {
+    $p = Start-Process $adb -ArgumentList "connect", "192.168.1.66:5555" -NoNewWindow -PassThru
+    if (-not $p.WaitForExit(20000)) {
+        $p.Kill()
+        Write-Host "The TV didn't answer (off or asleep?). Game-time syncs use the saved team list until it does." -ForegroundColor Yellow
+    }
+}
+Connect-Tv
 Read-Host "Press Enter once you've answered on the TV (or if it didn't ask)"
-& $adb connect 192.168.1.66:5555
+Connect-Tv
 Write-Host "`nGame-time check:"
 & $Python (Join-Path $Scripts "game_time_sync.py") --check
 Pop-Location
