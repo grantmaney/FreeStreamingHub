@@ -221,11 +221,15 @@ object Sports {
     suspend fun game(league: League, id: String): Game? = leagueGames(league)?.firstOrNull { it.id == id }
 
     private suspend fun leagueGames(l: League): List<Game>? {
-        val today = board(l, null)
-        if (l.weekly) return today
+        val current = board(l, null)
+        if (l.weekly) return current
+        // ESPN's undated board stays on yesterday until late morning (2026-11-06: at 6:49 AM PT it
+        // still had Nov 5), so today's games are asked for by date too. The undated board still
+        // counts: it carries last night's games that are still live.
+        val today = board(l, LocalDate.now())
         val tomorrow = board(l, LocalDate.now().plusDays(1))
-        if (today == null && tomorrow == null) return null
-        return today.orEmpty() + tomorrow.orEmpty()
+        if (current == null && today == null && tomorrow == null) return null
+        return (current.orEmpty() + today.orEmpty() + tomorrow.orEmpty()).distinctBy { it.id }
     }
 
     private suspend fun board(l: League, date: LocalDate?): List<Game>? {
