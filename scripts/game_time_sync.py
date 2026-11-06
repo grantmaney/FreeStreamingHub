@@ -36,7 +36,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_sync_feed as feed  # noqa: E402
 
 ROOT = feed.ROOT
-ADB = r"C:\Dev\Android\Sdk\platform-tools\adb.exe"
+# The laptop kit (scripts/make_laptop_kit.py) carries its own adb next to scripts/, and adb keeps
+# the laptop's own key in android-user/ there; this PC uses the SDK's.
+_KIT_ADB = ROOT / "platform-tools" / "adb.exe"
+ADB = str(_KIT_ADB) if _KIT_ADB.exists() else r"C:\Dev\Android\Sdk\platform-tools\adb.exe"
+ADB_HOME = str(ROOT / "android-user") if _KIT_ADB.exists() else r"C:\Dev\android-user"
 TV = "192.168.1.66:5555"
 TEAMS_ON_TV = "/sdcard/Android/data/com.grant.freestreaminghub/files/followed_teams.txt"
 TEAMS_CACHE = ROOT / "followed_teams_cache.txt"
@@ -65,7 +69,7 @@ MEDIA_EXTENSIONS = (".m3u8", ".m3u", ".mpd", ".mp4", ".ts", ".m4s")
 
 def followed_teams() -> list[str]:
     """From the TV when it answers (and remember them); otherwise the last remembered list."""
-    env = dict(os.environ, ANDROID_USER_HOME=r"C:\Dev\android-user")
+    env = dict(os.environ, ANDROID_USER_HOME=ADB_HOME)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         subprocess.run([ADB, "connect", TV], env=env, capture_output=True, timeout=15, creationflags=flags)
