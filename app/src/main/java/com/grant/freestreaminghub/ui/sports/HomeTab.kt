@@ -177,21 +177,36 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
             state.loading && state.games.isEmpty() -> item(key = "loading") { Hint("Loading today's games…") }
             state.games.isEmpty() && Sports.lastFetchFailed -> item(key = "failed") { Hint("Couldn't reach the scores service. Trying again shortly.") }
         }
-        if (live.isNotEmpty()) {
-            item(key = "live") {
+        // Live games in rows: your teams first, then one row per league (the league with the game
+        // best for you first; within a row, live games best for you first, then ones starting
+        // soon with a stream). One long row was hard to get around on a busy Saturday.
+        val liveRows = run {
+            val mineLive = live.filter { it.involves(favs) }
+            buildList {
+                if (mineLive.isNotEmpty()) add("Your teams" to mineLive)
+                live.filterNot { it.involves(favs) }.groupBy { it.league }.forEach { (l, gs) -> add(l.label to gs) }
+            }
+        }
+        liveRows.forEachIndexed { rowIndex, (title, games) ->
+            item(key = "live-$title") {
+                val liveCount = games.count { it.state == GameState.Live }
+                val soon = games.size - liveCount
                 val subtitle = when {
-                    picking -> "Pick games with a ▶ stream"
-                    spotlight?.game?.state == GameState.Live -> "${live.size} more · best for you first"
-                    else -> if (live.size == 1) "1 game" else "${live.size} games"
+                    picking && rowIndex == 0 -> "Pick games with a ▶ stream"
+                    else -> listOfNotNull(
+                        liveCount.takeIf { it > 0 }?.let { "$it live" },
+                        soon.takeIf { it > 0 }?.let { "$it starting soon" },
+                    ).joinToString(" · ")
                 }
-                GameRow("Live now", subtitle, live) { g ->
+                GameRow(if (rowIndex == 0 && title == "Your teams") "Your teams · live" else title, subtitle, games) { g ->
                     GameCard(
                         g,
                         favs = favs,
                         stream = board.streamFor[g.league to g.id],
                         pickNumber = pickNumberFor(g),
                         picking = picking,
-                        showLeague = true,
+                        // A league row's title already says the league.
+                        showLeague = title == "Your teams",
                         modifier = Modifier.rememberFocus("live-${g.league}-${g.id}", focusMemory),
                     ) { onLiveCard(g) }
                 }

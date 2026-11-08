@@ -66,7 +66,10 @@ object MediaDataSources {
             // A whole request, start to end. The read timeout alone never stops a server that
             // trickles a few bytes now and then, and such a download held a player's prefetch
             // slots for good (a Multi-View box spun forever with no error, 2026-11-07).
-            .callTimeout(30, TimeUnit.SECONDS)
+            // Generous: with 3-4 streams sharing a slow server, one 6-s chunk can take well over
+            // 30 s (a 30-s limit cut those off and restarted them, and the boxes stalled every
+            // few seconds, 2026-11-07).
+            .callTimeout(120, TimeUnit.SECONDS)
             // Live CDNs often redirect between http and https.
             .followSslRedirects(true)
             .build()
@@ -122,10 +125,12 @@ object MediaDataSources {
                 if (multiView) {
                     // The buffered video lives in the app's memory. Four players at 60 s each filled
                     // it on the TV (2026-11-07: 103 of 127 MB, multi-second clean-ups, all four
-                    // boxes stuttering), so Multi-View boxes keep 15-20 s and at most 12 MB each.
+                    // boxes stuttering). With the larger memory allowance (largeHeap), each box
+                    // keeps 20-40 s, at most 24 MB; 15-20 s / 12 MB left too little cushion for
+                    // these slow servers (boxes stalled every few seconds).
                     DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(15_000, 20_000, 2_500, 5_000)
-                        .setTargetBufferBytes(12 * 1024 * 1024)
+                        .setBufferDurationsMs(20_000, 40_000, 2_500, 6_000)
+                        .setTargetBufferBytes(24 * 1024 * 1024)
                         .setPrioritizeTimeOverSizeThresholds(false)
                         .build()
                 } else {
@@ -365,8 +370,8 @@ private class ChunkPrefetcher(private val http: DataSource.Factory, private val 
         const val AHEAD = 3
         /** A playlist not read again for this long is one the player left. */
         const val STALE_LIST_MS = 30_000L
-        /** Longest wait for one chunk (the HTTP request itself gives up after 30 s). */
-        const val CHUNK_WAIT_S = 35L
+        /** Longest wait for one chunk (the HTTP request itself gives up after 120 s). */
+        const val CHUNK_WAIT_S = 125L
     }
 }
 
