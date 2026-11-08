@@ -45,6 +45,7 @@ import com.grant.freestreaminghub.data.Betting
 import com.grant.freestreaminghub.data.ForYou
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
+import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveFeedResult
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
@@ -180,14 +181,21 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         // Live games in rows: your teams first, then one row per league (the league with the game
         // best for you first; within a row, live games best for you first, then ones starting
         // soon with a stream). One long row was hard to get around on a busy Saturday.
+        // A league's playable streams that aren't one game (NFL RedZone) lead that league's row.
+        val leagueStreams = board.otherStreams.filter { it.isBroadcast }
+            .mapNotNull { e -> League.entries.firstOrNull { it.matches(e.category) }?.let { it to e } }
+            .groupBy({ it.first }, { it.second })
         val liveRows = run {
             val mineLive = live.filter { it.involves(favs) }
+            val byLeague = live.filterNot { it.involves(favs) }.groupBy { it.league }
             buildList {
-                if (mineLive.isNotEmpty()) add("Your teams" to mineLive)
-                live.filterNot { it.involves(favs) }.groupBy { it.league }.forEach { (l, gs) -> add(l.label to gs) }
+                if (mineLive.isNotEmpty()) add(Triple("Your teams", mineLive, emptyList<LiveEvent>()))
+                byLeague.forEach { (l, gs) -> add(Triple(l.label, gs, leagueStreams[l].orEmpty())) }
+                // RedZone on before any NFL game is live elsewhere on Home still gets its league row.
+                leagueStreams.filterKeys { it !in byLeague }.forEach { (l, s) -> add(Triple(l.label, emptyList<Game>(), s)) }
             }
         }
-        liveRows.forEachIndexed { rowIndex, (title, games) ->
+        liveRows.forEachIndexed { rowIndex, (title, games, streams) ->
             item(key = "live-$title") {
                 val liveCount = games.count { it.state == GameState.Live }
                 val soon = games.size - liveCount
@@ -196,9 +204,20 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                     else -> listOfNotNull(
                         liveCount.takeIf { it > 0 }?.let { "$it live" },
                         soon.takeIf { it > 0 }?.let { "$it starting soon" },
+                        streams.size.takeIf { it > 0 }?.let { if (it == 1) "1 stream" else "$it streams" },
                     ).joinToString(" · ")
                 }
-                GameRow(if (rowIndex == 0 && title == "Your teams") "Your teams · live" else title, subtitle, games) { g ->
+                GameRow(
+                    if (rowIndex == 0 && title == "Your teams") "Your teams · live" else title,
+                    subtitle,
+                    games,
+                    streams = streams,
+                    streamCard = { e ->
+                        StreamCard(e, pickNumber = if (picking) state.picked.indexOf(e.id) else null, modifier = Modifier.rememberFocus("o-${e.id}", focusMemory)) {
+                            if (picking) viewModel.togglePick(e.id) else onPlayStream(e)
+                        }
+                    },
+                ) { g ->
                     GameCard(
                         g,
                         favs = favs,
@@ -217,6 +236,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         // One row per sport ("Soccer", "Golf", "Darts"), the busiest first; catch-all
         // categories the sport couldn't be worked out for come last as "Other live streams".
         val bySport = board.otherStreams.filter { it.isBroadcast }
+            .filter { e -> League.entries.none { it.matches(e.category) } }
             .groupBy { if (SportGuess.isGeneric(it.category)) "" else it.category }
             .toList()
             .sortedWith(compareBy<Pair<String, List<LiveEvent>>>({ it.first.isEmpty() }, { -it.second.size }))

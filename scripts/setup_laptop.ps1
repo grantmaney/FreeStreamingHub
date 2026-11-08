@@ -2,7 +2,7 @@
 # that scripts/make_laptop_kit.py builds). Safe to run again: it replaces its own tasks.
 #  1. checks the two secret files Grant copied in (only that they exist; never shows them)
 #  2. installs Python 3.12 (winget) if needed, then Playwright and its Chromium browser
-#  3. creates the tasks: 2-hour sync, 10-minute game-time sync, phone trigger at sign-in
+#  3. creates the tasks: 2-hour sync, 10-minute game-time sync, weekend pre-game syncs, phone trigger at sign-in
 #  4. keeps the laptop awake while plugged in, also with the lid closed
 #  5. runs one sync, connects to the TV (it asks once to allow this laptop) and runs a
 #     game-time check, so you can see it all work
@@ -48,8 +48,8 @@ if ($LASTEXITCODE -ne 0) { Write-Host "Browser install failed (see above)." -For
 # --- Tasks ---
 $Scripts = Join-Path $Kit "scripts"
 $Me = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
-function Add-Task($Name, $Script, $Trigger, $Limit) {
-    $action = New-ScheduledTaskAction -Execute $Pythonw -Argument "`"$(Join-Path $Scripts $Script)`"" -WorkingDirectory $Kit
+function Add-Task($Name, $Script, $Trigger, $Limit, $Extra = "") {
+    $action = New-ScheduledTaskAction -Execute $Pythonw -Argument ("`"$(Join-Path $Scripts $Script)`" " + $Extra).Trim() -WorkingDirectory $Kit
     $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
         -MultipleInstances IgnoreNew -ExecutionTimeLimit $Limit
     Register-ScheduledTask -TaskName $Name -Action $action -Trigger $Trigger -Settings $s -Principal $Me -Force | Out-Null
@@ -58,6 +58,9 @@ function Add-Task($Name, $Script, $Trigger, $Limit) {
 $hour = New-TimeSpan -Hours 1
 Add-Task "HubSync feed sync" "auto_sync_feed.py" (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(30) -RepetitionInterval (New-TimeSpan -Hours 2)) $hour
 Add-Task "HubSync game-time sync" "game_time_sync.py" (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 10)) $hour
+# Weekend pre-game syncs (in season only, see weekend_sync.py): Sunday 9:40 AM (NFL), Saturday 8:40 AM (college football).
+Add-Task "HubSync Sunday NFL" "weekend_sync.py" (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 9:40AM) $hour "nfl"
+Add-Task "HubSync Saturday CFB" "weekend_sync.py" (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Saturday -At 8:40AM) $hour "cfb"
 # The phone trigger keeps a connection open all the time, so no time limit.
 Add-Task "HubSync phone trigger" "phone_trigger.py" (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME") (New-TimeSpan -Seconds 0)
 Start-ScheduledTask -TaskName "HubSync phone trigger"

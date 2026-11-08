@@ -409,13 +409,22 @@ internal fun leagueSummary(list: List<Game>, today: LocalDate): String? {
 }
 
 @Composable
-internal fun GameRow(title: String, subtitle: String?, games: List<Game>, card: @Composable (Game) -> Unit) {
+internal fun GameRow(
+    title: String,
+    subtitle: String?,
+    games: List<Game>,
+    /** Streams shown before the games (a league's streams that aren't one game, like NFL RedZone). */
+    streams: List<LiveEvent> = emptyList(),
+    streamCard: @Composable (LiveEvent) -> Unit = {},
+    card: @Composable (Game) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SectionTitle(title, Modifier.padding(start = 56.dp), subtitle = subtitle)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 56.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            items(streams, key = { "s-" + it.id }) { streamCard(it) }
             items(games, key = { it.league.name + it.id }) { card(it) }
         }
     }
