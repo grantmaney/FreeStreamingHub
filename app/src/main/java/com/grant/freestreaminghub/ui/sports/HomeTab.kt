@@ -320,7 +320,7 @@ private fun SpotlightCard(
     val g = pick.game
     val shape = RoundedCornerShape(Hub.CardRadius + 4.dp)
     val picked = pickNumber != null && pickNumber >= 0
-    val dimmed = picking && stream?.isBroadcast != true
+    val dimmed = picking && (stream?.isBroadcast != true || stream.webPage)
     val awayTint = Hub.teamMark(g.away.color, g.away.altColor)
     val homeTint = Hub.teamMark(g.home.color, g.home.altColor)
     Card(

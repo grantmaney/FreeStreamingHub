@@ -55,9 +55,9 @@ fun ScoresTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
         else dayGames.orEmpty().filter { state.league == null || it.league == state.league }
             .groupBy { it.league }.toList().sortedBy { it.first.ordinal }.map { (l, list) -> l to list.sortedWith(cardOrder) }
         source.flatMap { (league, list) ->
-            if (league == League.CFB && state.league == League.CFB) {
+            if ((league == League.CFB || league == League.CBB) && state.league == league) {
                 val (top25, rest) = list.partition { g -> g.teams.any { it.rank != null } }
-                listOf("Top 25" to top25, "FBS" to rest).filter { it.second.isNotEmpty() }
+                listOf("Top 25" to top25, (if (league == League.CFB) "FBS" else "Division I") to rest).filter { it.second.isNotEmpty() }
             } else {
                 listOf(league.label to list)
             }

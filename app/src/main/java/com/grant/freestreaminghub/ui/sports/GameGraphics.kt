@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.grant.freestreaminghub.data.Game
+import com.grant.freestreaminghub.data.League
 import com.grant.freestreaminghub.data.Situation
 import com.grant.freestreaminghub.data.Sport
 import com.grant.freestreaminghub.data.Team
@@ -254,7 +255,7 @@ internal fun ClockSituation(g: Game, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(g.detail, style = MaterialTheme.typography.displaySmall, color = Hub.Text)
         val period = when (g.league.sport) {
-            Sport.Basketball -> if (g.period > 4) "Overtime" else "Quarter ${g.period}"
+            Sport.Basketball -> if (g.league == League.CBB) { if (g.period > 2) "Overtime" else if (g.period == 1) "First half" else "Second half" } else if (g.period > 4) "Overtime" else "Quarter ${g.period}"
             Sport.Hockey -> if (g.period > 3) "Overtime" else "Period ${g.period}"
             Sport.Soccer -> if (g.period <= 1) "First half" else "Second half"
             else -> null
@@ -273,7 +274,7 @@ internal fun LineScore(g: Game, modifier: Modifier = Modifier) {
         Sport.Baseball -> 9
         Sport.Hockey -> 3
         Sport.Soccer -> 2
-        else -> 4
+        else -> if (g.league == League.CBB) 2 else 4
     }
     val cols = maxOf(minCols, g.away.periods.size, g.home.periods.size)
     if (g.away.periods.isEmpty() && g.home.periods.isEmpty()) return

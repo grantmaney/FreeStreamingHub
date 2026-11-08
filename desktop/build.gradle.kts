@@ -24,6 +24,7 @@ val platformFiles = listOf(
     "com/grant/freestreaminghub/ui/components/SoundFx.kt",
     "com/grant/freestreaminghub/ui/components/Keys.kt",
     "com/grant/freestreaminghub/ui/sports/AppLauncher.kt",
+    "com/grant/freestreaminghub/ui/sports/WebPagePlayer.kt",
     "com/grant/freestreaminghub/ui/theme/Fonts.kt",
     "com/grant/freestreaminghub/ui/theme/ThemeArt.kt",
 )

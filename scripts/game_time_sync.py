@@ -52,6 +52,7 @@ LEAGUES = {
     "basketball/nba": "",
     "hockey/nhl": "",
     "football/college-football": "groups=80",
+    "basketball/mens-college-basketball": "groups=50&limit=400",
     "basketball/wnba": "",
     "soccer/usa.1": "",
     "soccer/eng.1": "",
@@ -130,6 +131,9 @@ def live_titles() -> list[str]:
         return []
 
     def is_media(url: str) -> bool:
+        # "page|Web=1": a second-site game page the app plays in its built-in browser.
+        if "web=1" in [x.strip().lower() for x in url.partition("|")[2].split("&")]:
+            return True
         p = url.split("|")[0].split("#")[0].split("?")[0].lower()
         return p.endswith(MEDIA_EXTENSIONS) or ".m3u8/" in p or ".mpd/" in p
 

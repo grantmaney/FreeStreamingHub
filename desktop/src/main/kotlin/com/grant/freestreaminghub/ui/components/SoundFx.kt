@@ -26,7 +26,7 @@ object SoundFx {
             ThemeId.StarWars -> "starwars"
             ThemeId.Team -> when (league) {
                 League.NFL, League.CFB -> "football"
-                League.NBA, League.WNBA -> "basketball"
+                League.NBA, League.WNBA, League.CBB -> "basketball"
                 League.NHL -> "hockey"
                 League.MLB -> "baseball"
                 League.MLS, League.EPL -> "soccer"

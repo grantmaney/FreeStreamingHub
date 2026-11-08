@@ -181,7 +181,7 @@ private fun TeamBackdrop(team: TeamThemeSpec) {
         when (team.league) {
             League.NHL -> ice(palette, scratches)
             League.NFL, League.CFB -> gridiron(palette, teamColor, team.shortName)
-            League.NBA, League.WNBA -> hardwood(palette, teamColor)
+            League.NBA, League.WNBA, League.CBB -> hardwood(palette, teamColor)
             League.MLB -> diamond(palette)
             League.MLS, League.EPL -> pitch(palette)
         }

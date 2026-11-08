@@ -113,6 +113,7 @@ fun LivePlayerScreen(eventId: String, onExit: () -> Unit) {
                 onRetry = { failures = 0; recover() },
                 onExit = onExit,
             )
+            e?.webPage == true -> WebPagePlayer(e.streamUrl, e.title, onExit)
             reconnecting || e == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spinner()
                 Text("Reconnecting\u2026", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim, modifier = Modifier.padding(top = 12.dp))

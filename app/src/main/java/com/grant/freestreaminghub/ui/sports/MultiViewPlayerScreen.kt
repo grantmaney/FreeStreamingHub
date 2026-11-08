@@ -44,6 +44,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.data.BreakDetector
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.LiveFeedResult
@@ -101,7 +102,7 @@ fun MultiViewPlayerScreen(eventIds: String, onExit: () -> Unit) {
     // Look the events up from the feed's last fetch, or fetch again if the app was restarted.
     val events by produceState<List<LiveEvent>?>(null, ids) {
         if (ids.any { LiveSportsFeedRepository.find(it) == null }) LiveSportsFeedRepository.events()
-        value = ids.mapNotNull { LiveSportsFeedRepository.find(it) }.filter { it.isBroadcast }
+        value = ids.mapNotNull { LiveSportsFeedRepository.find(it) }.filter { it.isBroadcast && !it.webPage }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -126,6 +127,9 @@ private class StreamBox(event: LiveEvent, player: StreamPlayer) {
     /** The game this stream shows, kept up to date (null when it matches none). */
     var game by mutableStateOf<Game?>(null)
     val gameOver get() = game?.state == GameState.Final
+    /** Commercial-break guess from the picture (see [BreakDetector]); kept across link swaps (same channel). */
+    val detector = BreakDetector()
+    var onBreak by mutableStateOf(false)
 }
 
 /** A live stream the games panel offers, with its game when it matches one. */
@@ -236,6 +240,25 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         }
     }
 
+    // Commercial breaks: every 2 s, a tiny copy of each box's picture goes to its detector (off
+    // the main thread). Boxes that are stalled, stopped or not drawn (another box full screen) are skipped.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(BreakDetector.EVERY_MS)
+            for (b in boxes.toList()) {
+                val p = b.player
+                if (b.failed || b.buffering || !p.playing) continue
+                p.grabFrame(BreakDetector.W, BreakDetector.H) { px ->
+                    if (px == null) return@grabFrame
+                    scope.launch {
+                        val now = withContext(Dispatchers.Default) { synchronized(b.detector) { b.detector.feed(px); b.detector.onBreak } }
+                        b.onBreak = now
+                    }
+                }
+            }
+        }
+    }
+
     // Games panel actions. Removing or adding changes the layout, so full screen goes back to the grid.
     fun remove(i: Int) {
         if (boxes.size <= 1) return
@@ -322,6 +345,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             moving = moving == i,
             buffering = box.buffering,
             failed = box.failed,
+            onBreak = box.onBreak,
             game = box.game,
             canRemove = boxes.size > 1,
             enabled = !editing,
@@ -482,7 +506,7 @@ private fun GamesPanel(boxes: List<StreamBox>, active: Int, knownGames: List<Gam
             fun choice(e: LiveEvent) = gameForStream(e, games).let { g -> Choice(e, g, g?.involves(favs) == true) }
             // On screen: always listed, even when the game ended or the list dropped the link.
             val onScreen = shown.map { choice(it) }
-            onScreen + feed.filter { it.isBroadcast }
+            onScreen + feed.filter { it.isBroadcast && !it.webPage }
                 .filter { e -> shown.none { it.id == e.id || it.streamUrl == e.streamUrl } }
                 .map(::choice)
                 .filter { it.game?.state != GameState.Final }
@@ -627,6 +651,7 @@ private fun Tile(
     moving: Boolean,
     buffering: Boolean,
     failed: Boolean,
+    onBreak: Boolean,
     game: Game?,
     canRemove: Boolean,
     enabled: Boolean,
@@ -697,6 +722,19 @@ private fun Tile(
 
         // Each box's game score, small, in its top corner.
         game?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd), compact = true) }
+
+        // Commercial-break guess (step 1 of sound-follows-commercials: tags only, to check how
+        // well it guesses before anything switches by itself).
+        if (onBreak && !moving && !failed) {
+            Text(
+                "On break",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
 
         if (moving) {
             // The stream you're carrying: thick gold frame and a label.

@@ -103,7 +103,7 @@ private fun leagueLook(l: League) = when (l) {
     League.NHL -> "ice rink, stick taps"
     League.NFL -> "gridiron, ref whistle"
     League.CFB -> "gridiron, varsity letters"
-    League.NBA, League.WNBA -> "hardwood, sneaker squeaks"
+    League.NBA, League.WNBA, League.CBB -> "hardwood, sneaker squeaks"
     League.MLB -> "diamond, bat crack"
     League.MLS, League.EPL -> "pitch, whistle"
 }

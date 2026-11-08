@@ -144,14 +144,17 @@ def run_once(headless: bool, timeout_s: int) -> str:
     args = [python, "-c", HEADLESS_LAUNCHER] if headless else [python, "scripts/sync_sports_feed.py"]
     # The sync script reads its source site from SPORTS_FEED_SOURCE; it's kept private in
     # local.properties, so pass it along unless it's already set in Windows.
+    # SPORTS_FEED_SOURCE_2 (the second site, for live games the first one has paywalled) too.
     env = dict(os.environ)
-    if not env.get("SPORTS_FEED_SOURCE"):
+    for name in ("SPORTS_FEED_SOURCE", "SPORTS_FEED_SOURCE_2"):
+        if env.get(name):
+            continue
         try:
-            source = read_properties().get("SPORTS_FEED_SOURCE", "")
+            source = read_properties().get(name, "")
         except OSError:
             source = ""
         if source:
-            env["SPORTS_FEED_SOURCE"] = source
+            env[name] = source
     # The sync script's own output isn't kept: it may contain stream links.
     proc = subprocess.Popen(
         args,

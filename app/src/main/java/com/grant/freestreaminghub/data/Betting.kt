@@ -190,11 +190,11 @@ object Betting {
 
     private fun anSlug(l: League) = when (l) {
         League.NFL -> "nfl"; League.CFB -> "ncaaf"; League.MLB -> "mlb"; League.NBA -> "nba"
-        League.NHL -> "nhl"; League.WNBA -> "wnba"; League.MLS -> "mls"; League.EPL -> null
+        League.NHL -> "nhl"; League.WNBA -> "wnba"; League.MLS -> "mls"; League.CBB -> "ncaab"; League.EPL -> null
     }
     private fun coversSlug(l: League) = when (l) {
         League.NFL -> "nfl"; League.CFB -> "ncaaf"; League.MLB -> "mlb"; League.NBA -> "nba"
-        League.NHL -> "nhl"; League.WNBA -> "wnba"; else -> null
+        League.NHL -> "nhl"; League.WNBA -> "wnba"; League.CBB -> "ncaab"; else -> null
     }
     private fun cbsSlug(l: League) = when (l) {
         League.NFL -> "nfl"; League.CFB -> "college-football"; else -> null

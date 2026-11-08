@@ -64,7 +64,8 @@ object ForYou {
 
     /** Regulation periods per league (quarters, periods, innings, halves). */
     private fun periods(l: League) = when (l.sport) {
-        Sport.Football, Sport.Basketball -> 4
+        Sport.Basketball -> if (l == League.CBB) 2 else 4
+        Sport.Football -> 4
         Sport.Hockey -> 3
         Sport.Baseball -> 9
         Sport.Soccer -> 2
@@ -117,7 +118,7 @@ object ForYou {
         Sport.Baseball -> g.detail.substringBefore(" -").ifBlank { "Late" }
         Sport.Hockey -> ordinal(g.period) + " period"
         Sport.Soccer -> if (g.period >= 2) "2nd half" else "1st half"
-        else -> if (g.period > periods(g.league)) "Overtime" else ordinal(g.period) + " quarter"
+        else -> if (g.period > periods(g.league)) "Overtime" else ordinal(g.period) + if (g.league == League.CBB) " half" else " quarter"
     }
 
     private fun ordinal(n: Int) = n.toString() + when {

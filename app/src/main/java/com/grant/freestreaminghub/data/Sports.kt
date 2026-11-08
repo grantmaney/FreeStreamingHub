@@ -44,6 +44,7 @@ enum class League(
     NBA("NBA", "basketball/nba", Sport.Basketball, listOf("ESPN", "Prime Video", "Peacock", "YouTube TV")),
     NHL("NHL", "hockey/nhl", Sport.Hockey, listOf("ESPN", "YouTube TV", "HBO Max")),
     CFB("College Football", "football/college-football", Sport.Football, listOf("ESPN", "YouTube TV", "Peacock", "Paramount+"), weekly = true, boardQuery = "groups=80&limit=300", aliases = listOf("NCAAF", "CFB", "NCAA Football")),
+    CBB("College Basketball", "basketball/mens-college-basketball", Sport.Basketball, listOf("ESPN", "Peacock", "Fox One", "Paramount+"), boardQuery = "groups=50&limit=400", aliases = listOf("NCAAB", "CBB", "NCAA Basketball", "College Basketball")),
     WNBA("WNBA", "basketball/wnba", Sport.Basketball, listOf("ESPN", "Prime Video", "Peacock")),
     MLS("MLS", "soccer/usa.1", Sport.Soccer, listOf("Apple TV")),
     EPL("Premier League", "soccer/eng.1", Sport.Soccer, listOf("Peacock", "YouTube TV"), aliases = listOf("EPL", "English Premier League")),

@@ -1,7 +1,12 @@
 package com.grant.freestreaminghub.data
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -198,11 +203,20 @@ object MediaDataSources {
                 }
             },
             // Set in update (not factory) so a box re-attached after full screen gets its player back.
-            update = { it.player = exo },
-            onRelease = { it.player = null },
+            update = {
+                it.player = exo
+                (player as ExoStreamPlayer).surface = it.videoSurfaceView as? SurfaceView
+            },
+            onRelease = {
+                it.player = null
+                val p = player as ExoStreamPlayer
+                if (p.surface === it.videoSurfaceView) p.surface = null
+            },
         )
     }
 }
+
+private val MAIN = Handler(Looper.getMainLooper())
 
 /** ExoPlayer as a [StreamPlayer]. */
 @OptIn(UnstableApi::class)
@@ -246,6 +260,26 @@ private class ExoStreamPlayer(
             .apply { if (maxHeight == null) clearVideoSizeConstraints() else setMaxVideoSize(maxHeight * 16 / 9, maxHeight) }
             .setForceHighestSupportedBitrate(best)
             .build()
+    }
+
+    /** Where this player's picture is drawn right now (set by VideoSurface), for [grabFrame]. */
+    var surface: SurfaceView? = null
+    private var grabbing = false
+
+    // PixelCopy reads the video surface's current picture, scaled down to the bitmap's size.
+    override fun grabFrame(width: Int, height: Int, onFrame: (IntArray?) -> Unit) {
+        val view = surface
+        if (view == null || grabbing || !view.holder.surface.isValid || view.width == 0) return onFrame(null)
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        grabbing = true
+        runCatching {
+            PixelCopy.request(view, bmp, { result ->
+                grabbing = false
+                val px = if (result == PixelCopy.SUCCESS) IntArray(width * height).also { bmp.getPixels(it, 0, width, 0, 0, width, height) } else null
+                bmp.recycle()
+                onFrame(px)
+            }, MAIN)
+        }.onFailure { grabbing = false; bmp.recycle(); onFrame(null) }
     }
 
     override fun stats() = StreamStats(

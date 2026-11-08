@@ -284,6 +284,8 @@ class SportsViewModel : ViewModel() {
     /** Adds or removes a stream from the Multi-View picks (at most 4). */
     fun togglePick(id: String) {
         val current = _state.value.picked
+        // Web-page streams play in the built-in browser only, not in a Multi-View box.
+        if (id !in current && LiveSportsFeedRepository.find(id)?.webPage == true) return
         if (id !in current && current.size >= MediaDataSources.MAX_MULTI_VIEW) return
         _state.update { it.copy(picked = if (id in it.picked) it.picked - id else it.picked + id) }
     }
@@ -443,7 +445,7 @@ internal fun GameCard(
 ) {
     val shape = RoundedCornerShape(Hub.CardRadius)
     val picked = pickNumber != null && pickNumber >= 0
-    val dimmed = picking && stream?.isBroadcast != true
+    val dimmed = picking && (stream?.isBroadcast != true || stream.webPage)
     Card(
         onClick = {
             SoundFx.select()

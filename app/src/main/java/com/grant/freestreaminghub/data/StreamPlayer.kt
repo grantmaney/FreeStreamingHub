@@ -48,6 +48,13 @@ abstract class StreamPlayer {
 
     /** Numbers for the player's info box (0 when the player doesn't know). */
     abstract fun stats(): StreamStats
+
+    /**
+     * A tiny copy of the picture on screen, [width] x [height] ARGB pixels (for [BreakDetector]),
+     * handed to [onFrame] on the main thread; null when there's nothing to copy (not on screen, or
+     * this player can't). The desktop app's VLC player doesn't do it.
+     */
+    open fun grabFrame(width: Int, height: Int, onFrame: (IntArray?) -> Unit) = onFrame(null)
 }
 
 data class StreamStats(

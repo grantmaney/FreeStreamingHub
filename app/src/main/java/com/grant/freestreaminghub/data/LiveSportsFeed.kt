@@ -38,6 +38,12 @@ data class LiveEvent(
      * #EXTVLCOPT lines or a "link|Referer=..." suffix. Empty = the player's defaults.
      */
     val headers: Map<String, String> = emptyMap(),
+    /**
+     * True when [streamUrl] is a game page to watch in the built-in browser ("link|Web=1" in the
+     * list): the second site's games, whose player only runs inside its own page. Counts as
+     * playable ([isBroadcast]) but can't go in a Multi-View box.
+     */
+    val webPage: Boolean = false,
     /** The feed's own title before clean-up ("LIVE 72' 2 Man City 0 Liverpool"); used only to work out the sport. */
     val rawTitle: String = title,
 )
@@ -324,6 +330,8 @@ object LiveSportsFeedRepository {
     private fun event(title: String, category: String?, rawUrl: String, logo: String?, extra: Map<String, String> = emptyMap()): LiveEvent {
         // Kodi/IPTV style: "https://…/index.m3u8|Referer=https://…&User-Agent=…"
         val url = rawUrl.substringBefore('|').trim()
+        val flags = rawUrl.substringAfter('|', "").split('&').map { it.trim().lowercase() }
+        val web = "web=1" in flags
         val piped = rawUrl.substringAfter('|', "").split('&').mapNotNull { kv ->
             val k = kv.substringBefore('=').trim()
             val v = java.net.URLDecoder.decode(kv.substringAfter('=', "").trim(), "UTF-8")
@@ -339,8 +347,9 @@ object LiveSportsFeedRepository {
             category = normalizeCategory(category),
             streamUrl = url,
             logo = logo,
-            isBroadcast = isDirectMedia(url),
+            isBroadcast = web || isDirectMedia(url),
             headers = extra + piped,
+            webPage = web,
             rawTitle = title,
         )
     }

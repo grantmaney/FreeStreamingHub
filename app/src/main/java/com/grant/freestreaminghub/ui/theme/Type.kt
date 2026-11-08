@@ -13,6 +13,7 @@ fun leagueFont(league: League): FontFamily = when (league) {
     League.NFL -> Anton
     League.CFB -> Graduate
     League.NBA, League.WNBA -> BebasNeue
+    League.CBB -> Graduate
     League.NHL -> Teko
     League.MLB -> AlfaSlab
     League.MLS, League.EPL -> BarlowCondensed
