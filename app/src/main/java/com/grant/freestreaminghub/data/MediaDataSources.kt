@@ -31,6 +31,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -61,6 +63,10 @@ object MediaDataSources {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
+            // A whole request, start to end. The read timeout alone never stops a server that
+            // trickles a few bytes now and then, and such a download held a player's prefetch
+            // slots for good (a Multi-View box spun forever with no error, 2026-11-07).
+            .callTimeout(30, TimeUnit.SECONDS)
             // Live CDNs often redirect between http and https.
             .followSslRedirects(true)
             .build()
@@ -84,7 +90,7 @@ object MediaDataSources {
      * starts at the live edge. The caller owns the player and must release() it.
      */
     @OptIn(UnstableApi::class)
-    fun buildPlayer(url: String, title: String, headers: Map<String, String> = emptyMap()): StreamPlayer {
+    fun buildPlayer(url: String, title: String, headers: Map<String, String> = emptyMap(), multiView: Boolean = false): StreamPlayer {
         val context = HubApp.appContext
         // Live stream hosts refuse requests that don't look like their own web player (403), so
         // send a browser User-Agent and the stream's own site as Referer/Origin, unless the
@@ -113,10 +119,21 @@ object MediaDataSources {
             .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { PrefetchingDataSource(http.createDataSource(), prefetch) }))
             .setBandwidthMeter(bandwidthMeter(context))
             .setLoadControl(
-                DefaultLoadControl.Builder()
-                    // Buffer 30-60 s ahead when the stream allows; start after 2.5 s; after a stall, 6 s.
-                    .setBufferDurationsMs(30_000, 60_000, 2_500, 6_000)
-                    .build(),
+                if (multiView) {
+                    // The buffered video lives in the app's memory. Four players at 60 s each filled
+                    // it on the TV (2026-11-07: 103 of 127 MB, multi-second clean-ups, all four
+                    // boxes stuttering), so Multi-View boxes keep 15-20 s and at most 12 MB each.
+                    DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(15_000, 20_000, 2_500, 5_000)
+                        .setTargetBufferBytes(12 * 1024 * 1024)
+                        .setPrioritizeTimeOverSizeThresholds(false)
+                        .build()
+                } else {
+                    DefaultLoadControl.Builder()
+                        // Buffer 30-60 s ahead when the stream allows; start after 2.5 s; after a stall, 6 s.
+                        .setBufferDurationsMs(30_000, 60_000, 2_500, 6_000)
+                        .build()
+                },
             )
             .setLivePlaybackSpeedControl(
                 DefaultLivePlaybackSpeedControl.Builder().setTargetLiveOffsetIncrementOnRebufferMs(3_000).build(),
@@ -140,21 +157,23 @@ object MediaDataSources {
      * [setMultiViewFocus] lifts the cap for the box you're on. The caller must release() it.
      */
     fun buildMultiViewPlayer(e: LiveEvent): StreamPlayer =
-        buildPlayer(e.streamUrl, e.title, e.headers).apply {
+        buildPlayer(e.streamUrl, e.title, e.headers, multiView = true).apply {
             volume = 0f
             setQuality(maxHeight = 720, best = false)
         }
 
     /**
      * Makes [active] the one you hear: volume up and full resolution for it; the rest muted and
-     * back to the 720p cap. With [fullScreen] (that box fills the screen) it also plays at best
-     * quality. A negative [active] mutes all of them.
+     * capped: 720p, or 540p with 4 on screen (each box is a quarter of the screen then, and four
+     * 720p streams were too much for the TV). With [fullScreen] (that box fills the screen) it
+     * also plays at best quality. A negative [active] mutes all of them.
      */
     fun setMultiViewFocus(players: List<StreamPlayer>, active: Int, fullScreen: Boolean = false) {
+        val cap = if (players.size >= 4) 540 else 720
         players.forEachIndexed { i, p ->
             val on = i == active
             p.volume = if (on) 1f else 0f
-            p.setQuality(maxHeight = if (on) null else 720, best = on && fullScreen)
+            p.setQuality(maxHeight = if (on) null else cap, best = on && fullScreen)
         }
     }
 
@@ -246,8 +265,9 @@ private class ExoStreamPlayer(
 @OptIn(UnstableApi::class)
 private class ChunkPrefetcher(private val http: DataSource.Factory, private val meter: TransferListener) {
     private val pool = Executors.newFixedThreadPool(AHEAD + 1)
-    /** Each media playlist's chunk links, in play order. */
+    /** Each media playlist's chunk links, in play order, and when the player last read it. */
     private val lists = ConcurrentHashMap<String, List<String>>()
+    private val readAt = ConcurrentHashMap<String, Long>()
     private val chunks = ConcurrentHashMap<String, Future<ByteArray>>()
 
     fun onPlaylist(url: String, text: String) {
@@ -255,8 +275,16 @@ private class ChunkPrefetcher(private val http: DataSource.Factory, private val 
         // Resolved the way ExoPlayer's HLS parser does, so the links match its requests.
         lists[url] = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
             .map { UriUtil.resolve(url, it) }.toList()
+        val now = System.currentTimeMillis()
+        readAt[url] = now
+        // A live player re-reads the playlist it plays every few seconds. One it stopped reading
+        // is a quality it left (Multi-View changes quality as focus moves): drop it, and stop its
+        // downloads, which would otherwise keep memory and download slots busy.
+        readAt.entries.removeAll { (u, t) -> (now - t > STALE_LIST_MS).also { stale -> if (stale) lists.remove(u) } }
         // Forget chunks that have left every playlist.
-        chunks.keys.removeAll { key -> lists.values.none { key in it } }
+        chunks.entries.removeAll { (key, task) ->
+            lists.values.none { key in it }.also { gone -> if (gone) task.cancel(true) }
+        }
     }
 
     fun isChunk(url: String) = lists.values.any { url in it }
@@ -271,7 +299,18 @@ private class ChunkPrefetcher(private val http: DataSource.Factory, private val 
             list.take((i - 1).coerceAtLeast(0)).forEach { chunks.remove(it) }
         }
         return try {
-            task.get()
+            // Bounded: a chunk that isn't here by then means the player should try again (it
+            // retries a failed load, and after repeated failures Multi-View recovers the box),
+            // not wait forever behind downloads that are stuck.
+            task.get(CHUNK_WAIT_S, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            chunks.remove(url, task)
+            task.cancel(true)
+            throw IOException("chunk took over $CHUNK_WAIT_S s")
+        } catch (e: CancellationException) {
+            // Dropped with a playlist the player left; asked again, it downloads again.
+            chunks.remove(url, task)
+            throw IOException("chunk download was stopped")
         } catch (e: ExecutionException) {
             chunks.remove(url, task)   // asked again later, it downloads again
             throw e.cause as? IOException ?: IOException(e.cause)
@@ -289,7 +328,20 @@ private class ChunkPrefetcher(private val http: DataSource.Factory, private val 
         // Reports to the shared speed meter, which adds up downloads running at the same time.
         val source = http.createDataSource().apply { addTransferListener(meter) }
         try {
-            source.open(DataSpec.Builder().setUri(url).setHttpRequestHeaders(headers).build())
+            val length = source.open(DataSpec.Builder().setUri(url).setHttpRequestHeaders(headers).build())
+            // Known size (the usual case): read straight into one array of that size. A growing
+            // buffer copies a multi-MB chunk several times, and with 4 streams those copies kept
+            // the TV busy cleaning up memory.
+            if (length != C.LENGTH_UNSET.toLong() && length in 1..64L * 1024 * 1024) {
+                val bytes = ByteArray(length.toInt())
+                var at = 0
+                while (at < bytes.size) {
+                    val n = source.read(bytes, at, bytes.size - at)
+                    if (n == C.RESULT_END_OF_INPUT) break
+                    at += n
+                }
+                return if (at == bytes.size) bytes else bytes.copyOf(at)
+            }
             val out = ByteArrayOutputStream()
             val buf = ByteArray(64 * 1024)
             while (true) {
@@ -311,6 +363,10 @@ private class ChunkPrefetcher(private val http: DataSource.Factory, private val 
     companion object {
         /** Chunks downloaded ahead of the one playing next (so up to 4 at once). */
         const val AHEAD = 3
+        /** A playlist not read again for this long is one the player left. */
+        const val STALE_LIST_MS = 30_000L
+        /** Longest wait for one chunk (the HTTP request itself gives up after 30 s). */
+        const val CHUNK_WAIT_S = 35L
     }
 }
 

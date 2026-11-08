@@ -170,6 +170,9 @@ object LiveSportsFeedRepository {
     /** Looks up an event from the last fetch (the player screen uses this). */
     fun find(id: String): LiveEvent? = cached.firstOrNull { it.id == id }
 
+    /** The last downloaded list, without checking for a newer one (empty before the first). */
+    fun cachedEvents(): List<LiveEvent> = cached
+
     private suspend fun download(): String {
         gist?.let { (id, file) ->
             runCatching { return fromGistApi(id, file) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }

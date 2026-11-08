@@ -81,8 +81,10 @@ import com.grant.freestreaminghub.ui.components.Spinner
 import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 
 /**
@@ -218,11 +220,18 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         snapshotFlow { boxes.map { it.player.playing } }.collect { boxes.forEach { b -> if (b.player.playing) b.failures = 0 } }
     }
     remember { events.take(MediaDataSources.MAX_MULTI_VIEW).forEach { boxes.add(newBox(it)) }; true }
-    // Each box's game (score bug, and whether it's over): every 15 s while one is live.
+    // Each box's game (score bug, and whether it's over): every 15 s while one is live. The games
+    // panel opens with the latest of these instead of fetching every league again first.
+    var latestGames by remember { mutableStateOf<List<Game>?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
             val games = runCatching { Sports.games() }.getOrNull()
-            if (games != null) boxes.toList().forEach { it.game = gameForStream(it.event, games) }
+            if (games != null) {
+                latestGames = games
+                val shown = boxes.toList()
+                val matched = withContext(Dispatchers.Default) { shown.map { gameForStream(it.event, games) } }
+                shown.forEachIndexed { i, b -> b.game = matched[i] }
+            }
             delay(if (boxes.any { it.game?.state == GameState.Live }) 15_000 else 60_000)
         }
     }
@@ -435,7 +444,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             exit = fadeOut(tween(220)),
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
-            GamesPanel(boxes, active, onPick = { pick(it); SoundFx.select() })
+            GamesPanel(boxes, active, latestGames, onPick = { pick(it); SoundFx.select() })
         }
         AnimatedVisibility(
             visible = notice != null && !editing && moving < 0,
@@ -463,23 +472,34 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
  * were on). The streams keep playing behind it; Back closes it.
  */
 @Composable
-private fun GamesPanel(boxes: List<StreamBox>, active: Int, onPick: (Choice) -> Unit) {
+private fun GamesPanel(boxes: List<StreamBox>, active: Int, knownGames: List<Game>?, onPick: (Choice) -> Unit) {
     val choices by produceState<List<Choice>?>(null) {
-        val feed = (LiveSportsFeedRepository.events() as? LiveFeedResult.Loaded)?.events.orEmpty().filter { it.isBroadcast }
-        val games = Sports.games()
         val favs = HubApp.settings.favoriteTeams.first()
-        fun choice(e: LiveEvent) = gameForStream(e, games).let { g -> Choice(e, g, g?.involves(favs) == true) }
-        // On screen: always listed, even when the game ended or the list dropped the link.
-        val onScreen = boxes.map { choice(it.event) }
-        value = onScreen + feed
-            .filter { e -> boxes.none { it.event.id == e.id || it.event.streamUrl == e.streamUrl } }
-            .map(::choice)
-            .filter { it.game?.state != GameState.Final }
-            .sortedWith(
-                compareByDescending<Choice> { it.mine }
-                    .thenByDescending { it.game?.state == GameState.Live }
-                    .thenBy { it.game == null },
-            )
+        val shown = boxes.map { it.event }
+        // Matching streams to games is real work on a full Saturday; off the main thread, so the
+        // boxes and the remote stay responsive meanwhile.
+        suspend fun build(feed: List<LiveEvent>, games: List<Game>): List<Choice> = withContext(Dispatchers.Default) {
+            fun choice(e: LiveEvent) = gameForStream(e, games).let { g -> Choice(e, g, g?.involves(favs) == true) }
+            // On screen: always listed, even when the game ended or the list dropped the link.
+            val onScreen = shown.map { choice(it) }
+            onScreen + feed.filter { it.isBroadcast }
+                .filter { e -> shown.none { it.id == e.id || it.streamUrl == e.streamUrl } }
+                .map(::choice)
+                .filter { it.game?.state != GameState.Final }
+                .sortedWith(
+                    compareByDescending<Choice> { it.mine }
+                        .thenByDescending { it.game?.state == GameState.Live }
+                        .thenBy { it.game == null },
+                )
+        }
+        // Right away from what the screen already has (the stream list in memory, the scores from
+        // its last 15-s check); fetching every league first, with 3-4 streams downloading, took
+        // 10-15 s on the TV. Then once more with fresh data.
+        val cachedFeed = LiveSportsFeedRepository.cachedEvents()
+        if (cachedFeed.isNotEmpty() && knownGames != null) value = build(cachedFeed, knownGames)
+        val feed = (LiveSportsFeedRepository.events() as? LiveFeedResult.Loaded)?.events.orEmpty()
+        val games = knownGames ?: Sports.games()
+        value = build(feed, games)
     }
     val first = remember { FocusRequester() }
     LaunchedEffect(choices != null) { if (!choices.isNullOrEmpty()) runCatching { first.requestFocus() } }

@@ -624,9 +624,17 @@ private val notAlnum = Regex("[^a-z0-9]+")
 private fun normName(s: String): String =
     " " + s.lowercase().replace("&", " and ").replace(stateWord, "state").replace(notAlnum, " ").trim() + " "
 
-/** A team's names for matching: full ("Indiana Hoosiers"), short ("Indiana"), nickname ("Hoosiers"). */
-private fun Team.nameKeys(): Set<String> =
+/**
+ * A team's names for matching: full ("Indiana Hoosiers"), short ("Indiana"), nickname ("Hoosiers").
+ * Remembered per team: every match recomputed them for every team on the boards with regexes, and
+ * a Saturday's few hundred teams times each stream in Multi-View's games panel took 10-15 s on the
+ * TV (2026-11-07).
+ */
+private val nameKeyCache = ConcurrentHashMap<String, Set<String>>()
+
+private fun Team.nameKeys(): Set<String> = nameKeyCache.getOrPut("$name\u0000$shortName") {
     listOf(name, shortName, name.substringAfterLast(' ')).map(::normName).filter { it.trim().length >= 3 }.toSet()
+}
 
 // ---- Small helpers for reading ESPN's JSON without a schema ----
 
