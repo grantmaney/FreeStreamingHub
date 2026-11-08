@@ -94,12 +94,13 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
     val comingUpForYou = remember(board.games, favs, log, spotlight) {
         ForYou.upcoming(board.games, favs, log).filter { it != spotlight?.game }.take(2)
     }
-    // The other live games, best for you first (the spotlight's game isn't repeated).
-    val live = remember(board.live, board.streamFor, favs, log, spotlight) {
-        ForYou.orderLive(board.live, favs, log, hasStream).filter { it != spotlight?.game }
+    // The other live games, best for you first (the spotlight's game isn't repeated), then games
+    // about to start whose stream (the pre-game show) is already on, soonest first.
+    val live = remember(board.live, board.startingWithStream, board.streamFor, favs, log, spotlight) {
+        (ForYou.orderLive(board.live, favs, log, hasStream) + board.startingWithStream).filter { it != spotlight?.game }
     }
-    val laterToday = remember(board.games) {
-        board.games.filter { it.state == GameState.Upcoming && it.start?.toLocalDate() == today }.sortedBy { it.start }
+    val laterToday = remember(board.games, board.startingWithStream) {
+        board.games.filter { it.state == GameState.Upcoming && it.start?.toLocalDate() == today && it !in board.startingWithStream }.sortedBy { it.start }
     }
     // The next couple of days (the Schedule tab has the whole week).
     val comingUp = remember(board.games) {

@@ -289,6 +289,9 @@ class SportsViewModel : ViewModel() {
     }
 }
 
+/** How far ahead a game with a stream already on counts as "starting" (shown with the live games). */
+const val STARTING_SOON_MIN = 90L
+
 /** Everything the tabs show, worked out once from the shared state (see [rememberBoard]). */
 data class SportsBoard(
     /** Today's board (all leagues, or the chosen one): today, tomorrow, and football's week. */
@@ -301,6 +304,8 @@ data class SportsBoard(
     val streamFor: Map<Pair<League, String>, LiveEvent?>,
     /** Feed streams that didn't match a game. */
     val otherStreams: List<LiveEvent>,
+    /** Games not started yet whose stream is already on (pre-game shows), starting within [STARTING_SOON_MIN]. */
+    val startingWithStream: List<Game>,
     val allStreams: List<LiveEvent>,
     /** Strongest leans: football against the spread (whole week), others their best lean. */
     val topPicks: List<Pair<Game, Lean>>,
@@ -341,11 +346,21 @@ fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean,
         val finals = games.filter { it.state == GameState.Final }.map { it.league to it.id }.toSet()
         matched.filterKeys { it !in finals }
     }
-    // Everything not already on a live game's card. A stream matched to a game that isn't live
-    // (ESPN hasn't started it yet, it's tomorrow's rematch, or it's over) still plays, so it
-    // stays listed instead of disappearing.
-    val otherStreams = remember(matched, allStreams, league, games) {
-        val liveKeys = games.filter { it.state == GameState.Live }.map { it.league to it.id }.toSet()
+    // Games about to start whose stream is already playing: the source runs the pre-game show,
+    // and these used to sit in a leftover "NCAAF" row with no game card (2026-11-07, the
+    // 7:30 PM ET college games at 4:30 PT). Home shows them in Live now with their start time.
+    val startingWithStream = remember(matched, games) {
+        val soon = java.time.ZonedDateTime.now().plusMinutes(STARTING_SOON_MIN)
+        games.filter { g ->
+            g.state == GameState.Upcoming && g.start?.isBefore(soon) == true && matched[g.league to g.id]?.isBroadcast == true
+        }.sortedBy { it.start }
+    }
+    // Everything not on a game card in Live now and not for a game that's over (the source keeps
+    // finished games listed for a while; they showed as a leftover "NCAAF" row). A stream matched
+    // to a later game (tomorrow's rematch) still plays, so it stays listed instead of disappearing.
+    val otherStreams = remember(matched, allStreams, league, games, startingWithStream) {
+        val liveKeys = games.filter { it.state == GameState.Live || it.state == GameState.Final }.map { it.league to it.id }.toSet() +
+            startingWithStream.map { it.league to it.id }
         val matchedIds = matched.filterKeys { it in liveKeys }.values.mapNotNull { it?.id }.toSet()
         allStreams.filter { it.id !in matchedIds }
             .filter { e -> league == null || league.matches(e.category) }
@@ -366,7 +381,7 @@ fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean,
             if (league?.weekly == true) leans else leans.filter { (_, lean) -> lean.strength >= 0.15 }.take(12)
         }
     }
-    return SportsBoard(games, live, mine, byLeague, streamFor, otherStreams, allStreams, topPicks)
+    return SportsBoard(games, live, mine, byLeague, streamFor, otherStreams, startingWithStream, allStreams, topPicks)
 }
 
 /** Live first, then later today (soonest first), then finals (most recent first), then future days. */
