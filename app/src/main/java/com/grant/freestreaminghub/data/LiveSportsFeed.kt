@@ -119,7 +119,8 @@ object LiveSportsFeedRepository {
             val fresh = System.currentTimeMillis() - cachedAt < CACHE_MS
             if (!force && fresh) return@withLock LiveFeedResult.Loaded(cached)
             try {
-                val events = SportGuess.categorize(parse(download()))
+                // Grant (2026-11-08): never open a site's web page; only real video links count.
+                val events = SportGuess.categorize(parse(download()).filterNot { it.webPage })
                 cached = events
                 cachedAt = System.currentTimeMillis()
                 LiveFeedResult.Loaded(events)
