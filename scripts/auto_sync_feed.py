@@ -241,6 +241,52 @@ def main(timeout_s: int = SYNC_TIMEOUT_S) -> int:
         LOCK.unlink(missing_ok=True)
 
 
+KEPT_FILE = ROOT / "kept_streams.json"
+# A working link the source leaves out of one sync stays this long after it was last seen.
+KEEP_FOR_S = 3 * 3600
+MEDIA_EXTENSIONS = (".m3u8", ".mpd", ".mp4", ".ts")
+
+
+def _direct_media(line: str) -> str | None:
+    """'Category | Title' key of a line with a direct video link (not a Web=1 page), else None."""
+    parts = [p.strip() for p in line.split("|", 2)]
+    if len(parts) < 3 or line.startswith("#"):
+        return None
+    url = parts[2].split("|")[0].split("#")[0].split("?")[0].lower()
+    if not (url.endswith(MEDIA_EXTENSIONS) or ".m3u8/" in url or ".mpd/" in url):
+        return None
+    return (parts[0] + "|" + parts[1]).lower()
+
+
+def carry_over(old: str, new: str) -> tuple[str, int]:
+    """Adds back direct links from the last list that this sync didn't find (NFL RedZone drops in
+    and out of the source's index, and a busy page can miss a game), for up to KEEP_FOR_S after
+    the sync that last saw them. Returns the new content and how many lines were kept."""
+    now = time.time()
+    try:
+        kept = json.loads(KEPT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        kept = {}
+    have = {k for k in map(_direct_media, new.splitlines()) if k}
+    carried, still = [], {}
+    for line in old.splitlines():
+        key = _direct_media(line)
+        if not key or key in have:
+            continue
+        since = kept.get(line, now)
+        if now - since < KEEP_FOR_S:
+            carried.append(line)
+            still[line] = since
+            have.add(key)
+    try:
+        KEPT_FILE.write_text(json.dumps(still), encoding="utf-8")
+    except OSError:
+        pass
+    if not carried:
+        return new, 0
+    return new.rstrip("\n") + "\n" + "\n".join(carried) + "\n", len(carried)
+
+
 def sync_and_upload(timeout_s: int) -> int:
     try:
         props = read_properties()
@@ -254,6 +300,10 @@ def sync_and_upload(timeout_s: int) -> int:
         log(f"setup failed: {type(e).__name__}")
         return 1
 
+    try:
+        previous = (ROOT / file_name).read_text(encoding="utf-8")
+    except OSError:
+        previous = ""
     if "--upload-only" not in sys.argv and not run_sync(timeout_s):
         log("upload skipped: sync failed, the gist keeps the last good list")
         return 1
@@ -269,6 +319,11 @@ def sync_and_upload(timeout_s: int) -> int:
         # Don't wipe the gist with an empty list (e.g. a sync that found nothing).
         log("upload skipped: the new list is empty, the gist keeps the last good list")
         return 1
+    content, kept_count = carry_over(previous, content)
+    if kept_count:
+        list_file.write_text(content, encoding="utf-8")
+        log(f"kept {kept_count} links from the last list that this sync didn't find")
+        entries += kept_count
 
     files = {file_name: content}
     try:

@@ -25,3 +25,4 @@ __pycache__/
 /awake.log
 /wake_check_state.txt
 /phone_handled.txt
+/kept_streams.json

@@ -614,7 +614,8 @@ fun matchStreams(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, S
         found.getOrPut(game.league to game.id) { mutableListOf() } += e to both.isNotEmpty()
     }
     return found.mapValues { (_, list) ->
-        list.maxBy { (e, both) -> (if (e.isBroadcast) 2 else 0) + (if (both) 1 else 0) }.first
+        // A real video link beats a second-site web page, which beats a not-up-yet placeholder.
+        list.maxBy { (e, both) -> (if (e.isBroadcast) 2 else 0) + (if (e.isBroadcast && !e.webPage) 2 else 0) + (if (both) 1 else 0) }.first
     }
 }
 
