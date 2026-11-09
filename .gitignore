@@ -26,3 +26,4 @@ __pycache__/
 /wake_check_state.txt
 /phone_handled.txt
 /kept_streams.json
+/sync_summary.txt

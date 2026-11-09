@@ -342,6 +342,13 @@ def sync_and_upload(timeout_s: int) -> int:
         log(f"upload failed: {type(e).__name__}")
         return 1
     log(f"uploaded: {entries} lines, {len(content.encode('utf-8'))} bytes" + (f"; phone playlist: {streams} streams" if streams >= 0 else ""))
+    # Counts per sport from the sync (no titles or links), e.g. "nhl 5/6 live, 1 missed".
+    summary = ROOT / "sync_summary.txt"
+    try:
+        if summary.stat().st_mtime > time.time() - timeout_s - 60:
+            log("live games with video: " + summary.read_text(encoding="utf-8").strip()[:400])
+    except OSError:
+        pass
     return 0
 
 
