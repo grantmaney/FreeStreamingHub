@@ -221,7 +221,7 @@ def wait_for_network(limit_s: int = 90) -> bool:
             time.sleep(5)
 
 
-def main(timeout_s: int = SYNC_TIMEOUT_S) -> int:
+def main(timeout_s: int = SYNC_TIMEOUT_S, upload_only: bool = False) -> int:
     """One sync at a time: the 2-hour task and the game-time task can both call this."""
     try:
         if LOCK.exists() and time.time() - LOCK.stat().st_mtime > SYNC_TIMEOUT_S * 2 + 120:
@@ -235,7 +235,7 @@ def main(timeout_s: int = SYNC_TIMEOUT_S) -> int:
     try:
         if not wait_for_network():
             log("network not up after 90 s; trying anyway")
-        return sync_and_upload(timeout_s)
+        return sync_and_upload(timeout_s, upload_only)
     finally:
         keep_awake(False)
         LOCK.unlink(missing_ok=True)
@@ -287,7 +287,29 @@ def carry_over(old: str, new: str) -> tuple[str, int]:
     return new.rstrip("\n") + "\n" + "\n".join(carried) + "\n", len(carried)
 
 
-def sync_and_upload(timeout_s: int) -> int:
+QUICK_FILE = ROOT / "quick_links.json"
+
+
+def add_quick(content: str) -> tuple[str, int]:
+    """Adds links quick_capture.py caught (one game at a time, for followed teams) in the last 3 h,
+    unless the list already has a direct link for that game."""
+    try:
+        quick = json.loads(QUICK_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return content, 0
+    now = time.time()
+    # Caught in the last 30 min: checked to play, so it replaces the list's line for that game
+    # (2026-11-08: the list's Ducks link was an empty playlist). Older: only fills a gap.
+    fresh = {_direct_media(l) for l, t in quick.items() if now - t < 30 * 60 and _direct_media(l)}
+    lines = [l for l in content.splitlines() if _direct_media(l) not in fresh]
+    have = {k for k in map(_direct_media, lines) if k}
+    add = [l for l, t in quick.items() if now - t < KEEP_FOR_S and _direct_media(l) and _direct_media(l) not in have]
+    if not add:
+        return content, 0
+    return "\n".join(lines).rstrip("\n") + "\n" + "\n".join(add) + "\n", len(add)
+
+
+def sync_and_upload(timeout_s: int, upload_only: bool = False) -> int:
     try:
         props = read_properties()
         token = props.get("GIST_TOKEN", "")
@@ -304,7 +326,7 @@ def sync_and_upload(timeout_s: int) -> int:
         previous = (ROOT / file_name).read_text(encoding="utf-8")
     except OSError:
         previous = ""
-    if "--upload-only" not in sys.argv and not run_sync(timeout_s):
+    if not upload_only and "--upload-only" not in sys.argv and not run_sync(timeout_s):
         log("upload skipped: sync failed, the gist keeps the last good list")
         return 1
 
@@ -320,10 +342,14 @@ def sync_and_upload(timeout_s: int) -> int:
         log("upload skipped: the new list is empty, the gist keeps the last good list")
         return 1
     content, kept_count = carry_over(previous, content)
-    if kept_count:
+    content, quick_count = add_quick(content)
+    if kept_count or quick_count:
         list_file.write_text(content, encoding="utf-8")
+    if kept_count:
         log(f"kept {kept_count} links from the last list that this sync didn't find")
-        entries += kept_count
+    if quick_count:
+        log(f"added {quick_count} quick-capture links")
+    entries += kept_count + quick_count
 
     files = {file_name: content}
     try:

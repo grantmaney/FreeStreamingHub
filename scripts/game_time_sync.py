@@ -25,6 +25,7 @@ Run by hand to see what it would do:  python scripts/game_time_sync.py --check
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -163,6 +164,38 @@ def has_stream(game: dict, titles: list[str]) -> bool:
     return any(any(n in t.lower() for n in names) for t in titles)
 
 
+def quick_capture(wanted: list[list[str]], names: list[str]) -> bool:
+    """Opens just these games on the first site, alone, and uploads at once if any got a video
+    link (quick_capture.py). True if all of them did, so no full sync is needed."""
+    import json
+    import os
+    import subprocess
+    env = dict(os.environ)
+    try:
+        props = feed.read_properties()
+    except OSError:
+        props = {}
+    for name in ("SPORTS_FEED_SOURCE", "SPORTS_FEED_SOURCE_2"):
+        if not env.get(name) and props.get(name):
+            env[name] = props[name]
+    python = sys.executable.replace("pythonw.exe", "python.exe")
+    started = time.time()
+    try:
+        proc = subprocess.run([python, str(Path(__file__).with_name("quick_capture.py")), json.dumps(wanted)],
+                              cwd=feed.ROOT, env=env, capture_output=True, text=True, timeout=8 * 60,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        feed.log(f"quick capture for {', '.join(names)}: stopped after 8 min")
+        return False
+    # Its output is counts only ("quick capture: 1 of 1 games got a video link").
+    last = ([l for l in proc.stdout.splitlines() if l.startswith("quick capture:")] or ["no result"])[-1]
+    feed.log(f"quick capture for {', '.join(names)} ({time.time() - started:.0f}s): {last.removeprefix('quick capture: ')}")
+    got = re.search(r"(\d+) of \d+ games got", last)
+    if got and int(got.group(1)) > 0:
+        feed.main(upload_only=True)
+    return proc.returncode == 0
+
+
 def main() -> int:
     check_only = "--check" in sys.argv
     age = time.time() - feed.list_mtime()
@@ -179,6 +212,7 @@ def main() -> int:
     games = games_today(set(teams))
     titles = live_titles()
     waiting = []
+    wanted = []
     for g in games:
         live_link = has_stream(g, titles)
         if g["followed"]:
@@ -188,17 +222,23 @@ def main() -> int:
                 print(f"  {g['team']}: {local}, state={g['state']}, game-time window={'yes' if window else 'no'}, live link in list={'yes' if live_link else 'no'}")
             if window and not live_link:
                 waiting.append(g["team"])
+                wanted.append([n for n in g["nicknames"] if n])
         # Kicked off after the list was made (5 min slack: links appear around kickoff).
         elif g["state"] == "in" and g["start"] > made - timedelta(minutes=5) and not live_link:
             if check_only:
                 print(f"  {g['label']}: live, started after the list was made, no live link")
             waiting.append(g["label"])
+            wanted.append([n for n in g["nicknames"] if n])
     if not waiting:
         if check_only:
             print("nothing to do")
         return 0
     if check_only:
         print(f"would sync now for: {', '.join(waiting)}")
+        return 0
+    # Followed teams' games and games that just kicked off: open those alone first (seconds, and
+    # it doesn't miss like a full sync can); the full sync only for games that still have none.
+    if quick_capture(wanted, waiting):
         return 0
     if time.time() - feed.list_mtime() < MIN_GAP_S:
         return 0  # just refreshed (by this or the 2-hour task); try again next run

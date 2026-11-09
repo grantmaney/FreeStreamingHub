@@ -27,3 +27,4 @@ __pycache__/
 /phone_handled.txt
 /kept_streams.json
 /sync_summary.txt
+/quick_links.json

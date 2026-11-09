@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KIT = Path(r"C:\Dev\HubSyncKit")
 SCRIPTS = ["auto_sync_feed.py", "sync_sports_feed.py", "game_time_sync.py", "feed_to_m3u.py",
-           "phone_trigger.py", "awake_window.py", "weekend_sync.py"]
+           "phone_trigger.py", "awake_window.py", "weekend_sync.py", "quick_capture.py"]
 SETUP = ["setup_laptop.ps1", "setup_laptop.cmd"]
 ADB_FILES = ["adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll"]
 SDK_TOOLS = Path(r"C:\Dev\Android\Sdk\platform-tools")
