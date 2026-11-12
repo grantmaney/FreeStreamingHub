@@ -1,140 +1,214 @@
 package com.grant.freestreaminghub.data
 
-import kotlin.math.abs
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.sqrt
 
 /**
- * Guesses when a live stream is on a commercial break, from its picture alone (these streams
- * carry no ad markers: checked 2026-11-07, 1 of 19 had any).
+ * Guesses when a live stream is on a commercial break, from its sound and (when it's on screen)
+ * its picture. These streams carry no ad markers (checked 2026-11-07: 1 of 19 had any), and the
+ * score bug alone isn't enough: games cut to replays and other cameras without it.
  *
- * The idea: while the game is on, the network's score bug sits in the same spot for minutes
- * while everything else moves. During a break it's gone. Every [EVERY_MS] the screen hands in
- * a tiny copy of the picture ([W] x [H]); for each pixel the detector keeps a slow running
- * average and spread of its brightness, and how often it sits on an outline. Pixels that stay
- * the same (low spread, next to an outline) in the top or bottom part of the picture are the
- * "bug". [presence] = the share of them that still look as learned. When that drops to under
- * half of its usual level for about 10 s, it's a break; it's over once they're back for 4 s.
+ * Each second, the player hands in two things the TV computes with small on-device models
+ * (BreakAnalysis.kt):
+ *  - **Sound**: YAMNet's scores (Google's sound classifier, 521 kinds of sound) for the last
+ *    second. Commercials are mostly music and studio voices; games are announcers over a crowd,
+ *    skates, sneakers, whistles.
+ *  - **Picture** (only while drawn): a MobileNet "embedding", 1,024 numbers that describe what an
+ *    image looks like. Rinks, courts, fields, benches and crowds look nothing like ads.
  *
- * Things that stay on screen during breaks too (the stream site's own watermark, black bars)
- * are learned during the first break and left out after that. A "break" over 6 minutes means
- * the bug probably changed (halftime show, a new graphics package), so it starts learning again.
+ * Three scores come out, each in "log-odds" (above 0 leans break, below 0 leans game):
+ *  - sound score: the last 3 s and the 5 s before that, weighed by a model trained on labelled
+ *    broadcasts ([BreakModel.audio])
+ *  - picture score: the last 2 frames, same idea ([BreakModel.video])
+ *  - memory score: how much the current frame looks like this stream's own earlier game frames
+ *    versus its own earlier commercial frames (the main camera shot of a game repeats all night).
+ *    It fills up from moments the first two scores are sure about, after a minute.
  *
- * Not thread-safe: one detector per stream, fed one frame at a time.
+ * They're added up with set weights and fed to a two-state filter ("game" / "break") that
+ * expects a state to last: one odd second doesn't flip it, a few clear seconds do. [onBreak] is
+ * the result. With no picture (a hidden Multi-View box), it uses sound only, which is less sure.
+ *
+ * Trained and measured on 2.5 hours of real broadcasts recorded 2026-11-11 (NHL on FOX/TNT/NBC
+ * and regional networks, college football on ESPN/CBS Sports), each one tested with a model
+ * that never saw it: picture + sound muted 1.1% of game seconds and missed 4% of commercial
+ * seconds; sound only 3.3% / 15%.
+ *
+ * Pure Kotlin (no Android), so the desktop app compiles it and tests can run it. Not
+ * thread-safe: one detector per stream, fed one second at a time.
  */
-class BreakDetector(private val width: Int = W, private val height: Int = H) {
-    companion object {
-        const val W = 160
-        const val H = 90
-        const val EVERY_MS = 2_000L
+class BreakDetector(private val m: BreakModel) {
+    private val classes = m.classes.toIntArray()
+    private val nc = classes.size
+    /** Log scores of the chosen sound classes, newest last (the last 9 s). */
+    private val sound = ArrayDeque<FloatArray>()
+    private var prevPicture: FloatArray? = null
+    private val gameMemory = ArrayDeque<FloatArray>()
+    private val breakMemory = ArrayDeque<FloatArray>()
+    private var pictureSteps = 0
+    private var p = 0.5
 
-        /** Learning speed per frame: about a minute of memory at one frame every 2 s. */
-        private const val RATE = 0.03f
-        /** Frames before it guesses at all (~1 min). */
-        private const val MIN_LEARNED = 30
-        /** Fewest bug pixels to go on (out of 14,400). */
-        private const val MIN_MASK = 30
-        /** Brightness spread (0-255 scale) a bug pixel stays under. */
-        private const val STEADY = 12f
-        /** How close (brightness) a pixel must be to its learned value to count as "still there". */
-        private const val MATCH = 22f
-        private const val EDGE = 36f
-        /** Low frames in a row before it's a break (~10 s), and good frames to end one (~4 s). */
-        private const val LOW_FRAMES = 5
-        private const val HIGH_FRAMES = 2
-        /** Frames of break before starting over (~6 min). */
-        private const val MAX_BREAK_FRAMES = 180
-    }
-
-    private val n = width * height
-    private val mean = FloatArray(n)
-    private val spread2 = FloatArray(n)
-    private val edgeRate = FloatArray(n)
-    /** How often each pixel still matched during breaks: high = there in breaks too, not the bug. */
-    private val inBreaks = FloatArray(n)
-    private var learned = 0
-    /** Usual [presence] while the game is on. */
-    private var normal = 0f
-    private var lowRun = 0
-    private var highRun = 0
-    private var breakFrames = 0
-
-    /** Enough learned to guess (there's a steady bug to watch). */
-    var ready = false
+    /** Chance the stream is on a break right now, 0..1. */
+    var chance = 0.5
         private set
     var onBreak = false
         private set
-    /** Share of bug pixels that still look as learned, 0..1 (NaN while not [ready]). */
-    var presence = Float.NaN
+    /** Seconds analysed so far (sound). */
+    var steps = 0
         private set
 
-    fun reset() {
-        mean.fill(0f); spread2.fill(0f); edgeRate.fill(0f); inBreaks.fill(0f)
-        learned = 0; normal = 0f; lowRun = 0; highRun = 0; breakFrames = 0
-        ready = false; onBreak = false; presence = Float.NaN
-    }
+    /** Last scores, for testing and the debug overlay. */
+    var lastSound = 0f; private set
+    var lastPicture = 0f; private set
+    var lastMemory = 0f; private set
 
-    /** One frame, [width] x [height] ARGB pixels, row by row. */
-    fun feed(argb: IntArray) {
-        require(argb.size == n) { "frame is ${argb.size} pixels, expected $n" }
-        val l = FloatArray(n) { i ->
-            val p = argb[i]
-            (((p shr 16) and 255) * 77 + ((p shr 8) and 255) * 150 + (p and 255) * 29) / 256f
-        }
-        if (learned == 0) {
-            // Start each pixel at its first value, with a wide spread so nothing counts as steady yet.
-            for (i in 0 until n) { mean[i] = l[i]; spread2[i] = 400f }
-        }
+    /**
+     * One second: [scores] = YAMNet's 521 scores for the last 0.975 s of sound; [embedding] = the
+     * picture's MobileNet embedding now, or null when it isn't on screen. Returns [onBreak].
+     */
+    fun step(scores: FloatArray, embedding: FloatArray?): Boolean {
+        val logs = FloatArray(nc) { ln(scores[classes[it]] + 1e-3f) }
+        sound.addLast(logs)
+        while (sound.size > 9) sound.removeFirst()
+        val n = sound.size
+        // [mean over t-2..t, mean over t-8..t-3]; a window with nothing in it is all zeros.
+        val features = FloatArray(2 * nc)
+        meanInto(features, 0, (n - 3).coerceAtLeast(0), n)
+        meanInto(features, nc, (n - 9).coerceAtLeast(0), (n - 3).coerceAtLeast(0))
+        val la = m.audio.logit(features).coerceIn(-8f, 8f)
+        lastSound = la
 
-        // The bug: steady pixels next to an outline, in the top or bottom part, not there in breaks.
-        var mask = 0
-        var hit = 0
-        if (learned >= MIN_LEARNED) {
-            for (y in 2 until height - 2) {
-                if (y > height * 0.3f && y < height * 0.68f) continue
-                for (x in 2 until width - 2) {
-                    val i = y * width + x
-                    if (inBreaks[i] > 0.5f || spread2[i] > STEADY * STEADY) continue
-                    if (edgeRate[i] < 0.5f && edgeRate[i - 1] < 0.5f && edgeRate[i + 1] < 0.5f && edgeRate[i - width] < 0.5f && edgeRate[i + width] < 0.5f) continue
-                    mask++
-                    if (abs(l[i] - mean[i]) < MATCH) hit++
-                }
-            }
-        }
-        ready = mask >= MIN_MASK
-        presence = if (ready) hit.toFloat() / mask else Float.NaN
-
-        var low = false
-        if (ready) {
-            if (normal <= 0f) normal = presence
-            low = presence < maxOf(0.2f, normal * 0.5f)
-            val high = presence > normal * 0.75f
-            if (low) { lowRun++; highRun = 0 } else if (high) { highRun++; lowRun = 0 }
-            if (!onBreak && lowRun >= LOW_FRAMES) { onBreak = true; breakFrames = 0 }
-            else if (onBreak && highRun >= HIGH_FRAMES) onBreak = false
+        val lg: Double
+        val f: BreakModel.Fuse
+        if (embedding != null) {
+            val e = normalized(embedding)
+            val before = prevPicture
+            val avg = if (before == null) e else FloatArray(e.size) { (e[it] + before[it]) / 2f }
+            prevPicture = e
+            val lv = m.video.logit(avg).coerceIn(-8f, 8f)
+            lastPicture = lv
+            val kv = memoryScore(e)
+            lastMemory = kv
+            remember(e, 0.5f * la + 0.5f * lv)
+            pictureSteps++
+            f = m.fuseAv
+            lg = (f.wa * la + f.wv * lv + f.wk * kv + f.bias).coerceIn(-10.0, 10.0)
         } else {
-            onBreak = false; lowRun = 0; highRun = 0
+            prevPicture = null
+            f = m.fuseA
+            lg = (f.wa * la + f.bias).coerceIn(-10.0, 10.0)
         }
-
-        if (onBreak) {
-            // Whatever still matches now is on screen in breaks too.
-            for (i in 0 until n) inBreaks[i] = inBreaks[i] * 0.9f + (if (abs(l[i] - mean[i]) < MATCH) 0.1f else 0f)
-            if (++breakFrames > MAX_BREAK_FRAMES) reset()
-            return
-        }
-        for (i in 0 until n) inBreaks[i] *= 0.995f
-        if (low || lowRun > 0) return // maybe a break starting: don't learn from it
-
-        // Learn this frame (the game is on).
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val i = y * width + x
-                val d = l[i] - mean[i]
-                mean[i] += RATE * d
-                spread2[i] = (1 - RATE) * (spread2[i] + RATE * d * d)
-                val edge = x < width - 1 && y < height - 1 && abs(l[i + 1] - l[i]) + abs(l[i + width] - l[i]) > EDGE
-                edgeRate[i] = edgeRate[i] * (1 - RATE) + (if (edge) RATE else 0f)
-            }
-        }
-        learned++
-        if (ready) normal += 0.05f * (presence - normal)
+        // Chance of a break before this second's evidence: a break carries on with chance
+        // [stayBreak], the game with chance [stay].
+        val prior = p * f.stayBreak + (1 - p) * (1 - f.stay)
+        val lo = ln(prior / (1 - prior)) + lg
+        p = (1.0 / (1.0 + exp(-lo.coerceIn(-30.0, 30.0)))).coerceIn(1e-3, 1 - 1e-3)
+        chance = p
+        onBreak = p > 0.5
+        steps++
+        return onBreak
     }
+
+    /** Starts over (a different stream). */
+    fun reset() {
+        sound.clear(); prevPicture = null; gameMemory.clear(); breakMemory.clear()
+        pictureSteps = 0; p = 0.5; chance = 0.5; onBreak = false; steps = 0
+    }
+
+    private fun meanInto(out: FloatArray, at: Int, from: Int, to: Int) {
+        if (to <= from) return
+        for (i in from until to) {
+            val v = sound[i]
+            for (c in 0 until nc) out[at + c] += v[c]
+        }
+        val k = (to - from).toFloat()
+        for (c in 0 until nc) out[at + c] /= k
+    }
+
+    private fun memoryScore(e: FloatArray): Float {
+        val k = m.knn
+        if (pictureSteps < k.warm || gameMemory.size < 10 || breakMemory.size < 10) return 0f
+        return ((topMean(breakMemory, e, k.k) - topMean(gameMemory, e, k.k)) * k.scale).toFloat()
+    }
+
+    private fun remember(e: FloatArray, seed: Float) {
+        val k = m.knn
+        val into = when {
+            seed < -k.seed -> gameMemory
+            seed > k.seed -> breakMemory
+            else -> return
+        }
+        into.addLast(e)
+        while (into.size > k.cap) into.removeFirst()
+    }
+
+    private fun topMean(mem: ArrayDeque<FloatArray>, e: FloatArray, k: Int): Double {
+        val sims = DoubleArray(mem.size) { i -> dot(mem[i], e) }
+        sims.sort()
+        val take = minOf(k, sims.size)
+        var s = 0.0
+        for (i in sims.size - take until sims.size) s += sims[i]
+        return s / take
+    }
+
+    companion object {
+        /** YAMNet's input: 0.975 s of 16 kHz mono sound. */
+        const val SOUND_SAMPLES = 15_600
+        const val SAMPLE_RATE = 16_000
+        /** MobileNet's input: a 224 x 224 picture. */
+        const val PICTURE = 224
+
+        private val json = Json { ignoreUnknownKeys = true }
+        fun parseModel(text: String): BreakModel = json.decodeFromString(BreakModel.serializer(), text)
+
+        internal fun dot(a: FloatArray, b: FloatArray): Double {
+            var s = 0.0
+            for (i in a.indices) s += a[i] * b[i]
+            return s
+        }
+
+        internal fun normalized(e: FloatArray): FloatArray {
+            val n = sqrt(dot(e, e)).toFloat() + 1e-9f
+            return FloatArray(e.size) { e[it] / n }
+        }
+    }
+}
+
+/** The trained numbers (assets/breaks/model.json, made by the break lab's lab_final.py). */
+@Serializable
+data class BreakModel(
+    val version: Int,
+    /** Which of YAMNet's 521 sound classes the sound score uses. */
+    val classes: List<Int>,
+    val audio: Linear,
+    val video: Linear,
+    @kotlinx.serialization.SerialName("fuse_av") val fuseAv: Fuse,
+    @kotlinx.serialization.SerialName("fuse_a") val fuseA: Fuse,
+    val knn: Knn,
+) {
+    /** A logistic regression: inputs are standardized ((x - mu) / sd), then w·x + b. */
+    @Serializable
+    data class Linear(val mu: List<Float>, val sd: List<Float>, val w: List<Float>, val b: Float) {
+        private val mu_ = mu.toFloatArray()
+        private val sd_ = sd.toFloatArray()
+        private val w_ = w.toFloatArray()
+        fun logit(x: FloatArray): Float {
+            var s = b.toDouble()
+            for (i in x.indices) s += (x[i] - mu_[i]) / sd_[i] * w_[i]
+            return s.toFloat()
+        }
+    }
+
+    /**
+     * How the scores add up, and how sticky the filter is: [stay] = chance the game carries on
+     * another second, [stayBreak] = the same for a break (lower = quicker to give the sound back).
+     */
+    @Serializable
+    data class Fuse(val wa: Double, val wv: Double, val wk: Double, val bias: Double, val stay: Double, val stayBreak: Double = stay)
+
+    /** The per-stream memory: [k] nearest frames, starts after [warm] seconds of picture, keeps [cap] of each. */
+    @Serializable
+    data class Knn(val k: Int, val warm: Int, val cap: Int, val seed: Float, val scale: Float)
 }

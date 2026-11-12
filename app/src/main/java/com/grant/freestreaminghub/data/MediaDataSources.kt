@@ -17,6 +17,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.UriUtil
@@ -26,7 +27,10 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -123,7 +127,17 @@ object MediaDataSources {
                 MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(30_000).setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1f).build(),
             )
             .build()
-        val exo = ExoPlayer.Builder(context)
+        // A listener in the audio chain keeps the last second of sound for break detection.
+        val tap = SoundTap()
+        val renderers = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(tap))
+                    .build()
+        }
+        val exo = ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { PrefetchingDataSource(http.createDataSource(), prefetch) }))
             .setBandwidthMeter(bandwidthMeter(context))
             .setLoadControl(
@@ -149,7 +163,7 @@ object MediaDataSources {
                 DefaultLivePlaybackSpeedControl.Builder().setTargetLiveOffsetIncrementOnRebufferMs(3_000).build(),
             )
             .build()
-        return ExoStreamPlayer(exo, bandwidthMeter(context), onRelease = prefetch::close).apply {
+        return ExoStreamPlayer(exo, bandwidthMeter(context), tap, onRelease = prefetch::close).apply {
             exo.setMediaItem(media)
             exo.prepare()
             exo.playWhenReady = true
@@ -176,13 +190,14 @@ object MediaDataSources {
      * Makes [active] the one you hear: volume up and full resolution for it; the rest muted and
      * capped: 720p, or 540p with 4 on screen (each box is a quarter of the screen then, and four
      * 720p streams were too much for the TV). With [fullScreen] (that box fills the screen) it
-     * also plays at best quality. A negative [active] mutes all of them.
+     * also plays at best quality. A negative [active] mutes all of them. [sound] is the box you
+     * hear when that isn't [active] (a commercial on yours); -1 = none (full screen during a break).
      */
-    fun setMultiViewFocus(players: List<StreamPlayer>, active: Int, fullScreen: Boolean = false) {
+    fun setMultiViewFocus(players: List<StreamPlayer>, active: Int, fullScreen: Boolean = false, sound: Int = active) {
         val cap = if (players.size >= 4) 540 else 720
         players.forEachIndexed { i, p ->
             val on = i == active
-            p.volume = if (on) 1f else 0f
+            p.volume = if (i == sound) 1f else 0f
             p.setQuality(maxHeight = if (on) null else cap, best = on && fullScreen)
         }
     }
@@ -223,6 +238,7 @@ private val MAIN = Handler(Looper.getMainLooper())
 private class ExoStreamPlayer(
     val exo: ExoPlayer,
     private val meter: DefaultBandwidthMeter,
+    private val tap: SoundTap,
     private val onRelease: () -> Unit,
 ) : StreamPlayer() {
     init {
@@ -247,9 +263,67 @@ private class ExoStreamPlayer(
     override fun goLive() { exo.seekToDefaultPosition(); exo.play() }
     override fun retry() { exo.seekToDefaultPosition(); exo.prepare(); exo.play() }
     override fun release() {
+        released = true
+        MAIN.removeCallbacks(tick)
         exo.release()
         onRelease()
     }
+
+    // ---- Commercial-break detection: once a second, the last second of sound (and the picture,
+    // while it's drawn) go through the models on BreakAnalysis's thread, then into the detector.
+    private var released = false
+    private var detector: BreakDetector? = null
+    private var busy = false
+
+    override var detectBreaks: Boolean = false
+        set(on) {
+            if (field == on) return
+            field = on
+            MAIN.removeCallbacks(tick)
+            if (on) MAIN.postDelayed(tick, 1_000) else { onBreak = false; breakChance = 0f }
+        }
+
+    private val tick: Runnable = object : Runnable {
+        override fun run() {
+            if (released || !detectBreaks) return
+            MAIN.postDelayed(this, 1_000)
+            // Paused or stalled: nothing new to hear; skip (the detector keeps its state).
+            if (busy || !exo.isPlaying) return
+            val sound = tap.lastSecond(minFresh = 12_000) ?: return
+            busy = true
+            grabPicture { px -> analyse(sound, px) }
+        }
+    }
+
+    private fun analyse(sound: FloatArray, picture: IntArray?) {
+        runCatching {
+            BreakAnalysis.thread.execute {
+                val result = runCatching {
+                    val d = detector ?: BreakDetector(BreakAnalysis.model).also { detector = it }
+                    val scores = BreakAnalysis.soundScores(sound)
+                    val embedding = picture?.let { BreakAnalysis.pictureEmbedding(it) }
+                    d.step(scores, embedding)
+                    BreakLog.Step(d.chance.toFloat(), d.lastSound, if (embedding != null) d.lastPicture else null, d.lastMemory)
+                }
+                MAIN.post {
+                    busy = false
+                    val step = result.getOrNull() ?: return@post
+                    if (released || !detectBreaks) return@post
+                    breakChance = step.chance
+                    onBreak = step.chance > 0.5f
+                    BreakLog.record(System.identityHashCode(this), clockTimeMs(), step)
+                }
+            }
+        }.onFailure { busy = false }
+    }
+
+    /** The broadcast's own clock at the frame on screen (from #EXT-X-PROGRAM-DATE-TIME), or -1. */
+    private fun clockTimeMs(): Long = runCatching {
+        val tl = exo.currentTimeline
+        if (tl.isEmpty) return@runCatching -1L
+        val w = tl.getWindow(exo.currentMediaItemIndex, Timeline.Window())
+        if (w.windowStartTimeMs == C.TIME_UNSET) -1L else w.windowStartTimeMs + exo.currentPosition
+    }.getOrDefault(-1L)
 
     override var volume: Float
         get() = exo.volume
@@ -262,14 +336,17 @@ private class ExoStreamPlayer(
             .build()
     }
 
-    /** Where this player's picture is drawn right now (set by VideoSurface), for [grabFrame]. */
+    /** Where this player's picture is drawn right now (set by VideoSurface), for the break detector. */
     var surface: SurfaceView? = null
     private var grabbing = false
 
-    // PixelCopy reads the video surface's current picture, scaled down to the bitmap's size.
-    override fun grabFrame(width: Int, height: Int, onFrame: (IntArray?) -> Unit) {
+    // PixelCopy reads the video surface's current picture, scaled down to 224 x 224 (MobileNet's
+    // input). Null when it isn't on screen (a Multi-View box hidden behind a full-screen one).
+    private fun grabPicture(onFrame: (IntArray?) -> Unit) {
+        val width = BreakDetector.PICTURE
+        val height = BreakDetector.PICTURE
         val view = surface
-        if (view == null || grabbing || !view.holder.surface.isValid || view.width == 0) return onFrame(null)
+        if (view == null || grabbing || !view.holder.surface.isValid || view.width == 0 || !view.isShown) return onFrame(null)
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         grabbing = true
         runCatching {

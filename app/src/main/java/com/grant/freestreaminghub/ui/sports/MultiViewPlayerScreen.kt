@@ -44,7 +44,7 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import com.grant.freestreaminghub.HubApp
-import com.grant.freestreaminghub.data.BreakDetector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.GameState
 import com.grant.freestreaminghub.data.LiveFeedResult
@@ -127,9 +127,11 @@ private class StreamBox(event: LiveEvent, player: StreamPlayer) {
     /** The game this stream shows, kept up to date (null when it matches none). */
     var game by mutableStateOf<Game?>(null)
     val gameOver get() = game?.state == GameState.Final
-    /** Commercial-break guess from the picture (see [BreakDetector]); kept across link swaps (same channel). */
-    val detector = BreakDetector()
-    var onBreak by mutableStateOf(false)
+    /** On a commercial break (the player's own detector, see BreakDetector). */
+    val onBreak get() = player.onBreak
+    /** Something you'd want to hear: playing, and not on a break. */
+    val watchable get() = !failed && !buffering && player.playing && !player.onBreak
+    val name get() = game?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: event.title
 }
 
 /** A live stream the games panel offers, with its game when it matches one. */
@@ -176,8 +178,9 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         SoundFx.select()
     }
 
-    // The box you're on gets sound and full resolution (and best quality when it fills the screen).
-    fun applyFocus() = MediaDataSources.setMultiViewFocus(boxes.map { it.player }, active, fullScreen = expanded >= 0)
+    // The box you're on gets full resolution (and best quality when it fills the screen); the box
+    // you hear ([sound], see the commercial-break part below) gets the sound.
+    lateinit var applyFocus: () -> Unit
 
     // Recovery for one box: look up the newest link for its game and swap in a new player
     // (the other boxes keep playing); with no newer link, retry the same one. After 3 failures
@@ -240,24 +243,50 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         }
     }
 
-    // Commercial breaks: every 2 s, a tiny copy of each box's picture goes to its detector (off
-    // the main thread). Boxes that are stalled, stopped or not drawn (another box full screen) are skipped.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(BreakDetector.EVERY_MS)
-            for (b in boxes.toList()) {
-                val p = b.player
-                if (b.failed || b.buffering || !p.playing) continue
-                p.grabFrame(BreakDetector.W, BreakDetector.H) { px ->
-                    if (px == null) return@grabFrame
-                    scope.launch {
-                        val now = withContext(Dispatchers.Default) { synchronized(b.detector) { b.detector.feed(px); b.detector.onBreak } }
-                        b.onBreak = now
+    // Commercial breaks. Every player checks its own sound (and picture while drawn) each second
+    // (BreakDetector); boxes show "On break". With "sound follows the game" on, when the box you
+    // chose goes to a break you hear another box that's on (your teams first), and your box again
+    // as soon as its game is back. Moving to a box yourself always wins: you hear that box, break
+    // or not, until its break ends. Full screen works like the single player: quiet during breaks.
+    val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(null)
+    val follow = prefs?.soundFollowsGame ?: false
+    val muteFull = prefs?.muteCommercials ?: false
+    val favs by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
+    val detect = follow || muteFull
+    LaunchedEffect(detect, boxes.map { it.player }) { boxes.forEach { it.player.detectBreaks = detect } }
+    // The box you hear (normally [active]).
+    var sound by remember { mutableIntStateOf(0) }
+    // You moved onto a box that was on a break: keep hearing it until that break ends.
+    var chosenDuringBreak by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(active) { chosenDuringBreak = if (boxes.getOrNull(active)?.onBreak == true) active else -1 }
+    LaunchedEffect(follow, favs) {
+        var lastHome = -1
+        snapshotFlow { Triple(active, expanded, boxes.map { Triple(it.onBreak, it.watchable, it.game) }) }.collect { (home, full, _) ->
+            val homeBox = boxes.getOrNull(home) ?: return@collect
+            val sameHome = home == lastHome
+            lastHome = home
+            if (chosenDuringBreak == home && !homeBox.onBreak) chosenDuringBreak = -1
+            val target = when {
+                full >= 0 || !follow || !homeBox.onBreak || chosenDuringBreak == home -> home
+                else -> {
+                    val others = boxes.indices.filter { it != home && boxes[it].watchable }
+                    when {
+                        others.isEmpty() -> home // everything's on a break: stay
+                        sound in others -> sound // already on a good one: no hopping around
+                        else -> others.firstOrNull { boxes[it].game?.involves(favs) == true } ?: others.first()
                     }
                 }
             }
+            if (target != sound) {
+                val from = boxes.getOrNull(sound)
+                if (target != home) notice = "Commercial on ${homeBox.name}: you're hearing ${boxes[target].name}"
+                else if (sameHome && from != null && sound != home && !homeBox.onBreak) notice = "${homeBox.name} is back"
+                sound = target
+            }
         }
     }
+    // Full screen during a break: quiet, like the single player.
+    val quiet = expanded >= 0 && muteFull && boxes.getOrNull(expanded)?.onBreak == true
 
     // Games panel actions. Removing or adding changes the layout, so full screen goes back to the grid.
     fun remove(i: Int) {
@@ -314,9 +343,15 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
         }
     }
 
-    // Sound and quality follow focus, and are set again whenever a box's player changes.
+    // Sound and quality follow focus (and breaks), and are set again whenever a box's player changes.
+    applyFocus = {
+        MediaDataSources.setMultiViewFocus(
+            boxes.map { it.player }, active, fullScreen = expanded >= 0,
+            sound = if (quiet) -1 else sound.coerceIn(0, (boxes.size - 1).coerceAtLeast(0)),
+        )
+    }
     val players = boxes.map { it.player }
-    LaunchedEffect(active, expanded, players) { applyFocus() }
+    LaunchedEffect(active, expanded, players, sound, quiet) { applyFocus() }
     // Put focus back on the right box whenever the layout changes (start, full screen, panel closed).
     LaunchedEffect(expanded, editing, boxes.size) { if (!editing) runCatching { focus[active].requestFocus() } }
     LaunchedEffect(Unit) {
@@ -345,7 +380,9 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             moving = moving == i,
             buffering = box.buffering,
             failed = box.failed,
-            onBreak = box.onBreak,
+            onBreak = box.onBreak && detect,
+            heard = sound == i && !quiet && boxes.size > 1,
+            quiet = quiet && expanded == i,
             game = box.game,
             canRemove = boxes.size > 1,
             enabled = !editing,
@@ -652,6 +689,10 @@ private fun Tile(
     buffering: Boolean,
     failed: Boolean,
     onBreak: Boolean,
+    /** This box's sound is the one playing. */
+    heard: Boolean,
+    /** Full screen and on a break: muted. */
+    quiet: Boolean,
     game: Game?,
     canRemove: Boolean,
     enabled: Boolean,
@@ -723,17 +764,27 @@ private fun Tile(
         // Each box's game score, small, in its top corner.
         game?.let { g -> ScoreBug(g, Modifier.align(Alignment.TopEnd), compact = true) }
 
-        // Commercial-break guess (step 1 of sound-follows-commercials: tags only, to check how
-        // well it guesses before anything switches by itself).
-        if (onBreak && !moving && !failed) {
-            Text(
-                "On break",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(50))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+        // Commercial break, and where the sound is: "On break" on a box that's on one; a sound tag
+        // on the box you hear when it isn't the one you're on (sound moved during your box's break).
+        if (!moving && !failed && (onBreak || (heard && !focused))) {
+            Row(Modifier.align(Alignment.TopStart).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onBreak) {
+                    Text(
+                        if (quiet) "Commercial · sound off" else "On break",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                if (heard && !focused) {
+                    Text(
+                        "♪ Sound",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Hub.Ink,
+                        modifier = Modifier.background(Hub.Gold, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
         }
 
         if (moving) {

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets the break lab's replay server on the PC (10.0.2.2 from the emulator)
+     serve recorded games over plain http. Release builds keep Android's https-only default. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:networkSecurityConfig="@xml/lab_network"
+        tools:ignore="UnusedAttribute" />
+</manifest>

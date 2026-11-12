@@ -13,6 +13,8 @@ object Keys {
     const val BACK = "Esc"
     /** Move around. */
     const val ARROWS = "click"
+    /** Full-screen stream during a commercial: sound on/off for this break. */
+    const val DOWN = "Down arrow"
     /** Multi-View: open the games panel. */
     const val GAMES = "G for games"
 }

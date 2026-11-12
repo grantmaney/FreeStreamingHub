@@ -14,6 +14,8 @@ object Keys {
     const val BACK = "Back"
     /** Move around. */
     const val ARROWS = "arrows"
+    /** Full-screen stream during a commercial: sound on/off for this break. */
+    const val DOWN = "Down"
     /** Multi-View: open the games panel. */
     const val GAMES = "Up for games"
 }

@@ -1,89 +1,69 @@
 package com.grant.freestreaminghub.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
-import kotlin.random.Random
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-/**
- * Made-up frames: changing "camera shots" (a smooth pattern that moves every few frames, plus
- * noise), a score bug bar at the bottom while the game is on, and the stream site's watermark in
- * the top corner all the time (in breaks too).
- */
 class BreakDetectorTest {
-    private val w = BreakDetector.W
-    private val h = BreakDetector.H
-    private val rnd = Random(7)
+    private val model = BreakDetector.parseModel(File("src/main/assets/breaks/model.json").readText())
 
-    private fun gray(v: Int): Int { val c = v.coerceIn(0, 255); return (0xFF shl 24) or (c shl 16) or (c shl 8) or c }
+    /** Made-up second: high "Music" (class 132) for a commercial, high "Speech" (0) + crowd-ish classes for game. */
+    private fun scores(commercial: Boolean) = FloatArray(521).also {
+        if (commercial) { it[132] = 0.9f; it[0] = 0.2f } else { it[0] = 0.85f; it[459] = 0.1f }
+    }
 
-    private fun frame(shot: Int, bug: Boolean, watermark: Boolean = true): IntArray {
-        val shotRnd = Random(shot)
-        val fx = shotRnd.nextDouble(0.02, 0.2)
-        val fy = shotRnd.nextDouble(0.02, 0.2)
-        val base = shotRnd.nextInt(40, 200)
-        return IntArray(w * h) { i ->
-            val x = i % w
-            val y = i / w
-            var v = base + (60 * kotlin.math.sin(x * fx + y * fy + shot)).toInt() + rnd.nextInt(-6, 7)
-            // Score bug: a dark bar with light "text" stripes along the bottom.
-            if (bug && y in 74..82 && x in 20..110) v = if ((x / 3) % 2 == 0 && y in 76..80) 230 else 30
-            // Watermark: small checker in the top right, always there.
-            if (watermark && y in 4..10 && x in 130..150) v = if ((x + y) % 4 < 2) 240 else 20
-            gray(v)
+    @Test
+    fun soundOnly_followsMusicVersusSpeech() {
+        val d = BreakDetector(model)
+        repeat(40) { d.step(scores(commercial = false), null) }
+        assertFalse("speech over a crowd is the game", d.onBreak)
+        var turned = -1
+        for (s in 1..40) {
+            d.step(scores(commercial = true), null)
+            if (d.onBreak && turned < 0) turned = s
         }
-    }
-
-    /** Feeds [frames] frames, a new shot every 3 frames, starting at shot [from]. */
-    private fun BreakDetector.play(frames: Int, bug: Boolean, from: Int): Int {
-        var shot = from
-        repeat(frames) { k -> if (k % 3 == 0) shot++; feed(frame(shot, bug)) }
-        return shot
+        assertTrue("a run of music is a break", d.onBreak)
+        assertTrue("it shouldn't take more than ~20 s", turned in 1..20)
+        repeat(30) { d.step(scores(commercial = false), null) }
+        assertFalse("and the game comes back", d.onBreak)
     }
 
     @Test
-    fun learnsTheBugThenSeesTheBreakAndTheReturn() {
-        val d = BreakDetector()
-        var shot = d.play(60, bug = true, from = 0)
-        assertTrue("should have learned the bug after 2 min", d.ready)
-        assertFalse(d.onBreak)
-
-        // A few seconds without it (a replay): not a break yet.
-        shot = d.play(3, bug = false, from = shot)
-        assertFalse("3 frames (6 s) is too short for a break", d.onBreak)
-        shot = d.play(3, bug = true, from = shot)
-        assertFalse(d.onBreak)
-
-        // The break: bug gone for good.
-        shot = d.play(8, bug = false, from = shot)
-        assertTrue("16 s without the bug is a break", d.onBreak)
-        shot = d.play(40, bug = false, from = shot)
-        assertTrue("still on break after 1.5 min", d.onBreak)
-
-        // Back to the game.
-        shot = d.play(3, bug = true, from = shot)
-        assertFalse("bug back for 6 s ends the break", d.onBreak)
-
-        // Second break, now with the watermark learned as "not the bug".
-        shot = d.play(30, bug = true, from = shot)
-        d.play(8, bug = false, from = shot)
-        assertTrue(d.onBreak)
-    }
-
-    @Test
-    fun noGuessWithoutASteadyBug() {
-        val d = BreakDetector()
-        var shot = 0
-        repeat(80) { k -> if (k % 3 == 0) shot++; d.feed(frame(shot, bug = false, watermark = false)) }
-        assertFalse(d.ready)
+    fun oneOddSecond_doesNotFlip() {
+        val d = BreakDetector(model)
+        repeat(60) { d.step(scores(commercial = false), null) }
+        d.step(scores(commercial = true), null)
         assertFalse(d.onBreak)
     }
 
+    /**
+     * Same answers as the break lab's Python twin (lab_sim.py) on real recorded seconds: YAMNet
+     * scores and MobileNet embeddings from a broadcast, with and without pictures. The file lives
+     * outside the repo (it's big); the test is skipped when it isn't there.
+     */
     @Test
-    fun startsOverAfterAVeryLongBreak() {
-        val d = BreakDetector()
-        val shot = d.play(60, bug = true, from = 0)
-        d.play(200, bug = false, from = shot)
-        assertFalse("a 6+ minute 'break' resets instead of staying on", d.onBreak)
+    fun matchesTheLabOnRecordedSeconds() {
+        val f = File(System.getenv("BREAK_GOLDEN") ?: "C:/Dev/breaklab/golden.bin")
+        assumeTrue("golden file not present", f.exists())
+        val buf = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        val n = buf.int
+        val d = BreakDetector(model)
+        var worst = 0.0
+        var flips = 0
+        repeat(n) {
+            val s = FloatArray(521) { buf.float }
+            val e = FloatArray(1024) { buf.float }
+            val expected = buf.float.toDouble()
+            d.step(s, if (e[0].isNaN()) null else e)
+            worst = maxOf(worst, kotlin.math.abs(d.chance - expected))
+            if ((d.chance > 0.5) != (expected > 0.5)) flips++
+        }
+        assertEquals("seconds where the app and the lab disagree", 0, flips)
+        assertTrue("largest difference in chance: $worst", worst < 1e-3)
     }
 }

@@ -73,11 +73,15 @@ object MediaDataSources {
             setQuality(maxHeight = 720, best = false)
         }
 
-    /** Makes [active] the one you hear; the rest are muted. A negative [active] mutes all of them. */
-    fun setMultiViewFocus(players: List<StreamPlayer>, active: Int, fullScreen: Boolean = false) {
+    /**
+     * Makes [active] the one you hear; the rest are muted. A negative [active] mutes all of them.
+     * [sound] is the box you hear when that isn't [active] (same API as the TV app; the desktop
+     * app doesn't detect commercial breaks, so it's always [active] here).
+     */
+    fun setMultiViewFocus(players: List<StreamPlayer>, active: Int, fullScreen: Boolean = false, sound: Int = active) {
         players.forEachIndexed { i, p ->
             val on = i == active
-            p.volume = if (on) 1f else 0f
+            p.volume = if (i == sound) 1f else 0f
             p.setQuality(maxHeight = if (on) null else 720, best = on && fullScreen)
         }
     }

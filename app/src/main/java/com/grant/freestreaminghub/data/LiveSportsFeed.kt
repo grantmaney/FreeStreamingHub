@@ -72,6 +72,12 @@ sealed interface LiveFeedResult {
  */
 object LiveSportsFeedRepository {
     private val feedUrl: String = BuildConfig.SPORTS_STREAM_FEED_URL
+
+    /**
+     * Test builds only: extra "Category | Title | URL" lines added to the list (recorded games the
+     * break lab replays as if live). The TV's debug build reads them from a file; null = none.
+     */
+    var testStreams: () -> String? = { null }
     val isConfigured: Boolean get() = feedUrl.isNotBlank()
 
     private val client by lazy {
@@ -120,7 +126,8 @@ object LiveSportsFeedRepository {
             if (!force && fresh) return@withLock LiveFeedResult.Loaded(cached)
             try {
                 // Grant (2026-11-08): never open a site's web page; only real video links count.
-                val events = SportGuess.categorize(parse(download()).filterNot { it.webPage })
+                val text = download() + (runCatching { testStreams() }.getOrNull()?.let { "\n" + it } ?: "")
+                val events = SportGuess.categorize(parse(text).filterNot { it.webPage })
                 cached = events
                 cachedAt = System.currentTimeMillis()
                 LiveFeedResult.Loaded(events)

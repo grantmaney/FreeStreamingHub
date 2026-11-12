@@ -50,11 +50,19 @@ abstract class StreamPlayer {
     abstract fun stats(): StreamStats
 
     /**
-     * A tiny copy of the picture on screen, [width] x [height] ARGB pixels (for [BreakDetector]),
-     * handed to [onFrame] on the main thread; null when there's nothing to copy (not on screen, or
-     * this player can't). The desktop app's VLC player doesn't do it.
+     * Commercial-break detection ([BreakDetector]): set true to have this player analyse its sound
+     * (and picture, while on screen) every second. The TV's players do it; the desktop app's VLC
+     * player doesn't, so there [onBreak] stays false.
      */
-    open fun grabFrame(width: Int, height: Int, onFrame: (IntArray?) -> Unit) = onFrame(null)
+    open var detectBreaks: Boolean = false
+
+    /** The stream looks like it's on a commercial break (or a studio show) right now. */
+    var onBreak by mutableStateOf(false)
+        protected set
+
+    /** How sure, 0..1 (for the debug readout). */
+    var breakChance by mutableStateOf(0f)
+        protected set
 }
 
 data class StreamStats(

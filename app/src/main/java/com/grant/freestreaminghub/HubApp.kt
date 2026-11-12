@@ -42,6 +42,13 @@ class HubApp : Application() {
                 }
             }
         }
+        // Debug builds: recorded games the break lab replays as live streams, from
+        // files/test_streams.txt in the same folder (nothing there = nothing added).
+        if (BuildConfig.DEBUG) {
+            com.grant.freestreaminghub.data.LiveSportsFeedRepository.testStreams = {
+                getExternalFilesDir(null)?.let { File(it, "test_streams.txt") }?.takeIf { it.exists() }?.readText()
+            }
+        }
     }
 
     companion object {

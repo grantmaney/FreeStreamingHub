@@ -46,6 +46,8 @@ fun DisplaySettings(prefs: AppPrefs, onChange: ((AppPrefs) -> AppPrefs) -> Unit,
         SettingRow("Display size", "How big text and cards are on the TV", value = prefs.displaySize.label) { onChange { it.copy(displaySize = it.displaySize.next()) } }
         SettingRow("Betting lines & picks", "Odds, leans and expert picks (Picks tab, Top picks, game pages)", on = prefs.showBetting) { onChange { it.copy(showBetting = !it.showBetting) } }
         SettingRow("UI sounds", "Soft clicks as you move and select", on = prefs.uiSounds) { onChange { it.copy(uiSounds = !it.uiSounds) } }
+        SettingRow("Mute commercials", "A full-screen stream goes quiet during breaks and comes back with the game", on = prefs.muteCommercials) { onChange { it.copy(muteCommercials = !it.muteCommercials) } }
+        SettingRow("Multi-View: sound follows the game", "When the game you hear goes to a break, you hear one that's on, then go back", on = prefs.soundFollowsGame) { onChange { it.copy(soundFollowsGame = !it.soundFollowsGame) } }
     }
 }
 

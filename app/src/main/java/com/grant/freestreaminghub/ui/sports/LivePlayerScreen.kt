@@ -48,9 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.grant.freestreaminghub.HubApp
 import com.grant.freestreaminghub.data.LiveEvent
 import com.grant.freestreaminghub.data.LiveSportsFeedRepository
 import com.grant.freestreaminghub.data.MediaDataSources
@@ -186,6 +188,17 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
         }
     }
 
+    // Commercial breaks: the player listens (and looks) every second; during a break the sound
+    // fades out, and back in when the game returns. Down gives you sound for the rest of this break.
+    val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(null)
+    val muteBreaks = prefs?.muteCommercials ?: false
+    LaunchedEffect(player, muteBreaks) { player.detectBreaks = muteBreaks }
+    val onBreak = muteBreaks && player.onBreak
+    var soundThisBreak by remember { mutableStateOf(false) }
+    LaunchedEffect(onBreak) { if (!onBreak) soundThisBreak = false }
+    val muted = onBreak && !soundThisBreak
+    LaunchedEffect(player, muted) { fadeVolume(player, if (muted) 0f else 1f) }
+
     // Pause, or rejoin live (resuming a live broadcast goes back to live, not to where it was paused).
     val togglePause = {
         if (player.playing) player.pause() else player.goLive()
@@ -214,6 +227,12 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
             .onPreviewKeyEvent { e ->
                 // Back (Esc on a keyboard) is for the BackHandlers below.
                 if (e.type != KeyEventType.KeyDown || e.key == Key.Back || e.key == Key.Escape) return@onPreviewKeyEvent false
+                // Down during a break: sound back on (or off again) until the game returns.
+                if (e.key == Key.DirectionDown && onBreak) {
+                    soundThisBreak = !soundThisBreak
+                    SoundFx.select()
+                    return@onPreviewKeyEvent true
+                }
                 lastInteraction = System.currentTimeMillis()
                 controlsVisible = true
                 val toggle = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.MediaPlayPause || e.key == Key.Spacebar
@@ -235,6 +254,16 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
         MediaDataSources.VideoSurface(player, Modifier.fillMaxSize())
 
         if (buffering) Spinner(Modifier.align(Alignment.Center))
+
+        // Stays up for the whole break (the title bar hides), so it's clear the quiet is on purpose.
+        AnimatedVisibility(
+            visible = onBreak && playing,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(500)),
+            modifier = Modifier.align(Alignment.TopStart).padding(top = 36.dp, start = 48.dp),
+        ) {
+            BreakPill(muted)
+        }
 
         AnimatedVisibility(visible = controlsVisible || !playing, enter = fadeIn(tween(220)), exit = fadeOut(tween(320))) {
             Box(Modifier.fillMaxSize()) {
@@ -261,6 +290,29 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
                 StreamHealth(player, stalls, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 64.dp))
             }
         }
+    }
+}
+
+/** "Commercial · sound off  Down for sound" (or "sound on" after Down). */
+@Composable
+private fun BreakPill(muted: Boolean) {
+    Row(
+        Modifier.background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (muted) "Commercial · sound off" else "Commercial · sound on", style = MaterialTheme.typography.labelMedium, color = Color.White)
+        Spacer(Modifier.width(12.dp))
+        Text("${Keys.DOWN} for sound ${if (muted) "on" else "off"}", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f))
+    }
+}
+
+/** Fades the volume to [to] over about half a second (no hard cut on the way in or out). */
+internal suspend fun fadeVolume(player: StreamPlayer, to: Float) {
+    val from = player.volume
+    if (from == to) return
+    for (i in 1..10) {
+        player.volume = from + (to - from) * i / 10f
+        delay(45)
     }
 }
 
@@ -303,6 +355,7 @@ private fun StreamHealth(player: StreamPlayer, stalls: Int, modifier: Modifier) 
         if (height > 0) Text("Picture ${height}p" + if (best) ", best quality" else ", auto quality", style = style, color = dim)
         if (bufferedMs >= 0) Text("${bufferedMs / 1000} s saved up", style = style, color = dim)
         Text(if (stalls == 1) "1 stall" else "$stalls stalls", style = style, color = dim)
+        if (player.detectBreaks) Text("Commercial check: ${(player.breakChance * 100).toInt()}% break", style = style, color = dim)
         verdict?.let { Text(it, style = style, color = Color.White, modifier = Modifier.padding(top = 4.dp).width(340.dp)) }
     }
 }

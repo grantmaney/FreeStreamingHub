@@ -14,6 +14,8 @@ coil = "3.3.0"
 navigation = "2.10.2"
 datastore = "1.2.1"
 media3 = "1.11.1"
+# LiteRT (TensorFlow Lite) runs the small on-device models for commercial-break detection.
+litert = "1.4.2"
 junit = "4.13.2"
 # Desktop app (desktop/): Compose Multiplatform 1.10.x is the newest line built with Kotlin 2.2.
 composeMultiplatform = "1.10.3"
@@ -41,6 +43,7 @@ retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = 
 retrofit-converter-kotlinx-serialization = { group = "com.squareup.retrofit2", name = "converter-kotlinx-serialization", version.ref = "retrofit" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }

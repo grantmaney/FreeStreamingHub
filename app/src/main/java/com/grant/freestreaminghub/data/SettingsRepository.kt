@@ -63,6 +63,10 @@ data class AppPrefs(
     val theme: ThemeId = ThemeId.Default,
     /** The team when [theme] is [ThemeId.Team]. */
     val teamTheme: TeamThemeSpec? = null,
+    /** Full-screen streams go quiet during commercial breaks (see BreakDetector). */
+    val muteCommercials: Boolean = true,
+    /** Multi-View: when the game you're hearing goes to a break, sound moves to one that's on. */
+    val soundFollowsGame: Boolean = true,
 )
 
 /**
@@ -78,6 +82,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val themeKey = stringPreferencesKey("theme")
     private val teamThemeKey = stringPreferencesKey("team_theme")
     private val watchLogKey = stringPreferencesKey("watch_log")
+    private val muteCommercialsKey = booleanPreferencesKey("mute_commercials")
+    private val soundFollowsKey = booleanPreferencesKey("sound_follows_game")
 
     /** Teams you follow, by full name (e.g. "San Diego Padres"). */
     val favoriteTeams: Flow<Set<String>> = store.data.map { it[teamsKey].orEmpty() }
@@ -112,6 +118,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             p[bettingKey] = n.showBetting
             p[themeKey] = n.theme.name
             n.teamTheme?.let { p[teamThemeKey] = it.encode() } ?: p.remove(teamThemeKey)
+            p[muteCommercialsKey] = n.muteCommercials
+            p[soundFollowsKey] = n.soundFollowsGame
         }
     }
 
@@ -125,6 +133,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
                 // A team theme without its saved team can't draw itself: fall back to Default.
                 ?.takeIf { it != ThemeId.Team || TeamThemeSpec.decode(p[teamThemeKey]) != null } ?: d.theme,
             teamTheme = TeamThemeSpec.decode(p[teamThemeKey]),
+            muteCommercials = p[muteCommercialsKey] ?: d.muteCommercials,
+            soundFollowsGame = p[soundFollowsKey] ?: d.soundFollowsGame,
         )
     }
 }
