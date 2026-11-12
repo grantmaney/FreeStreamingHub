@@ -310,8 +310,8 @@ private class ExoStreamPlayer(
                     val step = result.getOrNull() ?: return@post
                     if (released || !detectBreaks) return@post
                     breakChance = step.chance
-                    onBreak = step.chance > 0.5f || (holdBreak && onBreak)
-                    BreakLog.record(System.identityHashCode(this), clockTimeMs(), step, held = holdBreak && onBreak && step.chance <= 0.5f)
+                    onBreak = step.chance > 0.5f
+                    BreakLog.record(System.identityHashCode(this), clockTimeMs(), step)
                 }
             }
         }.onFailure { busy = false }

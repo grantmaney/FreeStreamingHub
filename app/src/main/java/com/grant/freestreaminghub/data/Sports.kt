@@ -131,17 +131,6 @@ data class Game(
     val situation: Situation?,
 ) {
     val teams get() = listOf(away, home)
-    /**
-     * Between periods or at halftime, by ESPN's status ("End of 1st", "Halftime", "0:00 - 2nd"):
-     * the broadcast is a studio show, highlights and commercials until play resumes.
-     */
-    val betweenPeriods: Boolean
-        get() = state == GameState.Live && (
-            detail.startsWith("End of", ignoreCase = true) ||
-                detail.contains("Halftime", ignoreCase = true) ||
-                detail.contains("Intermission", ignoreCase = true) ||
-                (clock == "0:00" && period >= 1 && league != League.MLB)
-            )
     fun involves(teamNames: Set<String>) = away.name in teamNames || home.name in teamNames
 }
 
