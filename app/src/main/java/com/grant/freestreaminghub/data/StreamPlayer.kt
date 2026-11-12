@@ -56,6 +56,14 @@ abstract class StreamPlayer {
      */
     open var detectBreaks: Boolean = false
 
+    /**
+     * Set while ESPN says this stream's game is between periods / at halftime. Once the detector
+     * calls a break then, it stays a break until this goes false, so highlights shown during the
+     * studio show don't bring the sound back. It never starts a break on its own (the stream runs
+     * behind real time, so the period can still be on screen when ESPN already says it's over).
+     */
+    var holdBreak: Boolean = false
+
     /** The stream looks like it's on a commercial break (or a studio show) right now. */
     var onBreak by mutableStateOf(false)
         protected set

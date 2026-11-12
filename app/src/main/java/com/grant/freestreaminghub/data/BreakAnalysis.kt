@@ -73,12 +73,12 @@ object BreakAnalysis {
 object BreakLog {
     data class Step(val chance: Float, val sound: Float, val picture: Float?, val memory: Float)
 
-    fun record(player: Int, positionMs: Long, s: Step) {
+    fun record(player: Int, positionMs: Long, s: Step, held: Boolean = false) {
         // Test builds only: a line a second per stream is too chatty for everyday use.
         if (!com.grant.freestreaminghub.BuildConfig.DEBUG) return
         android.util.Log.i(
             "HubBreaks",
-            "p=%08x t=%d c=%.3f a=%.2f v=%s k=%.2f".format(player, positionMs, s.chance, s.sound, s.picture?.let { "%.2f".format(it) } ?: "-", s.memory),
+            "p=%08x t=%d c=%.3f a=%.2f v=%s k=%.2f%s".format(player, positionMs, s.chance, s.sound, s.picture?.let { "%.2f".format(it) } ?: "-", s.memory, if (held) " held" else ""),
         )
     }
 }

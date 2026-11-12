@@ -254,6 +254,10 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     val favs by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
     val detect = follow || muteFull
     LaunchedEffect(detect, boxes.map { it.player }) { boxes.forEach { it.player.detectBreaks = detect } }
+    // Intermission / halftime (ESPN): a box stays "on break" through the studio show's highlights.
+    LaunchedEffect(boxes.map { it.player to (it.game?.betweenPeriods == true) }) {
+        boxes.forEach { it.player.holdBreak = it.game?.betweenPeriods == true }
+    }
     // The box you hear (normally [active]).
     var sound by remember { mutableIntStateOf(0) }
     // You moved onto a box that was on a break: keep hearing it until that break ends.

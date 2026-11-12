@@ -193,6 +193,9 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
     val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(null)
     val muteBreaks = prefs?.muteCommercials ?: false
     LaunchedEffect(player, muteBreaks) { player.detectBreaks = muteBreaks }
+    // Intermission / halftime (ESPN): highlights in the studio show don't bring the sound back.
+    val betweenPeriods = game?.betweenPeriods == true
+    LaunchedEffect(player, betweenPeriods) { player.holdBreak = betweenPeriods }
     val onBreak = muteBreaks && player.onBreak
     var soundThisBreak by remember { mutableStateOf(false) }
     LaunchedEffect(onBreak) { if (!onBreak) soundThisBreak = false }
