@@ -56,7 +56,7 @@ abstract class StreamPlayer {
      */
     open var detectBreaks: Boolean = false
 
-    /** The stream looks like it's on a commercial break (or a studio show) right now. */
+    /** The stream looks like it's on a commercial break right now (studio shows and highlights count as the game). */
     var onBreak by mutableStateOf(false)
         protected set
 

@@ -16,12 +16,17 @@ L = json.loads((LAB / "labels.json").read_text())
 YCLS = None
 
 
+# Studio / intermission shows: 0 = game (sound stays on; Grant's call 2026-11-12, only ads are muted),
+# 2 = its own class, trained as a break (v1/v2 models).
+STUDIO = 0
+
+
 def ylab(sid, n):
     y = np.full(n, -1)
     t = np.arange(n) * BLOCK
     y[t < L[sid]["end"]] = 0
     for a, b, k in L[sid]["ranges"]:
-        y[(t >= a) & (t < b + 1)] = {"B": 1, "I": 2, "X": -1}[k]
+        y[(t >= a) & (t < b + 1)] = {"B": 1, "I": STUDIO, "X": -1}[k]
     return y
 
 

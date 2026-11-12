@@ -48,7 +48,7 @@ def test_labels(sid, n):
     y = np.full(n, -1)
     y[(t >= L["start"]) & (t < L["end"])] = 0
     for a, b, k in L["ranges"]:
-        y[(t >= a) & (t < b + 1) & (t >= L["start"]) & (t < L["end"])] = {"B": 1, "I": 2, "X": -1}[k]
+        y[(t >= a) & (t < b + 1) & (t >= L["start"]) & (t < L["end"])] = {"B": 1, "I": T.STUDIO, "X": -1}[k]
     return y
 
 
@@ -94,7 +94,7 @@ def main():
     fz = lambda p: dict(zip(["wa", "wv", "wk", "bias", "stay", "stayBreak"], p))
     # picture gate (2026-11-12, tuned on the same leave-one-stream-out scores): a clearly-game picture
     # overrules break-like sound (challenges / video reviews sound like commercials)
-    out = dict(version=3, classes=classes, audio=f(mA), video=f(mV), fuse_av={**fz(res["av"]), "gate": -1.0, "gateK": 0.5}, fuse_a=fz(res["a"]),
+    out = dict(version=3, classes=classes, audio=f(mA), video=f(mV), fuse_av={**fz(res["av"]), "gate": 0.0, "gateK": 1.0}, fuse_a=fz(res["a"]),
                knn=dict(k=7, warm=60, cap=400, seed=3.0, scale=20.0))
     Path(sys.argv[2]).write_text(json.dumps(out))
     print("exported", sys.argv[2])
