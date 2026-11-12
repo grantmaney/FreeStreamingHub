@@ -27,6 +27,10 @@ import kotlin.math.sqrt
  *    versus its own earlier commercial frames (the main camera shot of a game repeats all night).
  *    It fills up from moments the first two scores are sure about, after a minute.
  *
+ * When the picture of the last 3 s clearly looks like the game, sound alone can't push the sum
+ * up to "break" ([BreakModel.Fuse.gate]): a coach's challenge or a video review is announcers over
+ * a quiet arena, which sounds like a commercial (2026-11-12: muted 24 s during an NHL challenge).
+ *
  * They're added up with set weights and fed to a two-state filter ("game" / "break") that
  * expects a state to last: one odd second doesn't flip it, a few clear seconds do. [onBreak] is
  * the result. With no picture (a hidden Multi-View box), it uses sound only, which is less sure.
@@ -45,6 +49,8 @@ class BreakDetector(private val m: BreakModel) {
     /** Log scores of the chosen sound classes, newest last (the last 9 s). */
     private val sound = ArrayDeque<FloatArray>()
     private var prevPicture: FloatArray? = null
+    /** Picture + memory scores of the last 3 pictured seconds, newest last (for the gate). */
+    private val pictureView = ArrayDeque<Float>()
     private val gameMemory = ArrayDeque<FloatArray>()
     private val breakMemory = ArrayDeque<FloatArray>()
     private var pictureSteps = 0
@@ -94,9 +100,18 @@ class BreakDetector(private val m: BreakModel) {
             remember(e, 0.5f * la + 0.5f * lv)
             pictureSteps++
             f = m.fuseAv
-            lg = (f.wa * la + f.wv * lv + f.wk * kv + f.bias).coerceIn(-10.0, 10.0)
+            var sum = f.wa * la + f.wv * lv + f.wk * kv + f.bias
+            pictureView.addLast(lv + kv)
+            while (pictureView.size > 3) pictureView.removeFirst()
+            if (f.gate != null) {
+                // Missing seconds count as 0, like the lab's version.
+                val view = pictureView.sum() / 3.0
+                sum = minOf(sum, maxOf(f.gate + f.gateK * view, -10.0))
+            }
+            lg = sum.coerceIn(-10.0, 10.0)
         } else {
             prevPicture = null
+            pictureView.clear()
             f = m.fuseA
             lg = (f.wa * la + f.bias).coerceIn(-10.0, 10.0)
         }
@@ -113,7 +128,7 @@ class BreakDetector(private val m: BreakModel) {
 
     /** Starts over (a different stream). */
     fun reset() {
-        sound.clear(); prevPicture = null; gameMemory.clear(); breakMemory.clear()
+        sound.clear(); prevPicture = null; pictureView.clear(); gameMemory.clear(); breakMemory.clear()
         pictureSteps = 0; p = 0.5; chance = 0.5; onBreak = false; steps = 0
     }
 
@@ -204,9 +219,14 @@ data class BreakModel(
     /**
      * How the scores add up, and how sticky the filter is: [stay] = chance the game carries on
      * another second, [stayBreak] = the same for a break (lower = quicker to give the sound back).
+     * [gate] / [gateK] (picture only): the sum can't go above gate + gateK x (average picture +
+     * memory score of the last 3 s), so a clearly-game picture overrules break-like sound. Null = off.
      */
     @Serializable
-    data class Fuse(val wa: Double, val wv: Double, val wk: Double, val bias: Double, val stay: Double, val stayBreak: Double = stay)
+    data class Fuse(
+        val wa: Double, val wv: Double, val wk: Double, val bias: Double, val stay: Double, val stayBreak: Double = stay,
+        val gate: Double? = null, val gateK: Double = 0.0,
+    )
 
     /** The per-stream memory: [k] nearest frames, starts after [warm] seconds of picture, keeps [cap] of each. */
     @Serializable

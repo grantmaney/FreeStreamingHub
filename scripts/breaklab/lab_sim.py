@@ -12,7 +12,7 @@ LAB = Path(r"C:\Dev\breaklab")
 class Detector:
     def __init__(self, m):
         self.m = m; self.cls = m["classes"]; self.nc = len(self.cls)
-        self.sound = []; self.prev = None; self.G = []; self.B = []; self.pic = 0; self.p = 0.5
+        self.sound = []; self.prev = None; self.G = []; self.B = []; self.pic = 0; self.p = 0.5; self.view = []
 
     @staticmethod
     def lin(L, x):
@@ -46,9 +46,13 @@ class Detector:
             elif seed > k["seed"]: self.B.append(e); self.B = self.B[-k["cap"]:]
             self.pic += 1
             fz = m["fuse_av"]
-            lg = float(np.clip(fz["wa"] * la + fz["wv"] * lv + fz["wk"] * kv + fz["bias"], -10, 10)); stay, sb = fz["stay"], fz.get("stayBreak", fz["stay"])
+            s = fz["wa"] * la + fz["wv"] * lv + fz["wk"] * kv + fz["bias"]
+            self.view.append(lv + kv); self.view = self.view[-3:]
+            if fz.get("gate") is not None:  # clearly-game picture overrules break-like sound
+                s = min(s, max(fz["gate"] + fz.get("gateK", 0.0) * sum(self.view) / 3.0, -10.0))
+            lg = float(np.clip(s, -10, 10)); stay, sb = fz["stay"], fz.get("stayBreak", fz["stay"])
         else:
-            self.prev = None
+            self.prev = None; self.view = []
             fz = m["fuse_a"]
             lg = float(np.clip(fz["wa"] * la + fz["bias"], -10, 10)); stay, sb = fz["stay"], fz.get("stayBreak", fz["stay"])
         prior = self.p * sb + (1 - self.p) * (1 - stay)

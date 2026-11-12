@@ -92,7 +92,9 @@ def main():
             print(f"TEST {sid} [{mode}]: false-mute {r[1]}/{g} s ({r[1] / g:.2%}) | missed-ad {r[2]}/{b} s ({r[2] / b:.2%}) | mute delay {r[3]} | unmute delay {r[4]}")
     f = lambda m: dict(mu=[round(float(v), 6) for v in m[0]], sd=[round(float(v), 6) for v in m[1]], w=[round(float(v), 6) for v in m[2]], b=round(float(m[3]), 6))
     fz = lambda p: dict(zip(["wa", "wv", "wk", "bias", "stay", "stayBreak"], p))
-    out = dict(version=2, classes=classes, audio=f(mA), video=f(mV), fuse_av=fz(res["av"]), fuse_a=fz(res["a"]),
+    # picture gate (2026-11-12, tuned on the same leave-one-stream-out scores): a clearly-game picture
+    # overrules break-like sound (challenges / video reviews sound like commercials)
+    out = dict(version=3, classes=classes, audio=f(mA), video=f(mV), fuse_av={**fz(res["av"]), "gate": -1.0, "gateK": 0.5}, fuse_a=fz(res["a"]),
                knn=dict(k=7, warm=60, cap=400, seed=3.0, scale=20.0))
     Path(sys.argv[2]).write_text(json.dumps(out))
     print("exported", sys.argv[2])
