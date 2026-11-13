@@ -246,8 +246,9 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     // Commercial breaks. Every player checks its own sound (and picture while drawn) each second
     // (BreakDetector); boxes show "On break". With "sound follows the game" on, when the box you
     // chose goes to a break you hear another box that's on (your teams first), and your box again
-    // as soon as its game is back. Moving to a box yourself always wins: you hear that box, break
-    // or not, until its break ends. Full screen works like the single player: quiet during breaks.
+    // as soon as its game is back. That includes moving onto a box that's already on a break (Grant,
+    // 2026-11-12: you never want to hear the ad). With "mute commercials" on, when every box is on a
+    // break it goes quiet. Full screen works like the single player: quiet during breaks.
     val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(null)
     val follow = prefs?.soundFollowsGame ?: false
     val muteFull = prefs?.muteCommercials ?: false
@@ -256,18 +257,14 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     LaunchedEffect(detect, boxes.map { it.player }) { boxes.forEach { it.player.detectBreaks = detect } }
     // The box you hear (normally [active]).
     var sound by remember { mutableIntStateOf(0) }
-    // You moved onto a box that was on a break: keep hearing it until that break ends.
-    var chosenDuringBreak by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(active) { chosenDuringBreak = if (boxes.getOrNull(active)?.onBreak == true) active else -1 }
     LaunchedEffect(follow, favs) {
         var lastHome = -1
         snapshotFlow { Triple(active, expanded, boxes.map { Triple(it.onBreak, it.watchable, it.game) }) }.collect { (home, full, _) ->
             val homeBox = boxes.getOrNull(home) ?: return@collect
             val sameHome = home == lastHome
             lastHome = home
-            if (chosenDuringBreak == home && !homeBox.onBreak) chosenDuringBreak = -1
             val target = when {
-                full >= 0 || !follow || !homeBox.onBreak || chosenDuringBreak == home -> home
+                full >= 0 || !follow || !homeBox.onBreak -> home
                 else -> {
                     val others = boxes.indices.filter { it != home && boxes[it].watchable }
                     when {
@@ -285,8 +282,9 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             }
         }
     }
-    // Full screen during a break: quiet, like the single player.
-    val quiet = expanded >= 0 && muteFull && boxes.getOrNull(expanded)?.onBreak == true
+    // Quiet during a break, like the single player: full screen, or the grid when the box you'd hear
+    // is on one (every box on a break, or "sound follows" off).
+    val quiet = muteFull && boxes.getOrNull(if (expanded >= 0) expanded else sound)?.onBreak == true
 
     // Games panel actions. Removing or adding changes the layout, so full screen goes back to the grid.
     fun remove(i: Int) {
