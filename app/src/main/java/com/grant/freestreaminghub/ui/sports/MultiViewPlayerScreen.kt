@@ -275,6 +275,11 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                 }
             }
             if (target != sound) {
+                if (com.grant.freestreaminghub.BuildConfig.DEBUG) android.util.Log.i(
+                    "HubBreaks",
+                    "sound $sound -> $target home=$home full=$full follow=$follow states=" +
+                        boxes.joinToString(",") { b -> "${if (b.onBreak) "B" else "g"}${if (b.watchable) "w" else "-"}${if (b.buffering) "buf" else ""}" },
+                )
                 val from = boxes.getOrNull(sound)
                 if (target != home) notice = "Commercial on ${homeBox.name}: you're hearing ${boxes[target].name}"
                 else if (sameHome && from != null && sound != home && !homeBox.onBreak) notice = "${homeBox.name} is back"
