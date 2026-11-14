@@ -68,8 +68,8 @@ import java.time.LocalDate
  * Home, across every sport.
  *
  * Top: the spotlight, the one game picked for you (your team, a close game late on, the teams
- * and league you watch most; see ForYou), with why it was picked; OK plays its stream. Beside it,
- * "Coming up for you" and the stream list's controls. Below: the other live games (best for you
+ * and league you watch most; see ForYou); OK plays its stream. Beside it, the stream list's
+ * controls. Below: the other live games (best for you
  * first), streams without a game, the best picks, your teams, what's next, and finals.
  *
  * Multi-View: the button turns on pick mode. Then OK on a live game with a ▶ stream (or a stream
@@ -92,9 +92,6 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
     val today = LocalDate.now()
     val hasStream: (Game) -> Boolean = { g -> board.streamFor[g.league to g.id]?.isBroadcast == true }
     val spotlight = remember(board.games, favs, log, board.streamFor) { ForYou.spotlight(board.games, favs, log, hasStream) }
-    val comingUpForYou = remember(board.games, favs, log, spotlight) {
-        ForYou.upcoming(board.games, favs, log).filter { it != spotlight?.game }.take(2)
-    }
     // The other live games, best for you first (the spotlight's game isn't repeated), then games
     // about to start whose stream (the pre-game show) is already on, soonest first.
     val live = remember(board.live, board.startingWithStream, board.streamFor, favs, log, spotlight) {
@@ -139,19 +136,6 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                     ) { if (g.state == GameState.Live) onLiveCard(g) else onGame(g) }
                 }
                 Column(Modifier.weight(1f).height(SpotlightHeight), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!picking && comingUpForYou.isNotEmpty()) {
-                        Text(
-                            "Coming up for you",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Hub.Heading,
-                            maxLines = 1,
-                            // Stardew: on the sky, so on a parchment plate.
-                            modifier = if (Hub.IsLight) Modifier.background(Hub.Surface.copy(alpha = 0.92f)).padding(horizontal = 8.dp, vertical = 1.dp) else Modifier,
-                        )
-                        comingUpForYou.forEach { g ->
-                            UpNextRow(g, favs, Modifier.rememberFocus("next-${g.league}-${g.id}", focusMemory)) { onGame(g) }
-                        }
-                    }
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (playable >= 2 || picking) MultiViewBar(
@@ -366,17 +350,7 @@ private fun SpotlightCard(
         ) {
             Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        pick.reason,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Hub.Gold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                            .border(1.dp, Hub.Gold.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
+                    // (The "why it's here" tag, "Close game · 3rd period", was removed: Grant found it confusing.)
                     when (g.state) {
                         GameState.Live -> LivePill(g.detail.ifBlank { "Live" })
                         GameState.Final -> Badge(finalLabel(g), color = Hub.SurfaceHigh, textColor = Hub.TextDim)
@@ -417,48 +391,6 @@ private fun SpotlightCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = Hub.TextFaint,
                         maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** A one-line upcoming game for "Coming up for you": logo, "★ Ravens at Bills", when and where. */
-@Composable
-private fun UpNextRow(g: Game, favs: Set<String>, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(Hub.CardRadius)
-    val mine = g.involves(favs)
-    // The team you follow (or the home team) leads the row.
-    val lead = g.teams.firstOrNull { it.name in favs } ?: g.home
-    Card(
-        onClick = { SoundFx.select(); onClick() },
-        // Stardew's wooden frame takes a few dp from each edge.
-        modifier = modifier.fillMaxWidth().height(if (Hub.IsLight) 52.dp else 46.dp).onFocusChanged { if (it.isFocused) SoundFx.move() },
-        shape = CardDefaults.shape(shape),
-        scale = CardDefaults.scale(focusedScale = 1.03f),
-        border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Hub.Focus), shape = shape)),
-        glow = hubCardGlow(),
-        colors = CardDefaults.colors(containerColor = Hub.Surface),
-    ) {
-        Box(Modifier.fillMaxSize().themeCardDecor()) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                TeamLogo(lead, 30.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        (if (mine) "★ " else "") + "${g.away.shortName} at ${g.home.shortName}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Hub.Text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        listOfNotNull(startLabel(g), g.broadcasts.firstOrNull()).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Hub.TextDim,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
