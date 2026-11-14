@@ -155,6 +155,9 @@ def run_once(headless: bool, timeout_s: int) -> str:
             source = ""
         if source:
             env[name] = source
+    # The scraper stops opening game pages 8 min before this run's limit (the 18-min game-time runs
+    # were cut off with a fixed 22-min budget on 2026-11-14), so it always gets to write its list.
+    env.setdefault("HUB_GAMES_BUDGET_S", str(max(5 * 60, timeout_s - 8 * 60)))
     # The sync script's own output isn't kept: it may contain stream links.
     proc = subprocess.Popen(
         args,
