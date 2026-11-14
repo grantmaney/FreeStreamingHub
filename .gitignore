@@ -28,3 +28,4 @@ __pycache__/
 /kept_streams.json
 /sync_summary.txt
 /quick_links.json
+/adblock_hosts.txt
