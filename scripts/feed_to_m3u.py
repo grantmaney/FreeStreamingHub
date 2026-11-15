@@ -64,13 +64,15 @@ def is_url(s: str) -> bool:
 def entry(title: str, category: str | None, raw_url: str, logo: str | None, extra: dict) -> dict:
     url, _, piped = raw_url.partition("|")
     headers = dict(extra)
+    # "Hls=1": a video playlist whose link doesn't end in .m3u8 (".../load-playlist").
+    hls = "hls=1" in [kv.strip().lower() for kv in piped.split("&")]
     for kv in piped.split("&") if piped else []:
         k, _, v = kv.partition("=")
         name = {"referer": "Referer", "referrer": "Referer", "origin": "Origin", "user-agent": "User-Agent"}.get(k.strip().lower())
         v = urllib.parse.unquote(v.strip())
         if name and v:
             headers[name] = v
-    return {"title": clean_title(title) or "Live event", "category": category_of(category), "url": url.strip(), "logo": logo, "headers": headers}
+    return {"title": clean_title(title) or "Live event", "category": category_of(category), "url": url.strip(), "logo": logo, "headers": headers, "hls": hls}
 
 
 def parse(text: str) -> list[dict]:
@@ -122,7 +124,7 @@ def parse(text: str) -> list[dict]:
 
 def to_m3u(text: str) -> tuple[str, int]:
     """(playlist text, number of streams in it). Only playable links, grouped by sport."""
-    streams = [e for e in parse(text) if is_media(e["url"])]
+    streams = [e for e in parse(text) if is_media(e["url"]) or e.get("hls")]
     order = []
     for e in streams:
         if e["category"] not in order:
