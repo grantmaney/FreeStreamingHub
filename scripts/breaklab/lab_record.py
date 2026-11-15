@@ -37,13 +37,16 @@ def entries(text: str):
         if len(parts) < 3:
             continue
         url, _, extra = parts[2].partition("|")
-        if ".m3u8" not in url.lower() or "web=1" in extra.lower():
+        flags = extra.lower()
+        # Newer links end in ".../load-playlist" and carry Hls=1 instead of ".m3u8".
+        if (".m3u8" not in url.lower() and "hls=1" not in flags) or "web=1" in flags:
             continue
         headers = {"User-Agent": UA}
         for kv in extra.split("&"):
             if "=" in kv:
                 k, v = kv.split("=", 1)
-                headers[k] = urllib.parse.unquote(v)
+                if k.lower() not in ("hls", "web"):
+                    headers[k] = urllib.parse.unquote(v)
         if "Referer" in headers and "Origin" not in headers:
             p = urllib.parse.urlparse(headers["Referer"])
             headers["Origin"] = f"{p.scheme}://{p.netloc}"
@@ -116,7 +119,7 @@ def main():
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-user_agent", UA, "-headers", hdr,
                "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10",
                "-allowed_extensions", "ALL", "-allowed_segment_extensions", "ALL", "-extension_picky", "0",
-               "-live_start_index", "-1", "-i", e["media"], "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
+               "-live_start_index", "-1", "-f", "hls", "-i", e["media"], "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
                "-t", str(int(minutes * 60)),
                "-f", "hls", "-hls_time", "4", "-hls_list_size", "0", "-hls_flags", "program_date_time",
                "-hls_segment_filename", str(d / "seg_%05d.ts"), str(d / "index.m3u8")]
