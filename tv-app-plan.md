@@ -181,6 +181,7 @@ Each phase ends with something that works, checked on the emulator during develo
   - Continue watching for streaming apps can't know exact minutes (those apps keep progress privately); it remembers service + episode
   - Classic posters for progress saved before 2026-10-06 show film stills (re-watching fixes them)
   - ESPN's API is public but undocumented; if a field changes, that part of the game page just disappears (parsing is defensive)
+  - Commercial detector (Grant, 2026-11-14): promos for other games (NBA/NFL "coming up" spots with game footage and announcers) during a break are taken as the game coming back, so the sound switches to them. When this weekend's recordings are labelled, mark those promos as ads (their own label to check how many get caught) and look for cues (e.g. the stream's own score bug missing, a different court/field than the memory's game frames)
   - Live game situations (diamond/field) were tested with sample data on the emulator; check them during a real live game
   - Prime Video lands on its profile picker (no deep link on TV); Peacock deep link untested
   - Emulator clock drifts after the PC sleeps, which breaks HTTPS ("Chain validation failed"); restart the emulator
