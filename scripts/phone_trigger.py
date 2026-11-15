@@ -98,7 +98,10 @@ def listen(t: str) -> None:
             last_run = time.time()
             feed.log("phone: sync requested")
             post(t + "-done", "Syncing the stream list (about 2 minutes)...", "Hub Sports")
-            code = feed.main()
+            # A fresh process each time: this listener runs for days, and calling the sync code
+            # it loaded at start-up kept using outdated code after updates (2026-11-14).
+            code = subprocess.run([sys.executable, str(Path(__file__).with_name("auto_sync_feed.py"))],
+                                  cwd=feed.ROOT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
             post(t + "-done", result_text() if code == 0 else "Sync failed: " + result_text(), "Hub Sports")
 
 
