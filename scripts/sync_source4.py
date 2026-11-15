@@ -14,6 +14,7 @@ print its output, it contains stream links.
 """
 import asyncio
 import html as htmllib
+import json
 import os
 import re
 import urllib.parse
@@ -78,6 +79,15 @@ def title_from_card(text: str) -> str:
     return f"{parts[0].strip()} vs {parts[1].strip()}" if len(parts) == 2 and parts[1].strip() else t
 
 
+def _js_text(raw: str) -> str:
+    """A JavaScript string's text: "Montr\\u00e9al" -> "Montréal", "\\/" -> "/", HTML entities decoded."""
+    try:
+        raw = json.loads('"' + raw.replace('"', '\\"') + '"')
+    except ValueError:
+        raw = raw.replace("\\/", "/")
+    return htmllib.unescape(raw)
+
+
 async def read_player(req, game_url: str) -> dict:
     """{'url', 'referer', 'origin', 'title'} of a game page's playlist, or {} when it has none."""
     r = await req.get(game_url, headers={"Referer": "/".join(game_url.split("/")[:3]) + "/"}, timeout=20000)
@@ -100,7 +110,7 @@ async def read_player(req, game_url: str) -> dict:
         t = re.search(r"\bTITLE\s*=\s*[\"']([^\"']+)[\"']", code)
         origin = "/".join(frame.split("/")[:3])
         return {"url": src, "referer": frame, "origin": origin,
-                "title": htmllib.unescape(t.group(1)).replace("\\/", "/") if t else ""}
+                "title": _js_text(t.group(1)) if t else ""}
     return {}
 
 

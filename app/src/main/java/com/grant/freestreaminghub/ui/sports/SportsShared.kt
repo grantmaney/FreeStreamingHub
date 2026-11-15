@@ -67,6 +67,7 @@ import com.grant.freestreaminghub.data.MediaDataSources
 import com.grant.freestreaminghub.data.Sports
 import com.grant.freestreaminghub.data.Team
 import com.grant.freestreaminghub.data.matchStreams
+import com.grant.freestreaminghub.data.streamsByGame
 import com.grant.freestreaminghub.data.Betting
 import com.grant.freestreaminghub.data.GamePicks
 import com.grant.freestreaminghub.data.Lean
@@ -340,8 +341,11 @@ fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean,
     val allStreams = (state.streams as? LiveFeedResult.Loaded)?.events.orEmpty()
     // Matched against every game on the board (not just this tab's league), so a name shared
     // with a team in another sport isn't mistaken for a one-team match.
-    val matched: Map<Pair<League, String>, LiveEvent?> = remember(state.games, allStreams, league) {
-        matchStreams(state.games, allStreams).filterKeys { (l, _) -> league == null || l == league }
+    val byGame = remember(state.games, allStreams) { streamsByGame(state.games, allStreams) }
+    val matched: Map<Pair<League, String>, LiveEvent?> = remember(byGame, league) {
+        byGame.mapValues { (_, list) ->
+            list.maxBy { (e, both) -> (if (e.isBroadcast) 2 else 0) + (if (e.isBroadcast && !e.webPage) 2 else 0) + (if (both) 1 else 0) }.first
+        }.filterKeys { (l, _) -> league == null || l == league }
     }
     // A stream still listed for a game that's over is stale: don't offer it.
     val streamFor = remember(matched, games) {
@@ -360,10 +364,12 @@ fun rememberBoard(state: SportsUiState, favs: Set<String>, showBetting: Boolean,
     // Everything not on a game card in Live now and not for a game that's over (the source keeps
     // finished games listed for a while; they showed as a leftover "NCAAF" row). A stream matched
     // to a later game (tomorrow's rematch) still plays, so it stays listed instead of disappearing.
-    val otherStreams = remember(matched, allStreams, league, games, startingWithStream) {
+    val otherStreams = remember(byGame, allStreams, league, games, startingWithStream) {
         val liveKeys = games.filter { it.state == GameState.Live || it.state == GameState.Final }.map { it.league to it.id }.toSet() +
             startingWithStream.map { it.league to it.id }
-        val matchedIds = matched.filterKeys { it in liveKeys }.values.mapNotNull { it?.id }.toSet()
+        // Every stream of a game on a card, not just the one the card plays: a game's second stream
+        // showed as a separate tile with no game (2026-11-14).
+        val matchedIds = byGame.filterKeys { it in liveKeys }.values.flatten().map { it.first.id }.toSet()
         allStreams.filter { it.id !in matchedIds }
             .filter { e -> league == null || league.matches(e.category) }
             .sortedByDescending { it.isBroadcast }

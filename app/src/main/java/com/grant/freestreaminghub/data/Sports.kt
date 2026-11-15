@@ -586,7 +586,18 @@ fun gameForStream(event: LiveEvent, board: List<Game>): Game? {
  * and "&" as "and". When a game has several streams, a playable one wins, then one naming both
  * teams.
  */
-fun matchStreams(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, String>, LiveEvent> {
+fun matchStreams(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, String>, LiveEvent> =
+    streamsByGame(games, events).mapValues { (_, list) ->
+        // A real video link beats a second-site web page, which beats a not-up-yet placeholder.
+        list.maxBy { (e, both) -> (if (e.isBroadcast) 2 else 0) + (if (e.isBroadcast && !e.webPage) 2 else 0) + (if (both) 1 else 0) }.first
+    }
+
+/**
+ * Every stream that belongs to each game (see [matchStreams]), with whether it named both teams.
+ * A game can have several (two sources, or a link kept from an earlier list); only one goes on its
+ * card, and the others must not show up as streams without a game (2026-11-14).
+ */
+fun streamsByGame(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, String>, List<Pair<LiveEvent, Boolean>>> {
     val teamKeys = games.flatMap { g -> g.teams.map { (g.league to it.id) to it } }.distinctBy { it.first }
         .associate { (id, team) -> id to team.nameKeys() }
     // Which teams use each name today; a name used by one team only identifies that team.
@@ -613,10 +624,7 @@ fun matchStreams(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, S
         ) ?: continue
         found.getOrPut(game.league to game.id) { mutableListOf() } += e to both.isNotEmpty()
     }
-    return found.mapValues { (_, list) ->
-        // A real video link beats a second-site web page, which beats a not-up-yet placeholder.
-        list.maxBy { (e, both) -> (if (e.isBroadcast) 2 else 0) + (if (e.isBroadcast && !e.webPage) 2 else 0) + (if (both) 1 else 0) }.first
-    }
+    return found
 }
 
 private val stateWord = Regex("""\bst\b\.?""")
