@@ -262,10 +262,56 @@ def _direct_media(line: str) -> str | None:
     return (parts[0] + "|" + parts[1]).lower()
 
 
-def carry_over(old: str, new: str) -> tuple[str, int]:
+def finished_games() -> list[tuple[set[str], set[str]]] | None:
+    """Today's ESPN games that are over, as (full team names, nicknames) per game, leaving out
+    teams that also have a game on now or later. None when ESPN can't be read (then nothing is
+    dropped)."""
+    from game_time_sync import LEAGUES
+    finals, busy, ok = [], set(), False
+    for path, query in LEAGUES.items():
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard" + (f"?{query}" if query else "")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "HubSports-sync"}), timeout=15) as r:
+                board = json.load(r)
+            ok = True
+        except Exception:  # noqa: BLE001 - one league failing shouldn't stop the others
+            continue
+        for ev in board.get("events", []):
+            comp = (ev.get("competitions") or [{}])[0]
+            sides = [c.get("team", {}) for c in comp.get("competitors", [])]
+            full = {_norm(t.get("displayName", "")) for t in sides} - {""}
+            nick = {_norm(t.get("name", "")) for t in sides} - {""}
+            if ev.get("status", {}).get("type", {}).get("state") == "post":
+                finals.append((full, nick))
+            else:
+                busy |= full
+    return [(f, n) for f, n in finals if not (f & busy)] if ok else None
+
+
+def _norm(text: str) -> str:
+    import re as _re
+    return " " + _re.sub(r"[^a-z0-9]+", " ", text.lower().replace("&", " and ")).strip() + " "
+
+
+def _is_finished(line: str, finals) -> bool:
+    """A list line whose title names a finished game: one team's full name, or both nicknames."""
+    if not finals:
+        return False
+    parts = line.split("|", 2)
+    if len(parts) < 3:
+        return False
+    title = _norm(parts[1])
+    for full, nick in finals:
+        if any(f in title for f in full) or (len(nick) == 2 and all(n in title for n in nick)):
+            return True
+    return False
+
+
+def carry_over(old: str, new: str, finals=None) -> tuple[str, int]:
     """Adds back direct links from the last list that this sync didn't find (NFL RedZone drops in
     and out of the source's index, and a busy page can miss a game), for up to KEEP_FOR_S after
-    the sync that last saw them. Returns the new content and how many lines were kept."""
+    the sync that last saw them, unless ESPN says that game is over ([finals]). Returns the new
+    content and how many lines were kept."""
     now = time.time()
     try:
         kept = json.loads(KEPT_FILE.read_text(encoding="utf-8"))
@@ -275,7 +321,7 @@ def carry_over(old: str, new: str) -> tuple[str, int]:
     carried, still = [], {}
     for line in old.splitlines():
         key = _direct_media(line)
-        if not key or key in have:
+        if not key or key in have or _is_finished(line, finals):
             continue
         since = kept.get(line, now)
         if now - since < KEEP_FOR_S:
@@ -294,7 +340,7 @@ def carry_over(old: str, new: str) -> tuple[str, int]:
 QUICK_FILE = ROOT / "quick_links.json"
 
 
-def add_quick(content: str) -> tuple[str, int]:
+def add_quick(content: str, finals=None) -> tuple[str, int]:
     """Adds links quick_capture.py caught (one game at a time, for followed teams) in the last 3 h,
     unless the list already has a direct link for that game."""
     try:
@@ -307,7 +353,8 @@ def add_quick(content: str) -> tuple[str, int]:
     fresh = {_direct_media(l) for l, t in quick.items() if now - t < 30 * 60 and _direct_media(l)}
     lines = [l for l in content.splitlines() if _direct_media(l) not in fresh]
     have = {k for k in map(_direct_media, lines) if k}
-    add = [l for l, t in quick.items() if now - t < KEEP_FOR_S and _direct_media(l) and _direct_media(l) not in have]
+    add = [l for l, t in quick.items() if now - t < KEEP_FOR_S and _direct_media(l) and _direct_media(l) not in have
+           and not _is_finished(l, finals)]
     if not add:
         return content, 0
     return "\n".join(lines).rstrip("\n") + "\n" + "\n".join(add) + "\n", len(add)
@@ -345,8 +392,11 @@ def sync_and_upload(timeout_s: int, upload_only: bool = False) -> int:
         # Don't wipe the gist with an empty list (e.g. a sync that found nothing).
         log("upload skipped: the new list is empty, the gist keeps the last good list")
         return 1
-    content, kept_count = carry_over(previous, content)
-    content, quick_count = add_quick(content)
+    # Links kept from earlier lists stop once ESPN has the game as final (2026-11-14: links for
+    # finished games stayed up to 3 h).
+    finals = finished_games()
+    content, kept_count = carry_over(previous, content, finals)
+    content, quick_count = add_quick(content, finals)
     if kept_count or quick_count:
         list_file.write_text(content, encoding="utf-8")
     if kept_count:
