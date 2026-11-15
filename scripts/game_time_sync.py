@@ -175,6 +175,10 @@ def quick_capture(wanted: list[list[str]], names: list[str]) -> bool:
         props = feed.read_properties()
     except OSError:
         props = {}
+    # With the fourth site (2026-11-14) a full sync reads every game's link in about a minute, so
+    # opening games one by one on the first site isn't needed (that site now scrambles most videos).
+    if env.get("SPORTS_FEED_SOURCE_4") or props.get("SPORTS_FEED_SOURCE_4"):
+        return False
     for name in ("SPORTS_FEED_SOURCE", "SPORTS_FEED_SOURCE_2"):
         if not env.get(name) and props.get(name):
             env[name] = props[name]

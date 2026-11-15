@@ -56,7 +56,7 @@ object MediaDataSources {
      * A player that starts loading [url] right after the current UI frame (so a [StreamPlayer.setQuality]
      * call made straight after this one still applies). The caller must release() it.
      */
-    fun buildPlayer(url: String, title: String, headers: Map<String, String> = emptyMap()): StreamPlayer {
+    fun buildPlayer(url: String, title: String, headers: Map<String, String> = emptyMap(), @Suppress("UNUSED_PARAMETER") hls: Boolean = false): StreamPlayer {
         // Live stream hosts refuse requests that don't come from their own web player (403), so
         // send the player page as Referer (the list names it; else the stream's own site) and a
         // browser User-Agent. VLC can't send an Origin header; these hosts accept requests

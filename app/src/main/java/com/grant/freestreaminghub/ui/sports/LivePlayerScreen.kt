@@ -144,7 +144,7 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
     val lifecycleOwner = LocalLifecycleOwner.current
     // Full screen starts at the stream's best quality; after 3 stalls it lets the player pick by
     // speed instead (smoother on a slow link). Each new link starts at best again.
-    val player = remember { MediaDataSources.buildPlayer(event.streamUrl, event.title, event.headers).also { it.setQuality(maxHeight = null, best = true) } }
+    val player = remember { MediaDataSources.buildPlayer(event.streamUrl, event.title, event.headers, hls = event.hls).also { it.setQuality(maxHeight = null, best = true) } }
     // The matching game's names ("Eagles vs Jaguars") read better than the feed's title.
     val game = rememberGameFor(event)
     val heading = game?.let { "${it.away.shortName} vs ${it.home.shortName}" } ?: event.title

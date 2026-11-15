@@ -102,7 +102,7 @@ object MediaDataSources {
      * starts at the live edge. The caller owns the player and must release() it.
      */
     @OptIn(UnstableApi::class)
-    fun buildPlayer(url: String, title: String, headers: Map<String, String> = emptyMap(), multiView: Boolean = false): StreamPlayer {
+    fun buildPlayer(url: String, title: String, headers: Map<String, String> = emptyMap(), multiView: Boolean = false, hls: Boolean = false): StreamPlayer {
         val context = HubApp.appContext
         // Live stream hosts refuse requests that don't look like their own web player (403), so
         // send a browser User-Agent and the stream's own site as Referer/Origin, unless the
@@ -119,8 +119,8 @@ object MediaDataSources {
         val media = MediaItem.Builder()
             .setUri(url)
             .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-            // Say it's HLS when the URL shows it; otherwise let ExoPlayer work it out.
-            .apply { if (".m3u8" in url.substringBefore('?').lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
+            // Say it's HLS when the URL or the list shows it; otherwise let ExoPlayer work it out.
+            .apply { if (hls || ".m3u8" in url.substringBefore('?').lowercase()) setMimeType(MimeTypes.APPLICATION_M3U8) }
             // Play 30 s behind live (or as far back as the stream keeps) for a bigger cushion. Slow
             // down a touch (unnoticeable) to grow it; never speed up to chase live.
             .setLiveConfiguration(
@@ -181,7 +181,7 @@ object MediaDataSources {
      * [setMultiViewFocus] lifts the cap for the box you're on. The caller must release() it.
      */
     fun buildMultiViewPlayer(e: LiveEvent): StreamPlayer =
-        buildPlayer(e.streamUrl, e.title, e.headers, multiView = true).apply {
+        buildPlayer(e.streamUrl, e.title, e.headers, multiView = true, hls = e.hls).apply {
             volume = 0f
             setQuality(maxHeight = 720, best = false)
         }

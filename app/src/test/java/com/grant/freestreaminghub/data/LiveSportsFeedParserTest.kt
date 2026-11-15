@@ -77,6 +77,18 @@ class LiveSportsFeedParserTest {
     }
 
     @Test
+    fun hlsFlagMakesAPlaylistWithoutM3u8Playable() {
+        val e = LiveSportsFeedRepository.parse("NCAAF | Team G vs Team H | https://cdn.example/playlist/1/load-playlist|Referer=https://player.example/e/1&Origin=https://player.example&Hls=1").single()
+        assertTrue(e.isBroadcast)
+        assertTrue(e.hls)
+        assertEquals("https://cdn.example/playlist/1/load-playlist", e.streamUrl)
+        assertEquals(mapOf("Referer" to "https://player.example/e/1", "Origin" to "https://player.example"), e.headers)
+        val page = LiveSportsFeedRepository.parse("NCAAF | Team G vs Team H | https://site.example/cfb/g-vs-h/1").single()
+        assertTrue(!page.isBroadcast)
+        assertTrue(!page.hls)
+    }
+
+    @Test
     fun emptyOrJunkGivesNothing() {
         assertTrue(LiveSportsFeedRepository.parse("").isEmpty())
         assertTrue(LiveSportsFeedRepository.parse("<html>not a feed</html>").isEmpty())

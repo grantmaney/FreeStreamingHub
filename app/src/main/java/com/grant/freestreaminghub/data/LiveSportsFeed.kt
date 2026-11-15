@@ -44,6 +44,11 @@ data class LiveEvent(
      * playable ([isBroadcast]) but can't go in a Multi-View box.
      */
     val webPage: Boolean = false,
+    /**
+     * True when [streamUrl] is an HLS playlist whose address doesn't end in .m3u8 ("link|Hls=1" in
+     * the list; the fourth site's ".../load-playlist" links, 2026-11-14), so the player is told.
+     */
+    val hls: Boolean = false,
     /** The feed's own title before clean-up ("LIVE 72' 2 Man City 0 Liverpool"); used only to work out the sport. */
     val rawTitle: String = title,
 )
@@ -340,6 +345,7 @@ object LiveSportsFeedRepository {
         val url = rawUrl.substringBefore('|').trim()
         val flags = rawUrl.substringAfter('|', "").split('&').map { it.trim().lowercase() }
         val web = "web=1" in flags
+        val hls = "hls=1" in flags
         val piped = rawUrl.substringAfter('|', "").split('&').mapNotNull { kv ->
             val k = kv.substringBefore('=').trim()
             val v = java.net.URLDecoder.decode(kv.substringAfter('=', "").trim(), "UTF-8")
@@ -355,9 +361,10 @@ object LiveSportsFeedRepository {
             category = normalizeCategory(category),
             streamUrl = url,
             logo = logo,
-            isBroadcast = web || isDirectMedia(url),
+            isBroadcast = web || hls || isDirectMedia(url),
             headers = extra + piped,
             webPage = web,
+            hls = hls,
             rawTitle = title,
         )
     }

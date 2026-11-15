@@ -146,7 +146,7 @@ def run_once(headless: bool, timeout_s: int) -> str:
     # local.properties, so pass it along unless it's already set in Windows.
     # SPORTS_FEED_SOURCE_2 (the second site, for live games the first one has paywalled) too.
     env = dict(os.environ)
-    for name in ("SPORTS_FEED_SOURCE", "SPORTS_FEED_SOURCE_2"):
+    for name in ("SPORTS_FEED_SOURCE", "SPORTS_FEED_SOURCE_2", "SPORTS_FEED_SOURCE_4"):
         if env.get(name):
             continue
         try:
@@ -256,7 +256,8 @@ def _direct_media(line: str) -> str | None:
     if len(parts) < 3 or line.startswith("#"):
         return None
     url = parts[2].split("|")[0].split("#")[0].split("?")[0].lower()
-    if not (url.endswith(MEDIA_EXTENSIONS) or ".m3u8/" in url or ".mpd/" in url):
+    flags = [f.strip().lower() for f in parts[2].partition("|")[2].split("&")]
+    if not (url.endswith(MEDIA_EXTENSIONS) or ".m3u8/" in url or ".mpd/" in url or "hls=1" in flags):
         return None
     return (parts[0] + "|" + parts[1]).lower()
 
