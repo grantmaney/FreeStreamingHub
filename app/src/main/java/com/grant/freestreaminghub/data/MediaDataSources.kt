@@ -34,6 +34,8 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.grant.freestreaminghub.HubApp
@@ -142,7 +144,10 @@ object MediaDataSources {
                     .build()
         }
         val exo = ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { PrefetchingDataSource(http.createDataSource(), prefetch) }))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(DataSource.Factory { PrefetchingDataSource(http.createDataSource(), prefetch) })
+                    .setLoadErrorHandlingPolicy(PatientLoadPolicy()),
+            )
             .setBandwidthMeter(bandwidthMeter(context))
             .setLoadControl(
                 if (multiView) {
@@ -621,5 +626,33 @@ internal class HeaderFallbackFactory(
             current?.close()
             current = null
         }
+    }
+}
+
+/**
+ * Some stream servers refuse a piece now and then (403/404/5xx) and serve it a moment later
+ * (2026-11-15, an NFL game: about 1 request in 4 refused, the same piece fine seconds later).
+ * ExoPlayer's default treats a refused piece as final and stops the stream; this asks again,
+ * 1-4 s apart, up to [TRIES] times, without dropping the quality level, before giving up.
+ */
+@OptIn(UnstableApi::class)
+internal class PatientLoadPolicy : DefaultLoadErrorHandlingPolicy(TRIES) {
+    private fun flaky(e: java.io.IOException) =
+        e is HttpDataSource.InvalidResponseCodeException && e.responseCode in FLAKY_CODES
+
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+        if (flaky(loadErrorInfo.exception)) minOf(1_000L * loadErrorInfo.errorCount, 4_000L)
+        else super.getRetryDelayMsFor(loadErrorInfo)
+
+    override fun getFallbackSelectionFor(
+        fallbackOptions: LoadErrorHandlingPolicy.FallbackOptions,
+        loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo,
+    ): LoadErrorHandlingPolicy.FallbackSelection? =
+        if (flaky(loadErrorInfo.exception) && loadErrorInfo.errorCount < TRIES) null
+        else super.getFallbackSelectionFor(fallbackOptions, loadErrorInfo)
+
+    companion object {
+        const val TRIES = 8
+        val FLAKY_CODES = setOf(403, 404, 410, 429, 500, 502, 503, 504)
     }
 }
