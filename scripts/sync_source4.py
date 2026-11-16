@@ -88,6 +88,44 @@ def _js_text(raw: str) -> str:
     return htmllib.unescape(raw)
 
 
+def _norm(text: str) -> str:
+    return " " + re.sub(r"[^a-z0-9]+", " ", text.lower().replace("&", " and ")).strip() + " "
+
+
+def espn_live_games() -> list[tuple[set[str], set[str]]]:
+    """ESPN's games on right now, as (full team names, nicknames) per game. The site's own status
+    can be wrong (2026-11-15: a live Sunday night game was listed as starting at "01:20 AM"), so a
+    game ESPN has as live is opened whatever its card says. Empty when ESPN can't be read."""
+    import urllib.request
+    try:
+        from game_time_sync import LEAGUES
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for path, query in LEAGUES.items():
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard" + (f"?{query}" if query else "")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "HubSports-sync"}), timeout=15) as r:
+                board = json.load(r)
+        except Exception:  # noqa: BLE001 - one league failing shouldn't stop the others
+            continue
+        for ev in board.get("events", []):
+            if ev.get("status", {}).get("type", {}).get("state") != "in":
+                continue
+            sides = [c.get("team", {}) for c in ((ev.get("competitions") or [{}])[0]).get("competitors", [])]
+            full = {_norm(t.get("displayName", "")) for t in sides} - {"  "}
+            nick = {_norm(t.get("name", "")) for t in sides} - {"  "}
+            out.append((full, nick))
+    return out
+
+
+def espn_says_live(game: dict, live: list) -> bool:
+    """A full team name, or both nicknames, in the card's title or the game's address."""
+    text = _norm(game["title"] + " " + urllib.parse.urlparse(game["url"]).path.replace("-", " "))
+    return any(any(f in text for f in full) or (len(nick) == 2 and all(n in text for n in nick))
+               for full, nick in live)
+
+
 async def read_player(req, game_url: str) -> dict:
     """{'url', 'referer', 'origin', 'title'} of a game page's playlist, or {} when it has none."""
     r = await req.get(game_url, headers={"Referer": "/".join(game_url.split("/")[:3]) + "/"}, timeout=20000)
@@ -166,9 +204,12 @@ async def main4() -> None:
                 print(f"Page skipped: {type(e).__name__}")
         await browser.close()
 
+        live_on_espn = espn_live_games()
         for g in games.values():
             g["state"] = state_of(g["text"])
             g["title"] = title_from_card(g["text"])
+            if g["state"] in ("later", "final") and espn_says_live(g, live_on_espn):
+                g["state"] = "live"
         counts = {s: sum(1 for g in games.values() if g["state"] == s) for s in ("live", "unknown", "later", "final")}
         print(f"Games: {counts}")
         if os.environ.get("HUB_DISCOVER_ONLY"):
