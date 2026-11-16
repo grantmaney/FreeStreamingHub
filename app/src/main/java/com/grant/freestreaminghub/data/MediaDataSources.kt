@@ -23,6 +23,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.UriUtil
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
@@ -112,9 +113,12 @@ object MediaDataSources {
         fun siteOf(u: String) = u.substringBefore("://") + "://" + u.substringAfter("://").substringBefore('/').substringBefore('?')
         val referer = headers["Referer"] ?: (siteOf(url) + "/")
         val sent = mapOf("Referer" to referer, "Origin" to siteOf(referer)) + headers.filterKeys { it != "User-Agent" }
-        val http = OkHttpDataSource.Factory(client)
-            .setUserAgent(headers["User-Agent"] ?: BROWSER_UA)
-            .setDefaultRequestProperties(sent)
+        val ua = headers["User-Agent"] ?: BROWSER_UA
+        val http = HeaderFallbackFactory(
+            withHeaders = OkHttpDataSource.Factory(client).setUserAgent(ua).setDefaultRequestProperties(sent),
+            bare = OkHttpDataSource.Factory(client).setUserAgent(ua),
+            ownHost = Uri.parse(url).host.orEmpty(),
+        )
         val prefetch = ChunkPrefetcher(http, bandwidthMeter(context))
         val media = MediaItem.Builder()
             .setUri(url)
@@ -567,5 +571,55 @@ private class PrefetchingDataSource(private val upstream: DataSource, private va
         passthrough = false
         bytes = null
         uri = null
+    }
+}
+
+/**
+ * The player site's Referer/Origin go with every request, but some streams' video pieces come from
+ * another network that refuses them (2026-11-15: an NFL game's pieces answered 404 with the site's
+ * Referer and 200 without). When a host other than the stream's own refuses a request (401-404),
+ * it is asked again without those headers, and from then on this player asks it without them.
+ */
+@OptIn(UnstableApi::class)
+internal class HeaderFallbackFactory(
+    private val withHeaders: DataSource.Factory,
+    private val bare: DataSource.Factory,
+    private val ownHost: String,
+) : DataSource.Factory {
+    private val bareHosts = ConcurrentHashMap.newKeySet<String>()
+
+    override fun createDataSource(): DataSource = object : DataSource {
+        private val listeners = mutableListOf<TransferListener>()
+        private var current: DataSource? = null
+
+        override fun addTransferListener(transferListener: TransferListener) { listeners += transferListener }
+
+        private fun make(f: DataSource.Factory) = f.createDataSource().also { s -> listeners.forEach(s::addTransferListener) }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val host = dataSpec.uri.host.orEmpty()
+            if (host in bareHosts) return make(bare).also { current = it }.open(dataSpec)
+            val first = make(withHeaders).also { current = it }
+            return try {
+                first.open(dataSpec)
+            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                if (host == ownHost || host.isEmpty() || e.responseCode !in 401..404) throw e
+                runCatching { first.close() }
+                val second = make(bare).also { current = it }
+                second.open(dataSpec).also { bareHosts += host }
+            }
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            current?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+
+        override fun getUri(): Uri? = current?.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> = current?.responseHeaders ?: emptyMap()
+
+        override fun close() {
+            current?.close()
+            current = null
+        }
     }
 }
