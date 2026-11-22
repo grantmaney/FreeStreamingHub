@@ -51,6 +51,7 @@ fun main(args: Array<String>) {
     val script = args.joinToString(" ").split(';').map { it.trim() }.filter { it.isNotEmpty() }
     val out = File(System.getProperty("snapshot.out") ?: "build/snapshots").apply { mkdirs() }
     HubApp.init()
+    com.grant.freestreaminghub.ui.components.PointerFocus.fromPointer = { androidx.tv.material3.DesktopPointer.recent() }
     val owner = object : LifecycleOwner, ViewModelStoreOwner {
         val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
         override val lifecycle: Lifecycle get() = registry
@@ -87,6 +88,7 @@ fun main(args: Array<String>) {
                 }
                 val type = if (id == java.awt.event.KeyEvent.KEY_PRESSED) KeyEventType.KeyDown else KeyEventType.KeyUp
                 val native = java.awt.event.KeyEvent(source, id, System.currentTimeMillis(), 0, (key.keyCode).toInt(), java.awt.event.KeyEvent.CHAR_UNDEFINED)
+                androidx.tv.material3.DesktopPointer.clear() // as the real window does for every key
                 scene.sendKeyEvent(KeyEvent(key, type, nativeEvent = native))
             }
             for (step in script) {

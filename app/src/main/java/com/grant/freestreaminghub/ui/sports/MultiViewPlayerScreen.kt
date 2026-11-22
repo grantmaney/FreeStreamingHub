@@ -337,11 +337,12 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     }
 
     DisposableEffect(Unit) {
-        // Leaving the app pauses everything; coming back rejoins each stream at the live edge.
+        // Leaving the app (minimized on the PC, not just another window clicked) pauses everything; coming
+        // back rejoins each stream at the live edge.
         val observer = LifecycleEventObserver { _, ev ->
             when (ev) {
-                Lifecycle.Event.ON_PAUSE -> boxes.forEach { it.player.pause() }
-                Lifecycle.Event.ON_RESUME -> boxes.forEach { it.player.goLive() }
+                Lifecycle.Event.ON_STOP -> boxes.forEach { it.player.pause() }
+                Lifecycle.Event.ON_START -> boxes.forEach { it.player.goLive() }
                 else -> Unit
             }
         }

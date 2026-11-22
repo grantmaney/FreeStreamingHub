@@ -175,7 +175,8 @@ private class VlcStreamPlayer(
     }
 
     private fun applyVolume() {
-        mp?.audio()?.setVolume((wantVolume * 100).toInt())
+        // Test runs (hub.silent) stay at 0 even if VLC ignored --no-audio.
+        mp?.audio()?.setVolume(if (System.getProperty("hub.silent") == "true") 0 else (wantVolume * 100).toInt())
     }
 
     override fun play() { mp?.controls()?.setPause(false) }

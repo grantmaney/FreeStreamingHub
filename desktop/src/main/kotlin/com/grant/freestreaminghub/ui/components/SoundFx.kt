@@ -51,8 +51,11 @@ object SoundFx {
         }
     }
 
+    /** The off-screen test tool (Snapshot.kt) runs silent: Grant heard test clicks through his speakers (2026-11-21). */
+    private val silent = System.getProperty("hub.silent") == "true"
+
     private fun play(index: Int, volume: Float = 1f) {
-        if (!enabled) return
+        if (!enabled || silent) return
         val set = key
         Thread {
             val clip = clips(set)[index] ?: return@Thread

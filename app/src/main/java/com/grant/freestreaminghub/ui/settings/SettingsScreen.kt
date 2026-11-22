@@ -137,14 +137,14 @@ private fun SectionRail(current: Section, teamCount: Int, themeName: String, ite
 private fun RailItem(title: String, subtitle: String?, selected: Boolean, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Surface(
-        onClick = {},
+        onClick = onFocused, // the desktop app's mouse opens a section by clicking it
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) {
                     SoundFx.move()
-                    onFocused()
+                    if (!com.grant.freestreaminghub.ui.components.PointerFocus.fromPointer()) onFocused()
                 }
             },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),

@@ -172,11 +172,12 @@ private fun LivePlayer(event: LiveEvent, onFailed: (String) -> Unit, onPlaying: 
 
     DisposableEffect(player) {
         player.onError = onFailed
-        // Leaving the app (Home button) pauses; a live stream picks up at the live edge on return.
+        // Leaving the app (Home button; minimized on the PC) pauses; a live stream picks up at the live edge on
+        // return. Not on ON_PAUSE: on the PC that fires whenever another window is clicked (2026-11-21).
         val observer = LifecycleEventObserver { _, ev ->
             when (ev) {
-                Lifecycle.Event.ON_PAUSE -> player.pause()
-                Lifecycle.Event.ON_RESUME -> player.goLive()
+                Lifecycle.Event.ON_STOP -> player.pause()
+                Lifecycle.Event.ON_START -> player.goLive()
                 else -> Unit
             }
         }

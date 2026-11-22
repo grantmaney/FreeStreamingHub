@@ -53,6 +53,8 @@ import androidx.compose.ui.platform.debugInspectorInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.launch
 
 @Composable
@@ -156,6 +158,7 @@ internal fun Modifier.handleDPadEnter(
         val isPressed by interactionSource.collectIsPressedAsState()
 
         val focusRequester = remember { FocusRequester() }
+        val where = remember { arrayOfNulls<LayoutCoordinates>(1) }
         var downAt by remember { mutableStateOf(0L) }
 
         this.onFocusChanged {
@@ -195,13 +198,23 @@ internal fun Modifier.handleDPadEnter(
             }
             // Desktop copy: the mouse. Hovering focuses (like moving there with the remote), a
             // click presses, press-and-hold is a long click.
+            // Only real pointer movement counts: when content slides under a still pointer (mouse
+            // wheel, a row scrolling) Compose also reports Enter/Move, and following those made the
+            // highlight jump around (2026-11-21).
             .focusRequester(focusRequester)
+            .onGloballyPositioned { where[0] = it }
             .pointerInput(onClick, onLongClick) {
                 awaitPointerEventScope {
                     while (true) {
                         val e = awaitPointerEvent()
                         if (e.type == PointerEventType.Enter || e.type == PointerEventType.Move) {
-                            runCatching { focusRequester.requestFocus() }
+                            val c = where[0]
+                            val at = e.changes.firstOrNull()?.position
+                            val inWindow = if (c != null && c.isAttached && at != null) runCatching { c.localToWindow(at) }.getOrNull() else null
+                            if (DesktopPointer.moved(inWindow)) {
+                                DesktopPointer.markFocus()
+                                runCatching { focusRequester.requestFocus() }
+                            }
                         }
                     }
                 }
@@ -209,6 +222,7 @@ internal fun Modifier.handleDPadEnter(
             .pointerInput(onClick, onLongClick) {
                 detectTapGestures(
                     onPress = {
+                        DesktopPointer.markFocus()
                         runCatching { focusRequester.requestFocus() }
                         interactionSource.emit(pressInteraction)
                         tryAwaitRelease()
@@ -219,6 +233,32 @@ internal fun Modifier.handleDPadEnter(
                 )
             }
     }
+
+/**
+ * Desktop copy: where the mouse pointer last really was (window pixels), and when it last moved
+ * focus. The app's scrolling (Main.kt) doesn't scroll for focus the mouse gave: the item is
+ * already under the pointer, and scrolling would slide another item under it.
+ */
+object DesktopPointer {
+    private var last: Offset? = null
+    @Volatile private var focusAt = 0L
+
+    /** True when [inWindow] is a new pointer position (false for content moving under a still pointer). */
+    fun moved(inWindow: Offset?): Boolean {
+        if (inWindow == null) return true
+        val prev = last
+        last = inWindow
+        return prev == null || (prev - inWindow).getDistance() > 0.5f
+    }
+
+    fun markFocus() { focusAt = System.nanoTime() }
+
+    /** Keys clear it, so keyboard focus right after a mouse move still scrolls. */
+    fun clear() { focusAt = 0L }
+
+    /** Focus moved because of the mouse within the last [ms]. */
+    fun recent(ms: Long = 400): Boolean = System.nanoTime() - focusAt < ms * 1_000_000
+}
 
 private val DesktopEnterKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)
 

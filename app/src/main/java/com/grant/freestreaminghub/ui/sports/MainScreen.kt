@@ -111,7 +111,7 @@ fun MainScreen(
                         selected = tab == t,
                         modifier = Modifier
                             .focusRequester(navFocus.getValue(t))
-                            .onFocusChanged { if (it.isFocused) tab = t },
+                            .onFocusChanged { if (it.isFocused && !com.grant.freestreaminghub.ui.components.PointerFocus.fromPointer()) tab = t },
                     )
                 }
                 Spacer(Modifier.weight(1f))

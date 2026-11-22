@@ -1,5 +1,8 @@
 package com.grant.freestreaminghub
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -27,6 +30,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import androidx.tv.material3.DesktopPointer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.grant.freestreaminghub.data.SettingsRepository
 import com.grant.freestreaminghub.data.ThemeId
@@ -82,6 +86,7 @@ object HubApp {
  */
 fun main() {
     HubApp.init()
+    com.grant.freestreaminghub.ui.components.PointerFocus.fromPointer = { DesktopPointer.recent() }
     application {
         val state = rememberWindowState(size = DpSize(1280.dp, 760.dp), placement = WindowPlacement.Maximized)
         val icon = remember { javaClass.getResourceAsStream("/mipmap-xxxhdpi/ic_launcher.png")?.use { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) } }
@@ -91,6 +96,7 @@ fun main() {
             icon = icon,
             state = state,
             onPreviewKeyEvent = { e ->
+                DesktopPointer.clear()
                 when {
                     e.type != KeyEventType.KeyDown -> false
                     e.key == Key.F11 -> {
@@ -120,6 +126,23 @@ fun main() {
     }
 }
 
+/**
+ * Scrolling like the TV: Android TV moves a focused item to a spot 30% in from the start of its
+ * row or page (Compose's TV default); the desktop's default scrolls only until the item touches
+ * the edge, which left the highlighted card clipped there (2026-11-21). Focus the mouse gave
+ * doesn't scroll at all: that item is already under the pointer.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private val TvScrolling = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        if (DesktopPointer.recent()) return 0f
+        val target = 0.3f * containerSize
+        val lead = if (size <= containerSize && containerSize - target < size) containerSize - size else target
+        return offset - lead
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun App() {
     // Wait for the saved settings (a few ms) so the first frame already has your theme and size.
@@ -152,7 +175,10 @@ internal fun App() {
         // Fit a 960x540 dp "TV screen" in the window, then apply Display size (Settings).
         val tvDensity = minOf(constraints.maxWidth / 960f, constraints.maxHeight / 540f)
         val base = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(tvDensity * prefs.displaySize.scale, base.fontScale)) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(tvDensity * prefs.displaySize.scale, base.fontScale),
+            LocalBringIntoViewSpec provides TvScrolling,
+        ) {
             FreeStreamingHubTheme {
                 AppNavigation()
             }
