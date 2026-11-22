@@ -56,6 +56,13 @@ abstract class StreamPlayer {
      */
     open var detectBreaks: Boolean = false
 
+    /**
+     * Check every this many seconds (1 = every second). Multi-View sets 2-3 for boxes you're neither
+     * on nor hearing: with 4 boxes, checking all of them every second (a picture copy plus two
+     * models each) was more than the TV's processor could do alongside 4 videos (2026-11-21).
+     */
+    var breakEverySec: Int = 1
+
     /** The stream looks like it's on a commercial break right now (studio shows and highlights count as the game). */
     var onBreak by mutableStateOf(false)
         protected set

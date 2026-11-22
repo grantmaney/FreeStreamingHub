@@ -257,6 +257,12 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     LaunchedEffect(detect, boxes.map { it.player }) { boxes.forEach { it.player.detectBreaks = detect } }
     // The box you hear (normally [active]).
     var sound by remember { mutableIntStateOf(0) }
+    // The box you're on and the one you hear are checked every second; the rest less often, so 3-4
+    // boxes don't overload the TV (each check copies the picture and runs two models).
+    LaunchedEffect(boxes.map { it.player }, active, sound) {
+        val others = when { boxes.size >= 4 -> 3; boxes.size == 3 -> 2; else -> 1 }
+        boxes.forEachIndexed { i, b -> b.player.breakEverySec = if (i == active || i == sound) 1 else others }
+    }
     LaunchedEffect(follow, favs) {
         var lastHome = -1
         snapshotFlow { Triple(active, expanded, boxes.map { Triple(it.onBreak, it.watchable, it.game) }) }.collect { (home, full, _) ->
@@ -275,7 +281,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                 }
             }
             if (target != sound) {
-                if (com.grant.freestreaminghub.BuildConfig.DEBUG) android.util.Log.i(
+                com.grant.freestreaminghub.data.MediaDataSources.debugLog(
                     "HubBreaks",
                     "sound $sound -> $target home=$home full=$full follow=$follow states=" +
                         boxes.joinToString(",") { b -> "${if (b.onBreak) "B" else "g"}${if (b.watchable) "w" else "-"}${if (b.buffering) "buf" else ""}" },

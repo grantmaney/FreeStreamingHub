@@ -37,6 +37,10 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32Buffe
  * like on the TV.
  */
 object MediaDataSources {
+    /** The TV app logs a few debug lines (commercial-break decisions); the desktop app has no use for them. */
+    @Suppress("UNUSED_PARAMETER")
+    fun debugLog(tag: String, line: String) {}
+
     /** One VLC engine for every player; null when VLC isn't installed. */
     private val factory: MediaPlayerFactory? by lazy {
         if (!NativeDiscovery().discover()) return@lazy null

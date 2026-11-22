@@ -70,6 +70,11 @@ import okhttp3.OkHttpClient
  *    small video chunks (a live stream fetches one every 2-6 s)
  */
 object MediaDataSources {
+    /** Debug builds only: a line in the device log (the desktop app's copy of this file has its own). */
+    fun debugLog(tag: String, line: String) {
+        if (com.grant.freestreaminghub.BuildConfig.DEBUG) android.util.Log.i(tag, line)
+    }
+
     /** Stream downloads only (no keys). Shared so connections are reused across chunks and players. */
     private val client by lazy {
         OkHttpClient.Builder()
@@ -283,6 +288,7 @@ private class ExoStreamPlayer(
     private var released = false
     private var detector: BreakDetector? = null
     private var busy = false
+    private var ticks = 0
 
     override var detectBreaks: Boolean = false
         set(on) {
@@ -296,6 +302,7 @@ private class ExoStreamPlayer(
         override fun run() {
             if (released || !detectBreaks) return
             MAIN.postDelayed(this, 1_000)
+            if (++ticks % breakEverySec.coerceAtLeast(1) != 0) return
             // Paused or stalled: nothing new to hear; skip (the detector keeps its state).
             if (busy || !exo.isPlaying) return
             val sound = tap.lastSecond(minFresh = 12_000) ?: return
