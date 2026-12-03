@@ -3,6 +3,7 @@ package com.grant.freestreaminghub.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.ln
 import kotlin.math.sqrt
 
@@ -71,10 +72,13 @@ class BreakDetector(private val m: BreakModel) {
     var lastMemory = 0f; private set
 
     /**
-     * One second: [scores] = YAMNet's 521 scores for the last 0.975 s of sound; [embedding] = the
-     * picture's MobileNet embedding now, or null when it isn't on screen. Returns [onBreak].
+     * One check: [scores] = YAMNet's 521 scores for the last 0.975 s of sound; [embedding] = the
+     * picture's MobileNet embedding now, or null when it isn't on screen. [seconds] since the last
+     * check (the app checks every 2-5 s, 2026-11-21): the filter's stickiness is per second, so over
+     * n seconds a game carries on with chance stay^n (lab: same accuracy as checking every second
+     * within ~1%, half to a fifth of the work). Returns [onBreak].
      */
-    fun step(scores: FloatArray, embedding: FloatArray?): Boolean {
+    fun step(scores: FloatArray, embedding: FloatArray?, seconds: Int = 1): Boolean {
         val logs = FloatArray(nc) { ln(scores[classes[it]] + 1e-3f) }
         sound.addLast(logs)
         while (sound.size > 9) sound.removeFirst()
@@ -117,7 +121,10 @@ class BreakDetector(private val m: BreakModel) {
         }
         // Chance of a break before this second's evidence: a break carries on with chance
         // [stayBreak], the game with chance [stay].
-        val prior = p * f.stayBreak + (1 - p) * (1 - f.stay)
+        val dt = seconds.coerceIn(1, 10).toDouble()
+        val stayBreak = f.stayBreak.pow(dt)
+        val stay = f.stay.pow(dt)
+        val prior = p * stayBreak + (1 - p) * (1 - stay)
         val lo = ln(prior / (1 - prior)) + lg
         p = (1.0 / (1.0 + exp(-lo.coerceIn(-30.0, 30.0)))).coerceIn(1e-3, 1 - 1e-3)
         chance = p

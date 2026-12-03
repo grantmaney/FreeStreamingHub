@@ -257,11 +257,11 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
     LaunchedEffect(detect, boxes.map { it.player }) { boxes.forEach { it.player.detectBreaks = detect } }
     // The box you hear (normally [active]).
     var sound by remember { mutableIntStateOf(0) }
-    // The box you're on and the one you hear are checked every second; the rest less often, so 3-4
-    // boxes don't overload the TV (each check copies the picture and runs two models).
-    LaunchedEffect(boxes.map { it.player }, active, sound) {
-        val others = when { boxes.size >= 4 -> 3; boxes.size == 3 -> 2; else -> 1 }
-        boxes.forEachIndexed { i, b -> b.player.breakEverySec = if (i == active || i == sound) 1 else others }
+    // The box you're on and the one you hear are checked every 2 s, the others every 5 s, and every
+    // box every 2 s while yours is on a break (so sound moves to one that's really on).
+    val homeOnBreak = boxes.getOrNull(active)?.onBreak == true
+    LaunchedEffect(boxes.map { it.player }, active, sound, homeOnBreak) {
+        boxes.forEachIndexed { i, b -> b.player.breakEverySec = if (i == active || i == sound || homeOnBreak) 2 else 5 }
     }
     LaunchedEffect(follow, favs) {
         var lastHome = -1
@@ -509,13 +509,12 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                     .padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
-        AnimatedVisibility(
-            visible = editing,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(220)),
-            modifier = Modifier.align(Alignment.CenterEnd),
-        ) {
-            GamesPanel(boxes, active, latestGames, onPick = { pick(it); SoundFx.select() })
+        // No fade: on the TV, 4 videos are blended into the 4K picture by the graphics chip, and each
+        // fade frame redrew this big panel on top; it opened noticeably slower (2026-12-02).
+        if (editing) {
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                GamesPanel(boxes, active, latestGames, onPick = { pick(it); SoundFx.select() })
+            }
         }
         AnimatedVisibility(
             visible = notice != null && !editing && moving < 0,
@@ -579,7 +578,7 @@ private fun GamesPanel(boxes: List<StreamBox>, active: Int, knownGames: List<Gam
         Modifier
             .fillMaxHeight()
             .width(560.dp)
-            .background(Color.Black.copy(alpha = 0.9f))
+            .background(Color(0xFF0B0B0D))
             .padding(start = 32.dp, end = 32.dp, top = 36.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -618,7 +617,8 @@ private fun ChoiceRow(c: Choice, onScreen: Boolean, action: String, modifier: Mo
         onClick = onClick,
         modifier = modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = CardDefaults.shape(shape),
-        scale = CardDefaults.scale(focusedScale = 1.02f),
+        // No grow-on-focus animation (each of its frames redraws the row); the border shows focus.
+        scale = CardDefaults.scale(focusedScale = 1f),
         colors = CardDefaults.colors(
             containerColor = if (onScreen) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f),
             focusedContainerColor = Color.White.copy(alpha = 0.24f),

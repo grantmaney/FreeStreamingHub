@@ -19,6 +19,9 @@ object SoundFx {
     private var lastMove = 0L
 
     @Volatile var enabled = true
+
+    /** A test run that must make no sound (see HubApp's silent_test file). */
+    @Volatile var silenced = false
     /** Which sound set plays (Settings → Theme). */
     @Volatile private var key = "default"
 
@@ -68,7 +71,7 @@ object SoundFx {
     }
 
     private fun play(id: Int, volume: Float = 1f) {
-        if (!enabled || id == 0) return
+        if (!enabled || silenced || id == 0) return
         pool?.play(id, volume, volume, 1, 0, 1f)
     }
 

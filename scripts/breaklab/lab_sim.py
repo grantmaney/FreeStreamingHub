@@ -1,6 +1,7 @@
 """Python twin of the app's BreakDetector (same math, same order), driven by the exported model json.
 Also writes a golden file for the Kotlin unit test:
-  golden.bin = int32 n, then per second: 521 f32 scores, 1024 f32 embedding, f32 expected chance.
+  golden.bin = int32 -2 (format 2), int32 n, then per check: int32 seconds since the last check, 521 f32 scores,
+  1024 f32 embedding, f32 expected chance. Checks come every 2 s, with stretches every 5 s, like the app.
 usage: python -I lab_sim.py model.json sid start end golden.bin"""
 import json, struct, sys
 from pathlib import Path
@@ -18,7 +19,7 @@ class Detector:
     def lin(L, x):
         return float(np.sum((np.asarray(x, np.float32) - np.asarray(L["mu"], np.float32)) / np.asarray(L["sd"], np.float32) * np.asarray(L["w"], np.float32)) + L["b"])
 
-    def step(self, scores, emb):
+    def step(self, scores, emb, dt=1):  # dt = seconds since the last check (stickiness is per second)
         m = self.m; nc = self.nc
         logs = np.log(np.asarray(scores, np.float32)[self.cls] + np.float32(1e-3)).astype(np.float32)
         self.sound.append(logs); self.sound = self.sound[-9:]
@@ -55,6 +56,7 @@ class Detector:
             self.prev = None; self.view = []
             fz = m["fuse_a"]
             lg = float(np.clip(fz["wa"] * la + fz["bias"], -10, 10)); stay, sb = fz["stay"], fz.get("stayBreak", fz["stay"])
+        dt = min(max(int(dt), 1), 10); stay, sb = stay ** dt, sb ** dt
         prior = self.p * sb + (1 - self.p) * (1 - stay)
         lo = np.log(prior / (1 - prior)) + lg
         self.p = float(np.clip(1 / (1 + np.exp(-np.clip(lo, -30, 30))), 1e-3, 1 - 1e-3))
@@ -65,14 +67,21 @@ def main():
     m = json.loads(Path(sys.argv[1]).read_text()); sid = sys.argv[2]; a, b = int(sys.argv[3]), int(sys.argv[4])
     Y = np.load(LAB / "feat" / f"{sid}_yam.npz")["Y"]; E = np.load(LAB / "feat" / f"{sid}_vis_mnv3s_embed01.npz")["E"]
     d = Detector(m)
+    # The app's schedule: every 2 s, every 5 s in every 3rd minute (a Multi-View box you're not on).
+    times, i = [], a
+    while i < b:
+        times.append(i); i += 5 if (i // 60) % 3 == 2 else 2
     with open(sys.argv[5], "wb") as f:
-        f.write(struct.pack("<i", b - a))
-        for i in range(a, b):
+        f.write(struct.pack("<i", -2)); f.write(struct.pack("<i", len(times)))
+        prev = None
+        for i in times:
+            dt = 1 if prev is None else i - prev; prev = i
             emb = None if (i // 60) % 5 == 4 else E[i]  # every 5th minute without a picture, to test both modes
-            p = d.step(Y[i], emb)
+            p = d.step(Y[i], emb, dt)
+            f.write(struct.pack("<i", dt))
             f.write(np.asarray(Y[i], "<f4").tobytes()); f.write((np.asarray(emb, "<f4") if emb is not None else np.full(1024, np.nan, "<f4")).tobytes())
             f.write(struct.pack("<f", p))
-    print("wrote", b - a, "seconds")
+    print("wrote", len(times), "checks")
 
 
 if __name__ == "__main__":

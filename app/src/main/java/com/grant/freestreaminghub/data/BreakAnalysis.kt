@@ -114,20 +114,44 @@ class SoundTap : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    /**
+     * Off while nothing is checking for commercials: the sound then passes straight through.
+     * Turning it on starts filling the ring again (the first check waits for fresh sound).
+     */
+    @Volatile var listening = false
+
+    // Reused copies of one buffer's samples: reading them one at a time from the audio buffer was
+    // a noticeable share of each player's playback thread on the TV (2026-12-02).
+    private var shorts = ShortArray(0)
+    private var floats = FloatArray(0)
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
         if (size == 0) return
         val out = replaceOutputBuffer(size)
-        val start = inputBuffer.position()
+        if (!listening) {
+            out.put(inputBuffer)
+            out.flip()
+            return
+        }
         val bytesPerSample = if (float) 4 else 2
         val frames = size / (bytesPerSample * channels)
+        val n = frames * channels
+        val view = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
+        if (float) {
+            if (floats.size < n) floats = FloatArray(n)
+            view.asFloatBuffer().get(floats, 0, n)
+        } else {
+            if (shorts.size < n) shorts = ShortArray(n)
+            view.asShortBuffer().get(shorts, 0, n)
+        }
         synchronized(ring) {
-            var pos = start
+            var i = 0
             for (f in 0 until frames) {
                 var mono = 0f
                 for (c in 0 until channels) {
-                    mono += if (float) inputBuffer.getFloat(pos) else inputBuffer.getShort(pos) / 32768f
-                    pos += bytesPerSample
+                    mono += if (float) floats[i] else shorts[i] / 32768f
+                    i++
                 }
                 // Average the input samples that fall in each 16 kHz step (48 kHz: groups of 3).
                 acc += mono / channels; accN++

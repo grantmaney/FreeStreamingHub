@@ -49,6 +49,12 @@ class HubApp : Application() {
                 getExternalFilesDir(null)?.let { File(it, "test_streams.txt") }?.takeIf { it.exists() }?.readText()
             }
         }
+        // A test run on the TV (debug or release): files/silent_test present = no stream sound and
+        // no UI sounds. Only adb can put it there; delete it to get sound back.
+        if (getExternalFilesDir(null)?.let { File(it, "silent_test") }?.exists() == true) {
+            com.grant.freestreaminghub.data.MediaDataSources.silent = true
+            SoundFx.silenced = true
+        }
     }
 
     companion object {

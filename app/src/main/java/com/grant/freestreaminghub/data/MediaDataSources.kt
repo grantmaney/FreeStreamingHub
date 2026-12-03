@@ -75,6 +75,9 @@ object MediaDataSources {
         if (com.grant.freestreaminghub.BuildConfig.DEBUG) android.util.Log.i(tag, line)
     }
 
+    /** A test run on the TV: every player stays at volume 0 (see HubApp's silent_test file). */
+    @Volatile var silent = false
+
     /** Stream downloads only (no keys). Shared so connections are reused across chunks and players. */
     private val client by lazy {
         OkHttpClient.Builder()
@@ -289,11 +292,13 @@ private class ExoStreamPlayer(
     private var detector: BreakDetector? = null
     private var busy = false
     private var ticks = 0
+    private var lastCheckMs = 0L // when the last check's sound was taken (for the filter's seconds)
 
     override var detectBreaks: Boolean = false
         set(on) {
             if (field == on) return
             field = on
+            tap.listening = on
             MAIN.removeCallbacks(tick)
             if (on) MAIN.postDelayed(tick, 1_000) else { onBreak = false; breakChance = 0f }
         }
@@ -302,23 +307,27 @@ private class ExoStreamPlayer(
         override fun run() {
             if (released || !detectBreaks) return
             MAIN.postDelayed(this, 1_000)
-            if (++ticks % breakEverySec.coerceAtLeast(1) != 0) return
+            if (++ticks < breakEverySec.coerceAtLeast(1)) return
             // Paused or stalled: nothing new to hear; skip (the detector keeps its state).
             if (busy || !exo.isPlaying) return
             val sound = tap.lastSecond(minFresh = 12_000) ?: return
+            ticks = 0
             busy = true
-            grabPicture { px -> analyse(sound, px) }
+            val now = android.os.SystemClock.elapsedRealtime()
+            val seconds = if (lastCheckMs == 0L) 1 else ((now - lastCheckMs + 500) / 1000).toInt().coerceIn(1, 10)
+            lastCheckMs = now
+            grabPicture { px -> analyse(sound, px, seconds) }
         }
     }
 
-    private fun analyse(sound: FloatArray, picture: IntArray?) {
+    private fun analyse(sound: FloatArray, picture: IntArray?, seconds: Int) {
         runCatching {
             BreakAnalysis.thread.execute {
                 val result = runCatching {
                     val d = detector ?: BreakDetector(BreakAnalysis.model).also { detector = it }
                     val scores = BreakAnalysis.soundScores(sound)
                     val embedding = picture?.let { BreakAnalysis.pictureEmbedding(it) }
-                    d.step(scores, embedding)
+                    d.step(scores, embedding, seconds)
                     BreakLog.Step(d.chance.toFloat(), d.lastSound, if (embedding != null) d.lastPicture else null, d.lastMemory)
                 }
                 MAIN.post {
@@ -341,9 +350,8 @@ private class ExoStreamPlayer(
         if (w.windowStartTimeMs == C.TIME_UNSET) -1L else w.windowStartTimeMs + exo.currentPosition
     }.getOrDefault(-1L)
 
-    override var volume: Float
-        get() = exo.volume
-        set(v) { exo.volume = v }
+    override var volume: Float = 1f
+        set(v) { field = v; exo.volume = if (MediaDataSources.silent) 0f else v }
 
     override fun setQuality(maxHeight: Int?, best: Boolean) {
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -427,8 +435,9 @@ private class ChunkPrefetcher(private val http: DataSource.Factory, private val 
         lists.values.firstOrNull { url in it }?.let { list ->
             val i = list.indexOf(url)
             list.drop(i + 1).take(AHEAD).forEach { start(it, headers) }
-            // Chunks before the one just before this have been played.
-            list.take((i - 1).coerceAtLeast(0)).forEach { chunks.remove(it) }
+            // Chunks before this one have been read into the player's own buffer: let them go
+            // (keeping them held each piece of video twice in memory).
+            list.take(i).forEach { chunks.remove(it) }
         }
         return try {
             // Bounded: a chunk that isn't here by then means the player should try again (it
