@@ -59,12 +59,20 @@ private enum class Section(val title: String) { Teams("Sports teams"), Theme("Th
  * Sports teams to follow, display and sound, and credits.
  */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(focusTeams: Int = 0) {
     val scope = rememberCoroutineScope()
     val prefs by HubApp.settings.prefs.collectAsStateWithLifecycle(AppPrefs())
     val teams by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
     var section by rememberSaveable { mutableStateOf(Section.Teams) }
     val railItems = remember { Section.entries.associateWith { FocusRequester() } }
+    // From the welcome card's "Pick my teams": straight to Sports teams (Right goes into the grid).
+    androidx.compose.runtime.LaunchedEffect(focusTeams) {
+        if (focusTeams > 0) {
+            section = Section.Teams
+            kotlinx.coroutines.delay(400)
+            runCatching { railItems.getValue(Section.Teams).requestFocus() }
+        }
+    }
 
     Row(
         Modifier
@@ -184,6 +192,7 @@ private fun About() {
     ) {
         Text("About", style = MaterialTheme.typography.headlineSmall)
         Text("Sports LIVE · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
+        UpdateCheck()
         Spacer(Modifier.height(6.dp))
         listOf(
             "Scores, schedules, standings and game data from ESPN (espn.com). Team logos © their teams.",
@@ -194,5 +203,30 @@ private fun About() {
             "Fonts: Manrope, Anton, Graduate, Bebas Neue, Alfa Slab One, Barlow Condensed and Teko (SIL Open Font License).",
             "Not affiliated with any league or team. Team colors and logos come from ESPN.",
         ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint) }
+    }
+}
+
+/** "Check for updates" with the result beside it (TV only; the desktop app has no updates). */
+@Composable
+private fun UpdateCheck() {
+    if (!com.grant.freestreaminghub.data.AppInstaller.supported) return
+    val scope = rememberCoroutineScope()
+    val state by com.grant.freestreaminghub.data.Updates.state.collectAsStateWithLifecycle()
+    var checked by remember { mutableStateOf<String?>(null) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        com.grant.freestreaminghub.ui.components.SecondaryButton("Check for updates", {
+            checked = "Checking…"
+            scope.launch {
+                com.grant.freestreaminghub.data.Updates.dismissed.value = null
+                com.grant.freestreaminghub.data.Updates.check()
+                checked = when {
+                    com.grant.freestreaminghub.data.Updates.lastCheckOk != true -> "Couldn't check. Try again later."
+                    com.grant.freestreaminghub.data.Updates.state.value is com.grant.freestreaminghub.data.Updates.State.Available -> null
+                    else -> "You have the newest version."
+                }
+            }
+        })
+        (checked ?: (state as? com.grant.freestreaminghub.data.Updates.State.Available)?.let { "Version ${it.info.versionName} is available." })
+            ?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim) }
     }
 }

@@ -22,6 +22,7 @@ val platformFiles = listOf(
     "com/grant/freestreaminghub/HubApp.kt",
     "com/grant/freestreaminghub/data/MediaDataSources.kt",
     "com/grant/freestreaminghub/data/BreakAnalysis.kt",
+    "com/grant/freestreaminghub/data/AppInstaller.kt",
     "com/grant/freestreaminghub/ui/components/SoundFx.kt",
     "com/grant/freestreaminghub/ui/components/Keys.kt",
     "com/grant/freestreaminghub/ui/sports/AppLauncher.kt",

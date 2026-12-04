@@ -82,6 +82,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val watchLogKey = stringPreferencesKey("watch_log")
     private val muteCommercialsKey = booleanPreferencesKey("mute_commercials")
     private val soundFollowsKey = booleanPreferencesKey("sound_follows_game")
+    private val welcomeKey = booleanPreferencesKey("welcome_seen")
 
     /** Teams you follow, by full name (e.g. "San Diego Padres"). */
     val favoriteTeams: Flow<Set<String>> = store.data.map { it[teamsKey].orEmpty() }
@@ -97,6 +98,14 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             }
         }
     }
+
+    /** Whether the first-start welcome was shown (null until the store has loaded). */
+    val welcomeSeen: Flow<Boolean> = store.data.map { it[welcomeKey] ?: false }
+
+    suspend fun setWelcomeSeen() { store.edit { it[welcomeKey] = true } }
+
+    /** Follows several teams at once (restoring a list after a reinstall). */
+    suspend fun followAll(teams: Collection<String>) { store.edit { p -> p[teamsKey] = p[teamsKey].orEmpty() + teams } }
 
     /** What you've played and opened (ForYou uses it to order Home). */
     val watchLog: Flow<WatchLog> = store.data.map { WatchLog.decode(it[watchLogKey]) }

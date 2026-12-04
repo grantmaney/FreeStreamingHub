@@ -29,3 +29,4 @@ __pycache__/
 /sync_summary.txt
 /quick_links.json
 /adblock_hosts.txt
+scripts/release_gist.txt

@@ -29,19 +29,34 @@ android {
         targetSdk = 37
         // Raise versionCode with every build that goes on a TV: Google TV's home screen caches an
         // app's name and banner per versionCode, so the rename to Box Seat never showed (2026-12-03).
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
 
         // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.
         buildConfigField("String", "SPORTS_STREAM_FEED_URL", "\"$sportsStreamFeedUrl\"")
     }
 
+    // The app's permanent signing key (2026-12-03), outside the repo in C:\Dev\keys with its
+    // password in a file next to it (never printed). Every update must be signed with it, or
+    // phones and TVs refuse to install it over the old one: back the folder up. Machines without
+    // it sign release builds with the debug key instead (fine for testing, not for sharing).
+    val releaseKey = file("C:/Dev/keys/sportslive-release.jks")
+    val releasePass = file("C:/Dev/keys/sportslive-release.pass")
+    signingConfigs {
+        if (releaseKey.exists() && releasePass.exists()) {
+            create("release") {
+                storeFile = releaseKey
+                storePassword = releasePass.readText().trim()
+                keyAlias = "sportslive"
+                keyPassword = releasePass.readText().trim()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Personal app, never published: sign release builds with the debug key so the
-            // optimized build installs on the emulator/TV without a separate release keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")

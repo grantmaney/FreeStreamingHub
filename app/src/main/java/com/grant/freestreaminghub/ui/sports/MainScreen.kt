@@ -46,6 +46,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class Tab(val label: String) { Home("Home"), Schedule("Schedule"), Picks("Picks"), Settings("Settings") }
 
@@ -86,6 +87,43 @@ fun MainScreen(
     BackHandler(enabled = barHasFocus && tab != Tab.Home) {
         tab = Tab.Home
         runCatching { navFocus.getValue(Tab.Home).requestFocus() }
+    }
+
+    // In-app updates: look when the app opens and every 6 hours while it's on; coming back from
+    // Android's "install unknown apps" screen picks up where the update left off.
+    LaunchedEffect(Unit) {
+        while (true) {
+            com.grant.freestreaminghub.data.Updates.check()
+            delay(6 * 60 * 60_000L)
+        }
+    }
+    val updateScope = androidx.compose.runtime.rememberCoroutineScope()
+    val install: (com.grant.freestreaminghub.data.UpdateInfo) -> Unit = { info -> updateScope.launch { com.grant.freestreaminghub.data.Updates.install(info) } }
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            com.grant.freestreaminghub.data.Updates.retryAfterPermission()?.let(install)
+        }
+    }
+    val update by com.grant.freestreaminghub.data.Updates.state.collectAsStateWithLifecycle()
+    val dismissedUpdate by com.grant.freestreaminghub.data.Updates.dismissed.collectAsStateWithLifecycle()
+    val showUpdate = when (val u = update) {
+        is com.grant.freestreaminghub.data.Updates.State.Available -> dismissedUpdate != u.info.versionCode
+        com.grant.freestreaminghub.data.Updates.State.Idle -> false
+        else -> true
+    }
+    // First start with no teams: the welcome card (once).
+    val welcomeSeen by com.grant.freestreaminghub.HubApp.settings.welcomeSeen.collectAsStateWithLifecycle(true)
+    val followed by com.grant.freestreaminghub.HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(setOf(""))
+    val showWelcome = !welcomeSeen && followed.isEmpty() && !showUpdate
+    var focusTeams by remember { mutableStateOf(0) }
+    // "Pick my teams": once the card is gone (its focus fell to the bar's Home), go to Settings.
+    // Focusing the Settings tab opens it; SettingsScreen then puts the focus on Sports teams.
+    LaunchedEffect(focusTeams) {
+        if (focusTeams > 0) {
+            delay(150)
+            tab = Tab.Settings
+            runCatching { navFocus.getValue(Tab.Settings).requestFocus() }
+        }
     }
 
     val liveCount = state.games.count { it.state == GameState.Live }
@@ -135,10 +173,21 @@ fun MainScreen(
                     Tab.Home -> HomeTab(viewModel, onGame, onPlayStream, onMultiView)
                     Tab.Picks -> PicksTab(viewModel, onGame)
                     Tab.Schedule -> ScheduleTab(viewModel, onGame)
-                    Tab.Settings -> SettingsScreen()
+                    Tab.Settings -> SettingsScreen(focusTeams)
                 }
             }
         }
+        if (showUpdate) UpdatePrompt(update, install)
+        else if (showWelcome) WelcomePrompt(
+            onPickTeams = {
+                updateScope.launch { com.grant.freestreaminghub.HubApp.settings.setWelcomeSeen() }
+                focusTeams++
+            },
+            onSkip = {
+                updateScope.launch { com.grant.freestreaminghub.HubApp.settings.setWelcomeSeen() }
+                runCatching { navFocus.getValue(Tab.Home).requestFocus() }
+            },
+        )
     }
 }
 

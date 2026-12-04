@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import com.grant.freestreaminghub.data.SettingsRepository
 import com.grant.freestreaminghub.ui.components.SoundFx
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -34,6 +35,13 @@ class HubApp : Application() {
         // (/sdcard/Android/data/<package>/files). The PC's game-time feed sync reads it over adb
         // to know when your teams play. Team names only; no permission needed.
         appScope.launch {
+            // A list already there with nothing followed in the app (put back after a reinstall,
+            // e.g. with adb push): follow those teams again first.
+            runCatching {
+                val saved = getExternalFilesDir(null)?.let { File(it, "followed_teams.txt") }?.takeIf { it.exists() }
+                    ?.readLines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+                if (saved.isNotEmpty() && settings.favoriteTeams.first().isEmpty()) settings.followAll(saved)
+            }
             settings.favoriteTeams.collect { teams ->
                 runCatching {
                     val dir = getExternalFilesDir(null) ?: return@runCatching
