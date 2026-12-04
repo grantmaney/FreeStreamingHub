@@ -83,7 +83,13 @@ def push_apk(token: str, gist_id: str, apk: Path, owner: str = "x-access-token")
         shutil.copyfile(apk, repo / APK_NAME)
         subprocess.run(["git", "add", APK_NAME], cwd=repo, check=True)
         subprocess.run(["git", "-c", "user.name=Sports LIVE", "-c", "user.email=release@localhost", "commit", "-q", "-m", "Sports LIVE app"], cwd=repo, check=True)
-        run("push", "-q", "origin", "HEAD", cwd=repo)
+        try:
+            run("push", "-q", "origin", "HEAD", cwd=repo)
+        except RuntimeError:
+            # A fine-grained token can't push to a gist over git. Fall back to this PC's own GitHub
+            # sign-in (Git Credential Manager; may open a sign-in window the first time).
+            print("gist token can't push files; using this PC's GitHub sign-in instead")
+            subprocess.run(["git", "push", "-q", "origin", "HEAD"], cwd=repo, check=True)
 
 
 def main() -> int:

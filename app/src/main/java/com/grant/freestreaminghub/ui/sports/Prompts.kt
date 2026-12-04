@@ -95,7 +95,7 @@ fun UpdatePrompt(state: Updates.State, onInstall: (UpdateInfo) -> Unit) {
             listOfNotNull(
                 "Sports LIVE ${state.info.versionName} is ready to install. It takes about a minute.",
                 state.info.notes.takeIf { it.isNotBlank() }?.let { "What's new: $it" },
-                "After you press Update, choose Update (or Install) on the next screen.",
+                "On the next screen Android starts on Cancel: press Left to Update, then OK.",
             ),
             listOf(PromptButton("Update now", primary = true) { onInstall(state.info) }, PromptButton("Later") { Updates.later(state.info) }),
             onBack = { Updates.later(state.info) },
@@ -112,7 +112,7 @@ fun UpdatePrompt(state: Updates.State, onInstall: (UpdateInfo) -> Unit) {
             "One-time setting",
             listOf(
                 "To update itself, Sports LIVE needs permission to install apps.",
-                "On the screen that opened, turn on Sports LIVE, then press Back. The update starts by itself.",
+                "On the screen that opened, press OK to turn on Sports LIVE, then press Back. The update starts by itself.",
             ),
             listOf(PromptButton("Open the setting", primary = true) { com.grant.freestreaminghub.data.AppInstaller.openPermissionSettings() }, PromptButton("Later") { Updates.later(state.info) }),
             onBack = { Updates.later(state.info) },
@@ -120,7 +120,7 @@ fun UpdatePrompt(state: Updates.State, onInstall: (UpdateInfo) -> Unit) {
         )
         is Updates.State.Installing -> Prompt(
             "Installing…",
-            listOf("Choose Update (or Install) on Android's screen. Sports LIVE closes and comes back as the new version."),
+            listOf("On Android's screen, press Left to Update, then OK. Sports LIVE closes; open it again for the new version."),
             listOf(PromptButton("Try again", primary = true) { onInstall(state.info) }, PromptButton("Later") { Updates.later(state.info) }),
             onBack = { Updates.later(state.info) },
             key = "installing",
