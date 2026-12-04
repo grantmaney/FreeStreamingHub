@@ -1,7 +1,6 @@
 package com.grant.freestreaminghub.ui.sports
 
 import androidx.activity.compose.BackHandler
-import com.grant.freestreaminghub.ui.components.PrimaryButton
 import com.grant.freestreaminghub.data.MediaDataSources
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.type
@@ -83,8 +82,9 @@ import java.time.LocalDate
  * what's next, and finals.
  *
  * Multi-View: the button turns on pick mode. Then OK on a live game with a ▶ stream (or a stream
- * in a sport's row) adds it to a box; a bar fixed at the bottom shows the picks with "Watch N
- * together" (Back jumps there from anywhere, the play key starts too).
+ * in a sport's row) adds it to a box; the Multi-View button turns into "Watch N together", and a
+ * bar fixed at the bottom shows the picks with the same button (Back jumps there from anywhere,
+ * Back again takes off the last pick; the play key starts too).
  */
 @Composable
 fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (LiveEvent) -> Unit, onMultiView: (List<LiveEvent>) -> Unit) {
@@ -137,14 +137,30 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
             onMultiView(events)
         }
     }
-    // Pick mode's bar sits under the rows, always on screen: Back (or Down past the last row)
-    // reaches it from anywhere, so you never scroll back to the top to start watching.
+    // Pick mode's bar sits under the rows, always on screen, and the Multi-View button at the top
+    // turns into the same Watch button. Back: first to the bar's Watch button from anywhere; then
+    // each Back takes off the most recent pick; with none left, out of pick mode.
     val pickBarFocus = remember { FocusRequester() }
     var pickBarHasFocus by remember { mutableStateOf(false) }
+    var refocusMultiView by remember { mutableStateOf(false) }
     BackHandler(enabled = picking) {
-        // Back on the bar, or with nothing picked yet, leaves pick mode; otherwise it jumps to the bar.
-        if (pickBarHasFocus || state.picked.isEmpty()) viewModel.setPicking(false)
-        else runCatching { pickBarFocus.requestFocus() }
+        when {
+            state.picked.isEmpty() -> { refocusMultiView = pickBarHasFocus; viewModel.setPicking(false) }
+            !pickBarHasFocus -> runCatching { pickBarFocus.requestFocus() }
+            else -> viewModel.togglePick(state.picked.last())
+        }
+    }
+    // Leaving pick mode from the bottom bar (it disappears): back to the Multi-View button, so the
+    // focus doesn't fall to the top bar (which would switch tabs).
+    val multiViewFocus = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(picking) {
+        if (!picking && refocusMultiView) {
+            refocusMultiView = false
+            // The button may have scrolled off; bring the top back first so it can take the focus.
+            listState.scrollToItem(0)
+            runCatching { multiViewFocus.requestFocus() }
+        }
     }
     // The 4th pick fills Multi-View: straight to Watch.
     LaunchedEffect(state.picked.size) {
@@ -159,7 +175,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
             } else false
         },
     ) {
-    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item(key = "spotlight") {
             // Your team's live game, big, when one is on. Otherwise just the Multi-View button and
             // the stream count, and the rows start right below.
@@ -179,14 +195,32 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                     if (playable >= 2 || picking) {
                         // The same button in both modes (only its label and action change), so
                         // focus stays put when pick mode turns on or off.
+                        // One button, three jobs: start picking, Cancel (under 2 picked), Watch (2+).
+                        val canWatch = picking && state.picked.size >= 2
                         SecondaryButton(
-                            if (picking) "Cancel" else "⊞  Multi-View",
-                            { viewModel.setPicking(!picking) },
-                            modifier = Modifier.rememberFocus("multiview", focusMemory),
+                            when {
+                                !picking -> "⊞  Multi-View"
+                                canWatch -> "▶  Watch ${state.picked.size} together"
+                                else -> "Cancel"
+                            },
+                            {
+                                when {
+                                    !picking -> viewModel.setPicking(true)
+                                    canWatch -> watchTogether()
+                                    else -> viewModel.setPicking(false)
+                                }
+                            },
+                            modifier = Modifier.focusRequester(multiViewFocus).rememberFocus("multiview", focusMemory),
+                            primary = canWatch,
                         )
+                        if (canWatch) SecondaryButton("Cancel", { viewModel.setPicking(false) })
                     }
                     if (picking) {
-                        Text("Pick 2 to 4 games with a ▶ stream", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim)
+                        Text(
+                            if (state.picked.size < 2) "Pick 2 to 4 games with a ▶ stream" else "${state.picked.size} of ${MediaDataSources.MAX_MULTI_VIEW} picked",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Hub.TextDim,
+                        )
                     } else {
                         FeedStatus(state.streams, playable, Modifier.weight(1f))
                     }
@@ -344,7 +378,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
             focus = pickBarFocus,
             onFocusChanged = { pickBarHasFocus = it },
             onWatch = watchTogether,
-            onCancel = { viewModel.setPicking(false) },
+            onCancel = { refocusMultiView = true; viewModel.setPicking(false) },
         )
     }
     }
@@ -486,7 +520,8 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifie
 
 /**
  * Multi-View pick mode's bar, fixed under the rows: what's picked so far (box 1, 2, …), Watch and
- * Cancel. Back from anywhere on Home jumps here; the 4th pick jumps here by itself.
+ * Cancel. Back from anywhere on Home jumps here, Back here takes off the last pick; the 4th pick
+ * jumps here by itself.
  */
 @Composable
 private fun PickBar(
@@ -509,7 +544,7 @@ private fun PickBar(
     ) {
         Text("Multi-View", style = MaterialTheme.typography.titleMedium, color = Hub.Text)
         if (picked.isEmpty()) {
-            Text("Pick 2 to 4 games with a ▶ stream", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, modifier = Modifier.weight(1f))
+            Text("Pick 2 to 4 games with a ▶ stream  ·  Back leaves", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, modifier = Modifier.weight(1f))
         } else {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 picked.forEachIndexed { i, e ->
@@ -517,15 +552,23 @@ private fun PickBar(
                     val label = g?.let { "${it.away.abbr} @ ${it.home.abbr}" } ?: e.title
                     Badge("${i + 1}  $label", color = Hub.SurfaceHigh, textColor = Hub.Text)
                 }
-                if (picked.size < 2) Text("Pick one more", style = MaterialTheme.typography.bodySmall, color = Hub.TextDim, modifier = Modifier.align(Alignment.CenterVertically))
+                Text(
+                    if (picked.size < 2) "Pick one more  ·  Back removes the last pick" else "Back removes the last pick",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Hub.TextDim,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
             }
         }
-        // Watch first (Back lands here); with fewer than 2 picked, Cancel takes the focus.
-        if (picked.size >= 2) {
-            PrimaryButton("▶  Watch ${picked.size} together", onWatch, Modifier.focusRequester(focus))
-            SecondaryButton("Cancel", onCancel)
-        } else {
-            SecondaryButton("Cancel", onCancel, Modifier.focusRequester(focus))
-        }
+        // The first button never changes identity (only its label and job), so when Back takes a
+        // pick off and Watch turns into Cancel, the focus stays on it instead of jumping away.
+        val canWatch = picked.size >= 2
+        SecondaryButton(
+            if (canWatch) "▶  Watch ${picked.size} together" else "Cancel",
+            if (canWatch) onWatch else onCancel,
+            Modifier.focusRequester(focus),
+            primary = canWatch,
+        )
+        if (canWatch) SecondaryButton("Cancel", onCancel)
     }
 }

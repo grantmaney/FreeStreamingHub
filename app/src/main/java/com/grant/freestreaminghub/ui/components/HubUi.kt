@@ -145,15 +145,19 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
     ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
 }
 
-/** Secondary action: dark glass pill that turns white when focused. */
+/**
+ * Secondary action: dark glass pill that turns white when focused. [primary] gives it the main
+ * action's brighter glass, so one button can switch roles (Multi-View → Watch) without being
+ * swapped for another one, which would drop the focus.
+ */
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
     Button(
         onClick = { SoundFx.select(); onClick() },
         modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
         shape = ButtonDefaults.shape(RoundedCornerShape(50.dp)),
         colors = ButtonDefaults.colors(
-            containerColor = Hub.Text.copy(alpha = 0.12f),
+            containerColor = Hub.Text.copy(alpha = if (primary) 0.22f else 0.12f),
             contentColor = Hub.Text,
             focusedContainerColor = Hub.Text,
             focusedContentColor = Hub.Ink,
