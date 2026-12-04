@@ -42,16 +42,15 @@ import com.grant.freestreaminghub.ui.components.NavItem
 import com.grant.freestreaminghub.ui.components.Wordmark
 import com.grant.freestreaminghub.ui.settings.SettingsScreen
 import com.grant.freestreaminghub.ui.theme.Hub
-import com.grant.freestreaminghub.ui.theme.themeTopBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String) { Home("Home"), Scores("Scores"), Picks("Picks"), Schedule("Schedule"), Settings("Settings") }
+enum class Tab(val label: String) { Home("Home"), Schedule("Schedule"), Picks("Picks"), Settings("Settings") }
 
 /**
- * Hub Sports' main screen: a top bar (Home · Scores · Picks · Schedule · Settings, the live-game
+ * The main screen: a top bar (Home · Schedule · Picks · Settings, the live-game
  * count, a clock) over the chosen tab. Moving along the bar switches tabs, like Google TV's own
  * bar. All tabs share one [SportsViewModel], so switching is instant and nothing loads twice.
  *
@@ -95,15 +94,12 @@ fun MainScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .themeTopBar()
                     .padding(start = 56.dp, end = 56.dp, top = 22.dp, bottom = 10.dp)
                     .onFocusChanged { barHasFocus = it.hasFocus },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Wordmark()
-                // "hub sports" lockup: the same lower case as the wordmark, lighter and dimmer.
-                Text("sports", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.5).sp), color = Hub.BarTextDim, modifier = Modifier.padding(start = 8.dp))
-                Spacer(Modifier.width(24.dp))
+                Spacer(Modifier.width(32.dp))
                 Tab.entries.forEach { t ->
                     NavItem(
                         t.label,
@@ -137,7 +133,6 @@ fun MainScreen(
             ) {
                 when (tab) {
                     Tab.Home -> HomeTab(viewModel, onGame, onPlayStream, onMultiView)
-                    Tab.Scores -> ScoresTab(viewModel, onGame)
                     Tab.Picks -> PicksTab(viewModel, onGame)
                     Tab.Schedule -> ScheduleTab(viewModel, onGame)
                     Tab.Settings -> SettingsScreen()

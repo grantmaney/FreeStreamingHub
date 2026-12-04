@@ -50,7 +50,6 @@ import com.grant.freestreaminghub.data.AppPrefs
 import com.grant.freestreaminghub.data.ThemeId
 import com.grant.freestreaminghub.ui.components.SoundFx
 import com.grant.freestreaminghub.ui.theme.Hub
-import com.grant.freestreaminghub.ui.theme.themeCardDecor
 import kotlinx.coroutines.launch
 
 private enum class Section(val title: String) { Teams("Sports teams"), Theme("Theme"), Display("Display & sound"), About("About") }
@@ -67,7 +66,16 @@ fun SettingsScreen() {
     var section by rememberSaveable { mutableStateOf(Section.Teams) }
     val railItems = remember { Section.entries.associateWith { FocusRequester() } }
 
-    Row(Modifier.fillMaxSize()) {
+    Row(
+        Modifier
+            .fillMaxSize()
+            // Down from the top bar lands on the menu's open section, not whatever control on the
+            // right happens to sit under the "Settings" tab (it was the team grid's NBA chip).
+            .focusProperties {
+                onEnter = { if (requestedFocusDirection == FocusDirection.Down && railItems.getValue(section).requestFocus()) cancelFocusChange() }
+            }
+            .focusGroup(),
+    ) {
         SectionRail(section, teams.size, if (prefs.theme == ThemeId.Team) prefs.teamTheme?.shortName ?: "Team" else prefs.theme.label, railItems, onSection = { section = it })
         AnimatedContent(
             targetState = section,
@@ -76,11 +84,6 @@ fun SettingsScreen() {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                // Light themes (Stardew): the settings sit on a framed parchment panel, like the game's menus.
-                .then(
-                    if (Hub.IsLight) Modifier.padding(top = 16.dp, bottom = 24.dp, end = 24.dp).background(Hub.Surface.copy(alpha = 0.96f)).themeCardDecor().padding(start = 8.dp)
-                    else Modifier,
-                )
                 // Left out of a section always goes to the menu (its own item), never up to the
                 // top bar: in the team grid the bar was "closer" and stole focus.
                 .focusProperties {
@@ -180,7 +183,7 @@ private fun About() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("About", style = MaterialTheme.typography.headlineSmall)
-        Text("Hub Sports · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
+        Text("Box Seat · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
         Spacer(Modifier.height(6.dp))
         listOf(
             "Scores, schedules, standings and game data from ESPN (espn.com). Team logos © their teams.",
@@ -188,8 +191,8 @@ private fun About() {
             "Expert picks from CBS Sports; bettor consensus, computer picks, trends and prediction-market odds from Covers and OddsShark.",
             "Picks and lines are for entertainment. 21+. Gambling problem? Call 1-800-GAMBLER.",
             "Live streams come from your own stream list.",
-            "Fonts: Manrope, Pixelify Sans, Orbitron, Anton, Graduate, Bebas Neue, Alfa Slab One, Barlow Condensed and Teko (SIL Open Font License).",
-            "Themes are fan-made tributes with original art and sounds, not affiliated with ConcernedApe, Lucasfilm or any league or team. Team colors and logos come from ESPN.",
+            "Fonts: Manrope, Anton, Graduate, Bebas Neue, Alfa Slab One, Barlow Condensed and Teko (SIL Open Font License).",
+            "Not affiliated with any league or team. Team colors and logos come from ESPN.",
         ).forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Hub.TextFaint) }
     }
 }

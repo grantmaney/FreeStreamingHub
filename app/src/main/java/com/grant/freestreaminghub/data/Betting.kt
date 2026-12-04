@@ -211,7 +211,7 @@ object Betting {
     private suspend fun anGames(slug: String, date: LocalDate?): List<AnGame> {
         val d = date?.format(DateTimeFormatter.BASIC_ISO_DATE)
         return cached("an:$slug:$d", LINES_TTL) {
-            val url = "https://api.actionnetwork.com/web/v1/scoreboard/$slug?period=game&bookIds=15,30,68,69,71,75" + (d?.let { "&date=$it" } ?: "")
+            val url = "https://api.actionnetwork.com/web/v2/scoreboard/$slug?period=game&bookIds=15,30,68,69,71,75" + (d?.let { "&date=$it" } ?: "")
             parseActionNetwork(get(url))
         }.orEmpty()
     }
@@ -222,8 +222,27 @@ object Betting {
             val teams = g.arr("teams").orEmpty().associate { it.str("id") to it.str("full_name") }
             val home = teams[g.str("home_team_id")] ?: return@mapNotNull null
             val away = teams[g.str("away_team_id")] ?: return@mapNotNull null
+            // v2 (since late 2026; v1 now answers 404): markets.<book id>.event.{spread,total,moneyline}
+            // as one entry per side. v1: odds[] with one flat entry per book.
+            val markets = g as? JsonObject
+            val v2 = (markets?.get("markets") as? JsonObject)
             val odds = g.arr("odds").orEmpty().associateBy { it.int("book_id") }
-            fun line(id: Int, name: String) = odds[id]?.let { o ->
+            fun v2Line(id: Int, name: String): BookLine? {
+                val ev = (v2?.get(id.toString()) as? JsonObject)?.get("event") ?: return null
+                fun side(market: String, side: String) = ev.arr(market).orEmpty().firstOrNull { it.str("side") == side }
+                return BookLine(
+                    book = name,
+                    spreadHome = side("spread", "home").dbl("value"),
+                    spreadHomePrice = side("spread", "home").int("odds"),
+                    spreadAwayPrice = side("spread", "away").int("odds"),
+                    total = side("total", "over").dbl("value"),
+                    overPrice = side("total", "over").int("odds"),
+                    underPrice = side("total", "under").int("odds"),
+                    mlHome = side("moneyline", "home").int("odds"),
+                    mlAway = side("moneyline", "away").int("odds"),
+                )
+            }
+            fun line(id: Int, name: String) = (if (v2 != null) v2Line(id, name) else odds[id]?.let { o ->
                 BookLine(
                     book = name,
                     spreadHome = o.dbl("spread_home"),
@@ -234,8 +253,8 @@ object Betting {
                     underPrice = o.int("under"),
                     mlHome = o.int("ml_home"),
                     mlAway = o.int("ml_away"),
-                ).takeIf { it.spreadHome != null || it.total != null || it.mlHome != null }
-            }
+                )
+            })?.takeIf { it.spreadHome != null || it.total != null || it.mlHome != null }
             val lines = GameLines(
                 consensus = line(15, "Consensus"),
                 open = line(30, "Open"),

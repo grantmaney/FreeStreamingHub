@@ -1,6 +1,16 @@
 package com.grant.freestreaminghub.ui.sports
 
 import androidx.activity.compose.BackHandler
+import com.grant.freestreaminghub.ui.components.PrimaryButton
+import com.grant.freestreaminghub.data.MediaDataSources
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,13 +77,14 @@ import java.time.LocalDate
 /**
  * Home, across every sport.
  *
- * Top: the spotlight, the one game picked for you (your team, a close game late on, the teams
- * and league you watch most; see ForYou); OK plays its stream. Beside it, the stream list's
- * controls. Below: the other live games (best for you
- * first), streams without a game, the best picks, your teams, what's next, and finals.
+ * Top: when one of your teams is playing, its game big (the spotlight); OK plays its stream.
+ * Beside it (or alone, with nothing of yours on) Multi-View and the stream count. Below: the
+ * other live games (best for you first), streams without a game, the best picks, your teams,
+ * what's next, and finals.
  *
  * Multi-View: the button turns on pick mode. Then OK on a live game with a ▶ stream (or a stream
- * in a sport's row) adds it to a box; "Watch N together" starts. Back leaves pick mode.
+ * in a sport's row) adds it to a box; a bar fixed at the bottom shows the picks with "Watch N
+ * together" (Back jumps there from anywhere, the play key starts too).
  */
 @Composable
 fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (LiveEvent) -> Unit, onMultiView: (List<LiveEvent>) -> Unit) {
@@ -86,8 +97,6 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
     val lineFor: (Game) -> String? = { g -> if (showBetting) lineSummary(g, state.picks[Betting.key(g)]) else null }
     val picking = state.picking
     val playable = board.allStreams.count { it.isBroadcast }
-
-    BackHandler(enabled = picking) { viewModel.setPicking(false) }
 
     val today = LocalDate.now()
     val hasStream: (Game) -> Boolean = { g -> board.streamFor[g.league to g.id]?.isBroadcast == true }
@@ -121,9 +130,40 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
         if (picking) board.streamFor[g.league to g.id]?.takeIf { it.isBroadcast }?.let { state.picked.indexOf(it.id) } else null
     }
 
-    LazyColumn(contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    val watchTogether = {
+        val events = state.picked.mapNotNull { id -> board.allStreams.firstOrNull { it.id == id } }
+        if (events.size >= 2) {
+            viewModel.setPicking(false)
+            onMultiView(events)
+        }
+    }
+    // Pick mode's bar sits under the rows, always on screen: Back (or Down past the last row)
+    // reaches it from anywhere, so you never scroll back to the top to start watching.
+    val pickBarFocus = remember { FocusRequester() }
+    var pickBarHasFocus by remember { mutableStateOf(false) }
+    BackHandler(enabled = picking) {
+        // Back on the bar, or with nothing picked yet, leaves pick mode; otherwise it jumps to the bar.
+        if (pickBarHasFocus || state.picked.isEmpty()) viewModel.setPicking(false)
+        else runCatching { pickBarFocus.requestFocus() }
+    }
+    // The 4th pick fills Multi-View: straight to Watch.
+    LaunchedEffect(state.picked.size) {
+        if (picking && state.picked.size >= MediaDataSources.MAX_MULTI_VIEW) runCatching { pickBarFocus.requestFocus() }
+    }
+
+    Column(
+        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            // The remote's play key starts watching what's picked.
+            if (picking && e.type == KeyEventType.KeyUp && (e.key == Key.MediaPlay || e.key == Key.MediaPlayPause) && state.picked.size >= 2) {
+                watchTogether(); true
+            } else false
+        },
+    ) {
+    LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item(key = "spotlight") {
-            Row(Modifier.padding(horizontal = 56.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            // Your team's live game, big, when one is on. Otherwise just the Multi-View button and
+            // the stream count, and the rows start right below.
+            Row(Modifier.padding(horizontal = 56.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.Bottom) {
                 spotlight?.let { pick ->
                     val g = pick.game
                     SpotlightCard(
@@ -135,25 +175,20 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                         modifier = Modifier.rememberFocus("spot-${g.league}-${g.id}", focusMemory),
                     ) { if (g.state == GameState.Live) onLiveCard(g) else onGame(g) }
                 }
-                Column(Modifier.weight(1f).height(SpotlightHeight), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Spacer(Modifier.weight(1f))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (playable >= 2 || picking) MultiViewBar(
-                            picking = picking,
-                            pickedCount = state.picked.size,
-                            onStart = { viewModel.setPicking(true) },
-                            onCancel = { viewModel.setPicking(false) },
-                            onWatch = {
-                                val events = state.picked.mapNotNull { id -> board.allStreams.firstOrNull { it.id == id } }
-                                viewModel.setPicking(false)
-                                onMultiView(events)
-                            },
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (playable >= 2 || picking) {
+                        // The same button in both modes (only its label and action change), so
+                        // focus stays put when pick mode turns on or off.
+                        SecondaryButton(
+                            if (picking) "Cancel" else "⊞  Multi-View",
+                            { viewModel.setPicking(!picking) },
+                            modifier = Modifier.rememberFocus("multiview", focusMemory),
                         )
-                        if (!picking && state.streams != LiveFeedResult.NotConfigured) {
-                            // Just the icon: the status beside it says what it refreshes.
-                            SecondaryButton(if (state.streamsChecking || state.syncRequestedAt > 0) "…" else "↻", { viewModel.refreshStreams() })
-                        }
-                        if (!picking) FeedStatus(state.streams, playable, state.syncRequestedAt, state.syncRequestFailed, Modifier.weight(1f))
+                    }
+                    if (picking) {
+                        Text("Pick 2 to 4 games with a ▶ stream", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim)
+                    } else {
+                        FeedStatus(state.streams, playable, Modifier.weight(1f))
                     }
                 }
             }
@@ -184,7 +219,6 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                 val liveCount = games.count { it.state == GameState.Live }
                 val soon = games.size - liveCount
                 val subtitle = when {
-                    picking && rowIndex == 0 -> "Pick games with a ▶ stream"
                     else -> listOfNotNull(
                         liveCount.takeIf { it > 0 }?.let { "$it live" },
                         soon.takeIf { it > 0 }?.let { "$it starting soon" },
@@ -303,6 +337,17 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
             )
         }
     }
+    if (picking) {
+        PickBar(
+            picked = state.picked.mapNotNull { id -> board.allStreams.firstOrNull { it.id == id } },
+            gameFor = { e -> board.streamFor.entries.firstOrNull { it.value?.id == e.id }?.key?.let { k -> board.games.firstOrNull { it.league == k.first && it.id == k.second } } },
+            focus = pickBarFocus,
+            onFocusChanged = { pickBarHasFocus = it },
+            onWatch = watchTogether,
+            onCancel = { viewModel.setPicking(false) },
+        )
+    }
+    }
 }
 
 private val SpotlightHeight = 208.dp
@@ -360,7 +405,7 @@ private fun SpotlightCard(
                     Spacer(Modifier.width(10.dp))
                     when {
                         picked -> Badge("✓ Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
-                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = if (Hub.IsLight) Hub.Surface else Hub.Ink)
+                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = Hub.Ink)
                         else -> Text(g.league.label, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     }
                 }
@@ -399,11 +444,11 @@ private fun SpotlightCard(
 }
 
 /**
- * "5 streams live · list updated 7:13 PM, 2 min ago": when your PC last uploaded the list, so
- * you can see a sync from the phone or the PC has landed. Falls back to when the TV last checked.
+ * "12 streams live · updated 3 min ago": one quiet line beside Multi-View. The list refreshes by
+ * itself (the TV re-reads it every 2 minutes), so there's no refresh button any more.
  */
 @Composable
-private fun FeedStatus(result: LiveFeedResult?, playable: Int, syncRequestedAt: Long, syncFailed: Boolean, modifier: Modifier = Modifier) {
+private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifier = Modifier) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -412,28 +457,22 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, syncRequestedAt: 
         }
     }
     val text = when (result) {
-        null -> "Loading the stream list…"
-        LiveFeedResult.NotConfigured -> "No stream list set up (SPORTS_STREAM_FEED_URL)."
-        is LiveFeedResult.Failed -> "Stream list: ${result.message}"
+        null -> "Loading streams…"
+        LiveFeedResult.NotConfigured -> return
+        is LiveFeedResult.Failed -> "Streams unavailable right now"
         is LiveFeedResult.Loaded -> {
-            val updated = LiveSportsFeedRepository.listUpdatedAt
-            val checked = LiveSportsFeedRepository.lastFetchedAt
-            fun ago(at: Long) = ((now - at) / 60_000).coerceAtLeast(0).let { if (it < 1) "just now" else if (it < 120) "$it min ago" else "${it / 60} h ago" }
+            val updated = LiveSportsFeedRepository.listUpdatedAt.takeIf { it > 0 } ?: LiveSportsFeedRepository.lastFetchedAt
+            val mins = ((now - updated) / 60_000).coerceAtLeast(0)
             val age = when {
-                // Refresh asked the PC for a new list: say so until it lands (about 4-5 min).
-                syncRequestedAt > 0 -> "getting new streams…"
-                syncFailed -> "couldn't reach the PC"
-                // "just now" reads oddly after "updated"; the rest are "updated 29 min ago".
-                updated > 0 -> ago(updated).let { if (it == "just now") "updated just now" else "updated $it" }
-                checked > 0 -> "checked " + ago(checked)
-                else -> "list loaded"
+                updated <= 0 -> null
+                mins < 1 -> "updated just now"
+                mins < 120 -> "updated $mins min ago"
+                else -> "updated ${mins / 60} h ago"
             }
-            // Two short lines beside the buttons.
-            when (playable) {
-                0 -> "No streams live yet\n$age"
-                1 -> "1 stream live\n$age"
-                else -> "$playable streams live\n$age"
-            }
+            listOfNotNull(
+                when (playable) { 0 -> "No streams live yet"; 1 -> "1 stream live"; else -> "$playable streams live" },
+                age,
+            ).joinToString("  ·  ")
         }
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -441,14 +480,52 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, syncRequestedAt: 
             Box(Modifier.size(7.dp).background(Hub.Red, CircleShape))
             Spacer(Modifier.width(8.dp))
         }
-        // On Stardew this sits on the farm, so it gets a parchment plate to stay readable.
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = Hub.TextDim,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = if (Hub.IsLight) Modifier.background(Hub.Surface.copy(alpha = 0.92f)).padding(horizontal = 6.dp, vertical = 2.dp) else Modifier,
-        )
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Hub.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Multi-View pick mode's bar, fixed under the rows: what's picked so far (box 1, 2, …), Watch and
+ * Cancel. Back from anywhere on Home jumps here; the 4th pick jumps here by itself.
+ */
+@Composable
+private fun PickBar(
+    picked: List<LiveEvent>,
+    gameFor: (LiveEvent) -> Game?,
+    focus: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit,
+    onWatch: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Hub.Surface)
+            .drawBehind { drawRect(Hub.Line, size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx())) }
+            .padding(horizontal = 56.dp, vertical = 14.dp)
+            .onFocusChanged { onFocusChanged(it.hasFocus) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Multi-View", style = MaterialTheme.typography.titleMedium, color = Hub.Text)
+        if (picked.isEmpty()) {
+            Text("Pick 2 to 4 games with a ▶ stream", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim, modifier = Modifier.weight(1f))
+        } else {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                picked.forEachIndexed { i, e ->
+                    val g = gameFor(e)
+                    val label = g?.let { "${it.away.abbr} @ ${it.home.abbr}" } ?: e.title
+                    Badge("${i + 1}  $label", color = Hub.SurfaceHigh, textColor = Hub.Text)
+                }
+                if (picked.size < 2) Text("Pick one more", style = MaterialTheme.typography.bodySmall, color = Hub.TextDim, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+        }
+        // Watch first (Back lands here); with fewer than 2 picked, Cancel takes the focus.
+        if (picked.size >= 2) {
+            PrimaryButton("▶  Watch ${picked.size} together", onWatch, Modifier.focusRequester(focus))
+            SecondaryButton("Cancel", onCancel)
+        } else {
+            SecondaryButton("Cancel", onCancel, Modifier.focusRequester(focus))
+        }
     }
 }

@@ -107,12 +107,6 @@ data class SportsUiState(
     val updatedAt: Long = 0,
     /** Live streams from SPORTS_STREAM_FEED_URL; null until the first fetch finishes. */
     val streams: LiveFeedResult? = null,
-    /** True while Refresh is re-reading the stream list. */
-    val streamsChecking: Boolean = false,
-    /** When Refresh asked the PC for a new list (0 = not waiting); cleared when it lands. */
-    val syncRequestedAt: Long = 0,
-    /** The last Refresh couldn't reach the PC's relay (no internet, ntfy down). */
-    val syncRequestFailed: Boolean = false,
     /** Multi-View pick mode: OK on a card with a live stream adds it to [picked] instead of opening it. */
     val picking: Boolean = false,
     /** Stream ids picked for Multi-View, in the order they were picked (that's their box order). */
@@ -121,10 +115,6 @@ data class SportsUiState(
     val picks: Map<String, GamePicks> = emptyMap(),
     /** True once the first picks fetch has finished (until then the Top picks row shows placeholders). */
     val picksLoaded: Boolean = false,
-    /** Scores tab: the day being looked at (null = today's live board). */
-    val day: LocalDate? = null,
-    /** Games on [day], once loaded. */
-    val dayGames: List<Game>? = null,
     /** Schedule tab: each coming day's games (tomorrow on), filled in one day at a time. */
     val week: Map<LocalDate, List<Game>> = emptyMap(),
 )
@@ -194,28 +184,18 @@ class SportsViewModel : ViewModel() {
         _state.update { it.copy(league = league) }
     }
 
-    /** Scores tab date strip: today (null) or another day, loaded from ESPN. */
-    fun setDay(day: LocalDate?) {
-        val d = day?.takeIf { it != LocalDate.now() }
-        _state.update { it.copy(day = d, dayGames = null) }
-        if (d != null) viewModelScope.launch {
-            val games = Sports.gamesOn(d)
-            if (_state.value.day == d) _state.update { it.copy(dayGames = games) }
-        }
-    }
-
     /**
      * Schedule tab: loads the next six days (after today) one day at a time, so the first days
-     * show up quickly. Each day is cached 10 minutes by [Sports.gamesOn], so reopening is instant.
+     * show up quickly, then yesterday (shown last). Each day is cached 10 minutes by [Sports.gamesOn], so reopening is instant.
      */
     fun loadWeek() {
         if (weekJob?.isActive == true) return
         weekJob = viewModelScope.launch {
             val today = LocalDate.now()
-            for (i in 1..6L) {
+            for (i in (1..6L) + -1L) {
                 val d = today.plusDays(i)
                 val games = Sports.gamesOn(d)
-                _state.update { it.copy(week = it.week.filterKeys { k -> k.isAfter(today) } + (d to games)) }
+                _state.update { it.copy(week = it.week.filterKeys { k -> !k.isBefore(today.minusDays(1)) && k != today } + (d to games)) }
             }
         }
     }
@@ -232,44 +212,6 @@ class SportsViewModel : ViewModel() {
         val liveIds = (result as? LiveFeedResult.Loaded)?.events.orEmpty().filter { it.isBroadcast }.map { it.id }.toSet()
         // A picked stream that dropped out of the feed (or went back to a placeholder) is un-picked.
         _state.update { it.copy(streams = result, picked = it.picked.filter { id -> id in liveIds }) }
-    }
-
-    /**
-     * Refresh (or OK on a placeholder): reads the stream list again now, and asks the PC to build
-     * a new one (like the phone shortcut). While the PC works (about 4-5 min), the list is
-     * re-read every 30 s until the new upload lands, so streams appear without pressing again.
-     */
-    fun refreshStreams() {
-        if (_state.value.streamsChecking) return
-        viewModelScope.launch {
-            _state.update { it.copy(streamsChecking = true) }
-            try {
-                loadStreams(force = true)
-            } finally {
-                _state.update { it.copy(streamsChecking = false) }
-            }
-        }
-        // Already waiting on the PC: pressing again just re-reads.
-        if (_state.value.syncRequestedAt > 0 || !LiveSportsFeedRepository.canRequestSync) return
-        val asked = System.currentTimeMillis()
-        _state.update { it.copy(syncRequestedAt = asked, syncRequestFailed = false) }
-        viewModelScope.launch {
-            if (!LiveSportsFeedRepository.requestSync()) {
-                _state.update { it.copy(syncRequestedAt = 0, syncRequestFailed = true) }
-                return@launch
-            }
-            try {
-                // A list uploaded after the press is the new one. 12 minutes covers a slow sync
-                // (a busy Sunday) or a PC that was asleep and woke for the request.
-                val until = asked + 12 * 60_000
-                while (System.currentTimeMillis() < until && LiveSportsFeedRepository.listUpdatedAt < asked) {
-                    delay(30_000)
-                    loadStreams(force = true)
-                }
-            } finally {
-                _state.update { it.copy(syncRequestedAt = 0) }
-            }
-        }
     }
 
     fun toggleFavorite(team: String) {
@@ -494,7 +436,7 @@ internal fun GameCard(
                     Spacer(Modifier.weight(1f))
                     when {
                         picked -> Badge("✓ Box ${pickNumber!! + 1}", color = Hub.Red, textColor = Color.White)
-                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = if (Hub.IsLight) Hub.Surface else Hub.Ink)
+                        stream?.isBroadcast == true -> Badge("▶ Stream", color = Hub.Text, textColor = Hub.Ink)
                         stream != null && g.state == GameState.Live -> Badge("Stream soon", color = Hub.SurfaceHigh, textColor = Hub.TextDim)
                         showLeague -> Text(g.league.label, style = MaterialTheme.typography.labelMedium, color = Hub.TextDim)
                     }
@@ -669,25 +611,6 @@ internal fun StreamCard(e: LiveEvent, pickNumber: Int? = null, modifier: Modifie
  * The Multi-View controls at the top of Home. Off: a "Multi-View" button. Picking: Cancel,
  * "Watch N together" (from 2 picks), and how many are picked.
  */
-@Composable
-internal fun MultiViewBar(picking: Boolean, pickedCount: Int, onStart: () -> Unit, onCancel: () -> Unit, onWatch: () -> Unit) {
-    // The first button is the same button in both modes (only its label and action change), so
-    // the focus stays on it when pick mode turns on or off. Swapping in a different button left
-    // nothing focused for a moment, and the TV moved focus to the top bar (which switches tabs).
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SecondaryButton(if (picking) "Cancel" else "⊞  Multi-View", if (picking) onCancel else onStart)
-        if (picking && pickedCount >= 2) PrimaryButton("Watch $pickedCount together", onWatch)
-        // Instructions only while picking; the button's name says what it does.
-        if (picking) {
-            Text(
-                "$pickedCount of up to ${MediaDataSources.MAX_MULTI_VIEW} picked",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Hub.TextDim,
-            )
-        }
-    }
-}
-
 @Composable
 internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodyLarge, color = Hub.TextDim, modifier = Modifier.padding(horizontal = 56.dp))

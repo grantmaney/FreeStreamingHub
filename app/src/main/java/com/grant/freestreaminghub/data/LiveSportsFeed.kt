@@ -12,7 +12,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -155,35 +154,6 @@ object LiveSportsFeedRepository {
         fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
         val same = list.filter { it.isBroadcast && norm(it.title) == norm(old.title) }
         return same.firstOrNull { it.streamUrl != old.streamUrl } ?: same.firstOrNull()
-    }
-
-    /** The PC's private ntfy topic (scripts/phone_trigger.py listens on it); never logged. */
-    private val syncTopic: String = BuildConfig.SYNC_TOPIC
-    val canRequestSync: Boolean get() = syncTopic.isNotBlank()
-
-    /** ntfy.sh only ever gets this "sync" message, so it has a client of its own. */
-    private val ntfyClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-
-    /**
-     * Asks the PC to build a new list now, the same message the phone shortcut sends. The PC
-     * takes about 4-5 minutes, then uploads; [listUpdatedAt] moves when it lands. False when
-     * the message couldn't be sent.
-     */
-    suspend fun requestSync(): Boolean = withContext(Dispatchers.IO) {
-        if (!canRequestSync) return@withContext false
-        runCatching {
-            val request = Request.Builder()
-                .url("https://ntfy.sh/$syncTopic")
-                .header("User-Agent", "HubSports-app")
-                .post("sync".toRequestBody())
-                .build()
-            ntfyClient.newCall(request).execute().use { it.isSuccessful }
-        }.getOrDefault(false)
     }
 
     /** Looks up an event from the last fetch (the player screen uses this). */

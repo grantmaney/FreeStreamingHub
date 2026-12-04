@@ -1,6 +1,13 @@
 package com.grant.freestreaminghub.ui.sports
 
 import androidx.compose.foundation.BorderStroke
+import com.grant.freestreaminghub.ui.components.FocusMemory
+import com.grant.freestreaminghub.data.League
+import androidx.tv.material3.FilterChipDefaults
+import androidx.tv.material3.FilterChip
+import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,7 +55,8 @@ private val MonthDay = DateTimeFormatter.ofPattern("MMM d")
 
 /**
  * The schedule: today's games, then each day of the coming week, one line per game (time,
- * league, teams, channel). League chips narrow it to one sport. Today stays live (scores and
+ * league, teams, channel), and yesterday's results last. (This took over the
+ * Scores tab's date strip when that tab was removed, 2026-12-03: Home has today's scores.) League chips narrow it to one sport. Today stays live (scores and
  * status update as games go); later days load one at a time. OK opens the game.
  */
 @Composable
@@ -62,7 +70,7 @@ fun ScheduleTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
 
     val today = LocalDate.now()
     val days: List<Pair<LocalDate, List<Game>?>> = remember(board.games, state.week, state.league) {
-        (0..6L).map { i ->
+        ((0..6L) + -1L).map { i ->
             val d = today.plusDays(i)
             // Today from the live board (it refreshes); later days from the week's loads.
             val list = if (i == 0L) board.games.filter { it.start?.toLocalDate() == today } else state.week[d]
@@ -81,6 +89,7 @@ fun ScheduleTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
             item(key = "day-$day") {
                 val name = when (day) {
                     today -> "Today"
+                    today.minusDays(1) -> "Yesterday"
                     today.plusDays(1) -> "Tomorrow"
                     else -> day.format(DateTimeFormatter.ofPattern("EEEE"))
                 }
@@ -196,4 +205,37 @@ private fun TeamBit(team: Team, score: String?, fav: Boolean, dim: Boolean, modi
             )
         }
     }
+}
+
+/** "All sports", NFL, MLB, … The selected one is filled; coming back up lands on it. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun LeagueChips(selected: League?, onSelect: (League?) -> Unit, focusMemory: FocusMemory, leagues: List<League> = League.entries) {
+    LazyRow(modifier = Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 4.dp, horizontal = 2.dp)) {
+        val chips = listOf<League?>(null) + leagues
+        items(chips.size) { i ->
+            val l = chips[i]
+            HubChip(l?.label ?: "All sports", selected == l, { onSelect(l) }, Modifier.rememberFocus("chip-$i", focusMemory))
+        }
+    }
+}
+
+/** The app's filter chip: white when selected or focused. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+internal fun HubChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        colors = FilterChipDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            selectedContainerColor = Hub.Text.copy(alpha = 0.85f),
+            selectedContentColor = Hub.Ink,
+            focusedContainerColor = Hub.Text,
+            focusedContentColor = Hub.Ink,
+            focusedSelectedContainerColor = Hub.Text,
+            focusedSelectedContentColor = Hub.Ink,
+        ),
+        modifier = modifier,
+    ) { Text(label, style = MaterialTheme.typography.labelLarge) }
 }

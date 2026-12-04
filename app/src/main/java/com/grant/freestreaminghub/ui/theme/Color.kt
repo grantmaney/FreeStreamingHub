@@ -33,13 +33,8 @@ data class Palette(
     val mint: Color,         // = accent: selected, leans
     val gold: Color,         // = accent: followed-team stars, score flashes
     val red: Color,          // Live
-    /** Section titles. Usually [text]; Star Wars uses crawl yellow. */
+    /** Section titles. */
     val heading: Color = text,
-    /** A light theme (Stardew's parchment): dark text on light surfaces. */
-    val light: Boolean = false,
-    /** Top bar text (Stardew's bar is dark wood, so its text is cream). */
-    val barText: Color = text,
-    val barTextDim: Color = textDim,
 )
 
 /**
@@ -49,14 +44,14 @@ data class Palette(
  */
 private fun palette(
     ink: Long, surface: Long, surfaceHigh: Long, line: Long, text: Long, textDim: Long, textFaint: Long,
-    accent: Long, data2: Long, live: Long, heading: Long = text, light: Boolean = false,
+    accent: Long, data2: Long, live: Long, heading: Long = text,
     /** The accent when it's text or a small mark (stars, leans); [accent] is for fills. */
-    accentText: Long = accent, barText: Long = text, barTextDim: Long = textDim,
+    accentText: Long = accent,
 ) = Palette(
     ink = Color(ink), surface = Color(surface), surfaceHigh = Color(surfaceHigh), line = Color(line),
     text = Color(text), textDim = Color(textDim), textFaint = Color(textFaint),
     violet = Color(accent), cyan = Color(data2), mint = Color(accentText), gold = Color(accentText), red = Color(live),
-    heading = Color(heading), light = light, barText = Color(barText), barTextDim = Color(barTextDim),
+    heading = Color(heading),
 )
 
 /** Live red on dark themes: white text on it is 4.7:1. */
@@ -70,28 +65,6 @@ val DefaultPalette = palette(
     ink = 0xFF0B0E13, surface = 0xFF141821, surfaceHigh = 0xFF1D2230, line = 0xFF2A3140,
     text = 0xFFEEF1F6, textDim = 0xFFA9B1BF, textFaint = 0xFF8A93A3,
     accent = 0xFFF2B33D, data2 = 0xFF6FA8E6, live = LiveRed,
-)
-
-/**
- * Stardew Valley (inspired): a bright day on the farm. Light theme, like the game's menus:
- * parchment panels in the menus' wooden frames (colors sampled from the game), dark-brown text,
- * leaf green. The top bar is a dark wooden plank with cream text, so tabs never sit on the sky.
- */
-val StardewPalette = palette(
-    ink = 0xFF9AD3F2, surface = 0xFFF4D9A3, surfaceHigh = 0xFFE8C384, line = 0xFF8A4F23,
-    text = 0xFF3B200C, textDim = 0xFF5E3B1C, textFaint = 0xFF6E4823,
-    accent = 0xFF3B8228, data2 = 0xFFC9772F, live = 0xFFB8341F, light = true,
-    accentText = 0xFF2F6B1F, barText = 0xFFFFF1D6, barTextDim = 0xFFF4D9A3,
-)
-
-/**
- * Star Wars (inspired): black space with no colored haze, the opening crawl's yellow for titles,
- * one hologram-blue accent, red for live.
- */
-val StarWarsPalette = palette(
-    ink = 0xFF030407, surface = 0xFF0B0E16, surfaceHigh = 0xFF151A26, line = 0xFF26324A,
-    text = 0xFFEEF2FA, textDim = 0xFFAEB6C8, textFaint = 0xFF8790A6,
-    accent = 0xFF72C7F2, data2 = 0xFFFFE81F, live = LiveRed, heading = 0xFFFFE81F,
 )
 
 /**
@@ -133,8 +106,6 @@ fun teamPalette(primary: Long, alt: Long): Palette {
 
 fun paletteFor(id: ThemeId, team: TeamThemeSpec? = null) = when (id) {
     ThemeId.Default -> DefaultPalette
-    ThemeId.Stardew -> StardewPalette
-    ThemeId.StarWars -> StarWarsPalette
     ThemeId.Team -> team?.let { teamPalette(it.color, it.altColor) } ?: DefaultPalette
 }
 
@@ -158,13 +129,11 @@ object Hub {
     val Mint get() = p.mint
     val Gold get() = p.gold
     val Red get() = p.red
-    /** Section titles (crawl yellow in Star Wars). */
+    /** Section titles. */
     val Heading get() = p.heading
-    /** True for light themes (Stardew): dark text on light surfaces. */
-    val IsLight get() = p.light
-    /** Top bar text: cream on Stardew's wooden bar, the normal text colors elsewhere. */
-    val BarText get() = p.barText
-    val BarTextDim get() = p.barTextDim
+    /** Top bar text. */
+    val BarText get() = p.text
+    val BarTextDim get() = p.textDim
 
     /**
      * A team's color as a small mark on a card (the tick beside its logo): its main color, or
@@ -177,22 +146,20 @@ object Hub {
         val pick = listOfNotNull(primary, alt).firstOrNull(::visible) ?: return p.textFaint
         return Color(pick or 0xFF000000)
     }
-    /** The focus outline: the text color, except white on Stardew (it shows against the dark wood frame). */
-    val Focus: Color get() = if (theme == ThemeId.Stardew) Color.White else p.text
+    /** The focus outline: the text color. */
+    val Focus: Color get() = p.text
 
     /** The theme's accent as a brush (the wordmark dot, the selected-tab underline, progress). */
     val Accent: Brush get() = androidx.compose.ui.graphics.SolidColor(p.violet)
 
-    /** The current theme's display font (Manrope, Pixelify Sans, Orbitron, or the team's league font). */
+    /** The current theme's display font (Manrope, or the team's league font). */
     val Font: FontFamily get() = fontFor(theme, team?.league)
 
     /** The font for scores, numbers and small text (see [bodyFontFor]). */
     val Body: FontFamily get() = bodyFontFor(theme)
 
-    /** Card corners: soft by default, small and blocky for pixel art, sharp for Star Wars' HUD. */
+    /** Card corners: soft by default, a little squarer for team themes. */
     val CardRadius: Dp get() = when (theme) {
-        ThemeId.Stardew -> 6.dp
-        ThemeId.StarWars -> 4.dp
         ThemeId.Team -> 10.dp
         ThemeId.Default -> 16.dp
     }

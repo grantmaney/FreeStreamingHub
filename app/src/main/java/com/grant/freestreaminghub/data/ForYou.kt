@@ -88,17 +88,25 @@ object ForYou {
     /** How far through regulation a live game is (0..1; overtime counts as 1). */
     fun progress(g: Game): Double = if (g.state != GameState.Live) 0.0 else (g.period.toDouble() / periods(g.league)).coerceIn(0.0, 1.0)
 
+    /**
+     * In the second half or later: periods already played are at least half of regulation (NFL/NBA
+     * from the 3rd quarter, college basketball and soccer in the 2nd half, NHL in the 3rd period,
+     * MLB from the 6th). Counting the current period too tagged the 1st half of college games and
+     * the 2nd quarter of football as "Close" (2026-12-03).
+     */
+    private fun late(g: Game) = g.state == GameState.Live && (g.period - 1).toDouble() / periods(g.league) >= 0.5
+
     /** True for a live game within one score in its second half (or later). */
     fun isClose(g: Game): Boolean {
         val m = margin(g) ?: return false
-        return g.state == GameState.Live && m <= closeMargin(g.league) && progress(g) >= 0.5
+        return late(g) && m <= closeMargin(g.league)
     }
 
     /** 0..1: tighter and later is higher. A tie early on doesn't count yet (0-0 in the 1st). */
     private fun closeness(g: Game): Double {
         val m = margin(g) ?: return 0.0
         val limit = closeMargin(g.league)
-        if (g.state != GameState.Live || m > limit || progress(g) < 0.5) return 0.0
+        if (!late(g) || m > limit) return 0.0
         return (1.0 - m.toDouble() / (limit + 1)) * progress(g)
     }
 
@@ -143,14 +151,13 @@ object ForYou {
     }
 
     /**
-     * The game for the top of Home: the best live game for you, or (nothing live) the next game
-     * that matters to you today or tomorrow. Null when there's nothing worth putting there.
+     * The game for the top of Home: a followed team's live game (the best one for you when
+     * several are on, a game with a stream first). Null when none of your teams is playing:
+     * Home then starts straight with the rows (Grant, 2026-12-03).
      */
     fun spotlight(games: List<Game>, favs: Set<String>, log: WatchLog, hasStream: (Game) -> Boolean): Pick? {
-        val live = games.filter { it.state == GameState.Live }
-        val best = live.maxByOrNull { score(it, favs, log, hasStream(it)) }
-            ?: upcoming(games, favs, log).firstOrNull()
-            ?: return null
+        val best = games.filter { it.state == GameState.Live && it.involves(favs) }
+            .maxByOrNull { score(it, favs, log, hasStream(it)) } ?: return null
         return Pick(best, reason(best, favs, log, hasStream(best)))
     }
 

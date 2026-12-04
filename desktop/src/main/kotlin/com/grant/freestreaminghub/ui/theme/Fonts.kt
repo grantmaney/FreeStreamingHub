@@ -23,15 +23,6 @@ val Manrope = FontFamily(
     variable("manrope.ttf", FontWeight.ExtraBold),
 )
 
-/** Pixelify Sans (SIL OFL), for Stardew Valley. */
-val PixelifySans = FontFamily(
-    variable("pixelify_sans.ttf", FontWeight.Normal, 400),
-    variable("pixelify_sans.ttf", FontWeight.Bold, 700),
-)
-
-/** Orbitron (SIL OFL), for Star Wars. */
-val Orbitron = FontFamily(variable("orbitron.ttf", FontWeight.Medium), variable("orbitron.ttf", FontWeight.Bold))
-
 // League display fonts for team themes (all SIL OFL; licenses/ has each).
 val Anton = FontFamily(Font("font/anton.ttf"))
 val Graduate = FontFamily(Font("font/graduate.ttf"))

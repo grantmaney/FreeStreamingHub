@@ -49,8 +49,6 @@ import kotlin.random.Random
  * redrawing anything. [animated] = false (theme previews) skips the motion.
  *
  *  Default    a floodlit night (drawn in code)
- *  Stardew    pixel-art farm by day + drifting clouds (res/drawable-nodpi, scripts/make_theme_art.py)
- *  Star Wars  pre-rendered starfield + two twinkling star layers
  *  Team       the league's playing surface (ice, turf, hardwood, diamond, pitch) in the team's
  *             colors, with the team's logo as a faint watermark
  */
@@ -63,8 +61,6 @@ fun ThemeBackdrop(id: ThemeId, modifier: Modifier = Modifier, animated: Boolean 
                 val palette = paletteFor(id)
                 Canvas(Modifier.fillMaxSize()) { defaultBackdrop(palette, grain) }
             }
-            ThemeId.Stardew -> StardewBackdrop(animated)
-            ThemeId.StarWars -> StarWarsBackdrop(animated)
             ThemeId.Team -> team?.let { TeamBackdrop(it) }
         }
     }
@@ -101,72 +97,6 @@ private fun DrawScope.defaultBackdrop(p: Palette, grain: List<Speck>) {
             Offset(g.x * w, g.y * h), Size(px * 2f, px * 2f),
         )
     }
-}
-
-// ---- Stardew Valley: pixel farm by day ----
-
-@Composable
-private fun StardewBackdrop(animated: Boolean) {
-    // FilterQuality.None scales the 384x216 art with no smoothing: crisp pixel blocks.
-    Image(
-        bitmap = themeArt(ThemeArt.Stardew),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        filterQuality = FilterQuality.None,
-        modifier = Modifier.fillMaxSize(),
-    )
-    // Clouds: a strip twice the screen width, slid left over 90 s and repeated. Only the layer's
-    // position changes each frame (no redraw).
-    val drift = if (animated) {
-        rememberInfiniteTransition(label = "clouds").animateFloat(0f, 1f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "x").value
-    } else 0.2f
-    // The strip is drawn once at twice the screen width (and again after it, for the wrap-around);
-    // the layer then slides left. Drawing outside the canvas is fine: the layer keeps it.
-    val clouds = themeArt(ThemeArt.StardewClouds)
-    Canvas(Modifier.fillMaxSize().graphicsLayer { translationX = -drift * size.width * 2 }) {
-        val w = size.width * 2
-        // Keep the strip's proportions (768x216), anchored to the top, so clouds never stretch.
-        val dst = androidx.compose.ui.unit.IntSize(w.toInt(), (w * 216f / 768f).toInt())
-        drawImage(clouds, dstSize = dst, filterQuality = FilterQuality.None)
-        drawImage(clouds, dstOffset = androidx.compose.ui.unit.IntOffset(w.toInt(), 0), dstSize = dst, filterQuality = FilterQuality.None)
-    }
-}
-
-// ---- Star Wars: deep space ----
-
-private class Star(val x: Float, val y: Float, val r: Float)
-
-private fun stars(seed: Int, n: Int): List<Star> {
-    val r = Random(seed)
-    // Right side only (x 0.62-1): the left is where titles and buttons sit.
-    return List(n) { Star(0.62f + r.nextFloat() * 0.38f, r.nextFloat(), 1.0f + r.nextFloat() * 1.2f) }
-}
-
-@Composable
-private fun StarWarsBackdrop(animated: Boolean) {
-    Image(
-        bitmap = themeArt(ThemeArt.StarWars),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-    )
-    // Two small sets of brighter stars that fade in and out of step. Each set is drawn once; the
-    // animation only changes the layer's alpha.
-    val t = if (animated) {
-        rememberInfiniteTransition(label = "twinkle").animateFloat(0f, 1f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "a").value
-    } else 0.5f
-    val a = remember { stars(5, 22) }
-    val b = remember { stars(8, 22) }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 0.15f + 0.55f * t }) { a.forEach { drawStar(it) } }
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = 0.7f - 0.55f * t }) { b.forEach { drawStar(it) } }
-}
-
-private fun DrawScope.drawStar(s: Star) {
-    val c = Offset(s.x * size.width, s.y * size.height)
-    val r = s.r * size.height / 540f
-    drawCircle(Color(0xFFE8EEFF), r, c)
-    drawLine(Color(0x66B8C8FF), Offset(c.x - r * 2.5f, c.y), Offset(c.x + r * 2.5f, c.y), strokeWidth = r * 0.45f)
-    drawLine(Color(0x66B8C8FF), Offset(c.x, c.y - r * 2.5f), Offset(c.x, c.y + r * 2.5f), strokeWidth = r * 0.45f)
 }
 
 // ---- Team themes: the league's playing surface in the team's colors ----

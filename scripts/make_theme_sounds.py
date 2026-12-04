@@ -1,17 +1,14 @@
 """
-Synthesizes the UI sounds for the themes. Every sound is original, made here from waveforms and
-noise; nothing is sampled from any game, film or broadcast. Writes 16-bit mono WAVs to
-app/src/main/res/raw/. Run once:  python scripts/make_theme_sounds.py
+Synthesizes the app's UI sounds. Every sound is original, made here from waveforms and noise.
+Writes 16-bit mono WAVs to app/src/main/res/raw/. Run once:  python scripts/make_theme_sounds.py
 
-Each set has four sounds: move (focus moves), select (OK), back, tick (small confirmations).
-  stardew     soft organic pops and a coin "ching" (the game's menus sound wooden and bubbly)
-  starwars    droid chirp, lightsaber-style ignition, blaster "pew", console beep
-  football    helmet tap, short referee whistle, turf thud, clipboard click
-  basketball  sneaker squeak, ball bounce, net swish, shot-clock beep
-  hockey      stick tap, short goal horn, skate stop, puck clack
-  baseball    glove pop, bat crack, two organ notes, wood tick
-  soccer      ball tap, short whistle, soft thud, net swish
-The Default set (sfx_move/select/back/tick) is older and not made here.
+One quiet set for every theme (2026-12-03: the old sets were loud and busy; Grant had turned
+sounds off). Four sounds, all short and soft, with no sharp attack:
+  sfx_move    focus moves: a tiny, muted tick
+  sfx_select  OK: a soft rounded "tock" with a fifth above it
+  sfx_back    back: the same tock, gently falling
+  sfx_tick    small confirmations: a faint glassy glint
+Levels are low on purpose (peaks -19 to -29 dBFS, 5-10 dB under the old set) so they sit well under a game's sound.
 """
 import math
 import random
@@ -134,91 +131,26 @@ def save(name, samples, peak=0.42):
     print(f"{path.name:32s} {len(samples) / RATE * 1000:5.0f} ms")
 
 
-def pop(f0, f1, seconds=0.06, decay=0.025, vol=0.6):
-    """A bubbly pop: a sine sliding in pitch with a tiny click on the front."""
-    return mix(tone(seconds, f0, f1, attack=0.0015, decay=decay, vol=vol, partials=[(2, 0.12)]),
-               bandpass(noise(0.006, decay=0.002, vol=0.25), 1500, 6000))
+
+def soft(seconds, f0, f1=None, decay=0.03, vol=0.5, partials=None, attack=0.0025):
+    return tone(seconds, f0, f1, attack=attack, decay=decay, vol=vol, partials=partials)
 
 
-# ---------------------------------------------------------------- Stardew Valley: soft, organic
-save("sfx_stardew_move", room(mix(tone(0.03, 1500, 1050, decay=0.009, vol=0.5), bandpass(noise(0.01, decay=0.003, vol=0.3), 1800, 5000)), 0.12), peak=0.26)
-save("sfx_stardew_select", room(seq(pop(320, 980, 0.05, 0.022), silence(0.012), pop(620, 1500, 0.06, 0.026, 0.45)), 0.18), peak=0.40)
-save("sfx_stardew_back", room(pop(950, 300, 0.08, 0.03), 0.15), peak=0.34)
-coin = mix(
-    tone(0.05, 1975.5, decay=0.03, vol=0.35, partials=[(2.76, 0.25)]),
-    delay(tone(0.32, 2637.0, decay=0.11, vol=0.5, partials=[(2.76, 0.22), (5.4, 0.08)]), 0.045),
-)
-save("sfx_stardew_tick", room(coin, 0.2), peak=0.30)
+# move: a muted tick, mostly a soft sine with a whisper of filtered air on the front.
+move = mix(soft(0.035, 2200, 1900, decay=0.006, vol=0.5, attack=0.0015),
+           bandpass(noise(0.008, decay=0.002, vol=0.12), 2500, 7000))
+save("sfx_move", lowpass(move, 6000), peak=0.035)
 
-# ---------------------------------------------------------------- Star Wars
-chirp = seq(tone(0.05, 1900, 3100, decay=0.04, vol=0.5, vib=0.12, vib_rate=55), tone(0.04, 2600, 2100, decay=0.03, vol=0.4, vib=0.1, vib_rate=70))
-save("sfx_starwars_move", chirp, peak=0.24)
-hum_len = 0.42
-ignite = mix(
-    bandpass(noise(0.08, attack=0.002, decay=0.035, vol=0.6), 600, 5000),                       # snap-hiss
-    lowpass(mix(tone(hum_len, 70, 98, kind="saw", attack=0.03, decay=0.22, vol=0.4, vib=0.015, vib_rate=7),
-                tone(hum_len, 71.5, 99.5, kind="saw", attack=0.03, decay=0.22, vol=0.35),
-                tone(hum_len, 140, 196, kind="sine", attack=0.03, decay=0.18, vol=0.25)), 1400),
-)
-save("sfx_starwars_select", room(ignite, 0.15), peak=0.42)
-pew = mix(tone(0.17, 1800, 170, attack=0.001, decay=0.07, vol=0.55, partials=[(1.5, 0.2)]), bandpass(noise(0.05, decay=0.015, vol=0.15), 1500, 6000))
-save("sfx_starwars_back", room(pew, 0.3, (11, 17, 29)), peak=0.36)
-save("sfx_starwars_tick", seq(lowpass(tone(0.035, 1320, kind="square", decay=0.03, vol=0.3), 4000), silence(0.025), lowpass(tone(0.035, 1760, kind="square", decay=0.03, vol=0.3), 4000)), peak=0.20)
+# select: a rounded tock (low body plus a fifth), slightly falling, with a short, small room.
+tock = mix(soft(0.11, 660, 620, decay=0.03, vol=0.6, partials=[(2, 0.10)]),
+           soft(0.09, 990, 940, decay=0.022, vol=0.28))
+save("sfx_select", room(lowpass(tock, 5000), 0.10, (19, 29)), peak=0.11)
 
+# back: the same voice, a fourth lower and falling a bit more.
+back = mix(soft(0.11, 520, 430, decay=0.03, vol=0.6, partials=[(2, 0.08)]),
+           soft(0.08, 780, 650, decay=0.02, vol=0.22))
+save("sfx_back", room(lowpass(back, 4500), 0.10, (19, 29)), peak=0.09)
 
-# ---------------------------------------------------------------- league sets
-def thump(f0, f1, seconds=0.09, decay=0.035, vol=0.7):
-    return mix(tone(seconds, f0, f1, attack=0.001, decay=decay, vol=vol), lowpass(noise(0.02, decay=0.006, vol=0.3), 900))
-
-
-def whistle(seconds=0.16, f=2900, trill=28, vol=0.4):
-    return lowpass(mix(tone(seconds, f, attack=0.008, decay=0.12, vol=vol, vib=0.025, vib_rate=trill),
-                       tone(seconds, f * 1.05, attack=0.008, decay=0.12, vol=vol * 0.5, vib=0.025, vib_rate=trill),
-                       highpass(noise(seconds, attack=0.008, decay=0.1, vol=0.05), 2000)), 6500)
-
-
-def click(f=2500, vol=0.5):
-    return mix(bandpass(noise(0.012, decay=0.003, vol=vol), f * 0.6, f * 1.6), tone(0.02, f * 0.5, decay=0.005, vol=vol * 0.4))
-
-
-def swish(seconds=0.16, vol=0.3):
-    total = n(seconds)
-    raw = [vol * rnd.uniform(-1, 1) * math.sin(math.pi * i / total) for i in range(total)]
-    return bandpass(raw, 2500, 9000)
-
-
-# Football
-save("sfx_football_move", thump(260, 160, 0.05, 0.015, 0.6), peak=0.24)
-save("sfx_football_select", room(whistle(0.15), 0.12), peak=0.24)
-save("sfx_football_back", thump(140, 70, 0.12, 0.045), peak=0.38)
-save("sfx_football_tick", click(2200), peak=0.22)
-# Basketball
-squeak = lowpass(tone(0.07, 2300, 2900, attack=0.004, decay=0.05, vol=0.45, vib=0.12, vib_rate=48), 7000)
-save("sfx_basketball_move", squeak, peak=0.18)
-bounce = room(mix(thump(110, 62, 0.13, 0.05), tone(0.1, 190, 150, decay=0.03, vol=0.25), bandpass(noise(0.015, decay=0.004, vol=0.35), 800, 3500)), 0.3, (17, 29, 43))
-save("sfx_basketball_select", bounce, peak=0.42)
-save("sfx_basketball_back", swish(0.18), peak=0.26)
-save("sfx_basketball_tick", lowpass(tone(0.07, 880, kind="square", decay=0.06, vol=0.3), 3000), peak=0.18)
-# Hockey
-stick = mix(bandpass(noise(0.02, decay=0.005, vol=0.6), 1200, 4500), tone(0.03, 720, 560, decay=0.01, vol=0.35))
-save("sfx_hockey_move", room(stick, 0.25, (9, 15, 23)), peak=0.24)
-horn = lowpass(mix(tone(0.36, 155, kind="saw", attack=0.04, decay=0.28, vol=0.45, vib=0.006, vib_rate=5),
-                   tone(0.36, 232.5, kind="saw", attack=0.04, decay=0.28, vol=0.35, vib=0.006, vib_rate=5.5),
-                   tone(0.36, 310, kind="saw", attack=0.04, decay=0.28, vol=0.18)), 1600)
-save("sfx_hockey_select", room(horn, 0.35, (37, 53, 71)), peak=0.30)
-total = n(0.18)
-skate = highpass([0.35 * rnd.uniform(-1, 1) * (1 - i / total) ** 1.5 for i in range(total)], 3000)
-save("sfx_hockey_back", skate, peak=0.22)
-save("sfx_hockey_tick", click(3200, 0.6), peak=0.22)
-# Baseball
-save("sfx_baseball_move", room(thump(320, 200, 0.05, 0.012, 0.6), 0.1), peak=0.22)
-crack = room(mix(highpass(noise(0.012, decay=0.003, vol=0.9), 1500), tone(0.09, 1150, 1050, decay=0.03, vol=0.35), tone(0.09, 1620, decay=0.025, vol=0.25)), 0.35, (31, 47, 67))
-save("sfx_baseball_select", crack, peak=0.36)
-organ = lambda f, s: tone(s, f, attack=0.006, decay=0.2, vol=0.35, partials=[(2, 0.5), (3, 0.25), (4, 0.15)])
-save("sfx_baseball_back", room(seq(organ(784, 0.11), organ(659.3, 0.16)), 0.25), peak=0.26)
-save("sfx_baseball_tick", click(1800, 0.5), peak=0.2)
-# Soccer
-save("sfx_soccer_move", thump(210, 150, 0.05, 0.014, 0.6), peak=0.22)
-save("sfx_soccer_select", room(whistle(0.12, f=3100, trill=32), 0.12), peak=0.22)
-save("sfx_soccer_back", thump(120, 80, 0.1, 0.04), peak=0.34)
-save("sfx_soccer_tick", swish(0.1, 0.25), peak=0.18)
+# tick: a faint glint (two high partials that ring briefly).
+glint = mix(soft(0.12, 1568, decay=0.035, vol=0.4), soft(0.12, 2349, decay=0.025, vol=0.2))
+save("sfx_tick", lowpass(glint, 7000), peak=0.06)

@@ -43,6 +43,31 @@ class BettingParserTest {
     }
 
     @Test
+    fun actionNetworkLinesV2() {
+        // The v2 scoreboard (v1 went 404 in Dec 2026): each book's markets, one entry per side.
+        fun book(id: Int, spread: Double, sp: Int, total: Double, mlH: Int, mlA: Int) = """
+            "$id":{"event":{
+              "spread":[{"side":"away","value":${-spread},"odds":-110},{"side":"home","value":$spread,"odds":$sp}],
+              "total":[{"side":"under","value":$total,"odds":-108},{"side":"over","value":$total,"odds":-112}],
+              "moneyline":[{"side":"home","value":0,"odds":$mlH},{"side":"away","value":0,"odds":$mlA}]}}
+        """
+        val body = """
+            {"games":[{"start_time":"2026-10-09T00:15:00.000Z","home_team_id":140,"away_team_id":149,
+              "teams":[{"id":140,"full_name":"Dallas Cowboys"},{"id":149,"full_name":"Tampa Bay Buccaneers"}],
+              "markets":{${book(15, -8.5, -108, 48.5, -475, 360)},${book(30, -3.5, -110, 52.5, -205, 170)},${book(68, -8.5, -115, 48.5, -470, 360)},
+                "69":{"event":{}}}}]}
+        """.trimIndent()
+        val g = Betting.parseActionNetwork(body).single()
+        assertTrue(g.matches(game))
+        assertEquals(-8.5, g.lines.consensus!!.spreadHome!!, 0.0)
+        assertEquals(-108, g.lines.consensus!!.spreadHomePrice)
+        assertEquals(48.5, g.lines.consensus!!.total!!, 0.0)
+        assertEquals(-112, g.lines.consensus!!.overPrice)
+        assertEquals(170, g.lines.open!!.mlAway)
+        assertEquals(listOf("DraftKings"), g.lines.books.map { it.book })
+    }
+
+    @Test
     fun cbsExpertPicks() {
         val html = """
             <table class="TableBase-table TableExpertPicks"><thead>

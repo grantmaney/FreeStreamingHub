@@ -21,25 +21,23 @@ fun leagueFont(league: League): FontFamily = when (league) {
 
 fun fontFor(id: ThemeId, league: League? = null): FontFamily = when (id) {
     ThemeId.Default -> Manrope
-    ThemeId.Stardew -> PixelifySans
-    ThemeId.StarWars -> Orbitron
     ThemeId.Team -> league?.let(::leagueFont) ?: Manrope
 }
 
 /** Every font a theme can use, so the app can load them all at start-up (switching is then instant). */
-val AllThemeFonts: List<FontFamily> get() = listOf(Manrope, PixelifySans, Orbitron, Anton, Graduate, BebasNeue, AlfaSlab, BarlowCondensed, Teko)
+val AllThemeFonts: List<FontFamily> get() = listOf(Manrope, Anton, Graduate, BebasNeue, AlfaSlab, BarlowCondensed, Teko)
 
 /**
  * The font for scores, lines, times and small text: Manrope in every theme. Themed display
- * fonts are for headings and the top bar; numbers must read at a glance (Pixelify's 5 looks like
- * S, Orbitron's 0 is slashed, condensed league fonts get cramped at small sizes).
+ * fonts are for headings and the top bar; numbers must read at a glance (condensed league fonts
+ * get cramped at small sizes).
  */
 @Suppress("UNUSED_PARAMETER")
 fun bodyFontFor(id: ThemeId): FontFamily = Manrope
 
 /** Wide faces are set a little smaller and tall condensed ones a little larger, to fit the same space. */
 private fun sizeScale(family: FontFamily) = when (family) {
-    Orbitron, Graduate, AlfaSlab -> 0.86f
+    Graduate, AlfaSlab -> 0.86f
     Anton, BebasNeue, Teko, BarlowCondensed -> 1.12f
     else -> 1f
 }

@@ -68,11 +68,10 @@ fun ThemeSettings(current: ThemeId, currentTeam: String?, followed: Set<String>,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Theme", style = MaterialTheme.typography.headlineSmall, color = Hub.Heading)
-        Text("Backgrounds, colors, fonts and sounds. Everything else works the same.", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim)
+        Text("Backgrounds, colors and fonts. Everything else works the same.", style = MaterialTheme.typography.bodyMedium, color = Hub.TextDim)
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(top = 8.dp)) {
-            listOf(ThemeId.Default, ThemeId.Stardew, ThemeId.StarWars).forEach { id ->
-                ThemeCard(id, null, id.label, id.tagline, selected = id == current, modifier = Modifier.weight(1f)) {
-                    SoundFx.setTheme(id, null) // hear the new theme right away
+            listOf(ThemeId.Default).forEach { id ->
+                ThemeCard(id, null, id.label, id.tagline, selected = id == current, modifier = Modifier.width(330.dp)) {
                     onPick(id, null)
                 }
             }
@@ -89,7 +88,6 @@ fun ThemeSettings(current: ThemeId, currentTeam: String?, followed: Set<String>,
                         selected = current == ThemeId.Team && currentTeam == t.name,
                         modifier = Modifier.width(330.dp),
                     ) {
-                        SoundFx.setTheme(ThemeId.Team, t.league)
                         onPick(ThemeId.Team, t)
                     }
                 }
@@ -98,14 +96,14 @@ fun ThemeSettings(current: ThemeId, currentTeam: String?, followed: Set<String>,
     }
 }
 
-/** What each league's template looks and sounds like, for the card's caption. */
+/** What each league's template looks like, for the card's caption. */
 private fun leagueLook(l: League) = when (l) {
-    League.NHL -> "ice rink, stick taps"
-    League.NFL -> "gridiron, ref whistle"
+    League.NHL -> "ice rink"
+    League.NFL -> "gridiron"
     League.CFB -> "gridiron, varsity letters"
-    League.NBA, League.WNBA, League.CBB -> "hardwood, sneaker squeaks"
-    League.MLB -> "diamond, bat crack"
-    League.MLS, League.EPL -> "pitch, whistle"
+    League.NBA, League.WNBA, League.CBB -> "hardwood"
+    League.MLB -> "diamond"
+    League.MLS, League.EPL -> "pitch"
 }
 
 @Composable
@@ -129,8 +127,9 @@ private fun ThemeCard(id: ThemeId, team: TeamThemeSpec?, title: String, tagline:
             ThemeBackdrop(id, animated = false, team = team)
             Column(Modifier.fillMaxSize().padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("hub", style = TextStyle(fontFamily = font, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, fontSynthesis = FontSynthesis.None), color = p.text)
-                    Box(Modifier.padding(start = 3.dp, top = 8.dp).size(7.dp).background(p.violet, CircleShape))
+                    com.grant.freestreaminghub.ui.components.LogoMark(Modifier.size(22.dp), lit = p.violet, tile = p.line)
+                    Text("box", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp), color = p.text, modifier = Modifier.padding(start = 8.dp))
+                    Text("seat", style = TextStyle(fontFamily = body, fontSize = 20.sp), color = p.textDim, modifier = Modifier.padding(start = 4.dp))
                     Spacer(Modifier.weight(1f))
                     if (selected) {
                         Text(
@@ -157,10 +156,9 @@ private fun ThemeCard(id: ThemeId, team: TeamThemeSpec?, title: String, tagline:
                     Row { Text("Away", style = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 16.sp), color = p.textFaint, modifier = Modifier.weight(1f)); Text("17", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp), color = p.textFaint) }
                 }
                 Spacer(Modifier.height(10.dp))
-                // Stardew's name sits on the grass in the preview, so on a parchment plate.
-                Column(if (id == ThemeId.Stardew) Modifier.background(p.surface.copy(alpha = 0.92f)).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier) {
-                    Text(title, style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 22.sp, fontSynthesis = FontSynthesis.None), color = if (id == ThemeId.Stardew) p.text else p.heading, maxLines = 1)
-                    Text(tagline, style = TextStyle(fontFamily = body, fontSize = 12.sp), color = if (id == ThemeId.Stardew) p.text else p.textDim, maxLines = 2)
+                Column {
+                    Text(title, style = TextStyle(fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 22.sp, fontSynthesis = FontSynthesis.None), color = p.heading, maxLines = 1)
+                    Text(tagline, style = TextStyle(fontFamily = body, fontSize = 12.sp), color = p.textDim, maxLines = 2)
                 }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(p.violet, p.red, p.surfaceHigh, p.text).forEach { c -> Box(Modifier.size(14.dp).background(c, CircleShape)) }

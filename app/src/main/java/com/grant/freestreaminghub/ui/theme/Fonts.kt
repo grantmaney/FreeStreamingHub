@@ -26,23 +26,6 @@ val Manrope = FontFamily(
     manrope(FontWeight.ExtraBold),
 )
 
-/**
- * Pixelify Sans (SIL OFL), for Stardew Valley. Pixel fonts have no real weight range, so only
- * two instances are made (each instance of a variable font costs load time on the TV).
- */
-@OptIn(ExperimentalTextApi::class)
-private fun pixelify(weight: FontWeight) =
-    Font(R.font.pixelify_sans, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight.coerceIn(400, 700))))
-
-val PixelifySans = FontFamily(pixelify(FontWeight.Normal), pixelify(FontWeight.Bold))
-
-/** Orbitron (SIL OFL): a geometric sci-fi face, for Star Wars. Two weights. */
-@OptIn(ExperimentalTextApi::class)
-private fun orbitron(weight: FontWeight) =
-    Font(R.font.orbitron, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
-
-val Orbitron = FontFamily(orbitron(FontWeight.Medium), orbitron(FontWeight.Bold))
-
 // League display fonts for team themes (all SIL OFL, from Google Fonts; licenses/ has each).
 /** NFL: Anton, heavy condensed, like jersey numbers and broadcast graphics. */
 val Anton = FontFamily(Font(R.font.anton))

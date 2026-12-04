@@ -70,7 +70,6 @@ object HubApp {
         appScope.launch {
             settings.prefs.collect {
                 SoundFx.enabled = it.uiSounds
-                SoundFx.setTheme(it.theme, it.teamTheme?.league)
             }
         }
     }
@@ -92,7 +91,7 @@ fun main() {
         val icon = remember { javaClass.getResourceAsStream("/mipmap-xxxhdpi/ic_launcher.png")?.use { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) } }
         Window(
             onCloseRequest = ::exitApplication,
-            title = "Hub Sports",
+            title = "Box Seat",
             icon = icon,
             state = state,
             onPreviewKeyEvent = { e ->

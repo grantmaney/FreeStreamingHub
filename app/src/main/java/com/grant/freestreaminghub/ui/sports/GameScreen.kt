@@ -520,7 +520,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
                 focused = it.isFocused
             }
             .focusable()
-            .background(Hub.Surface.copy(alpha = if (Hub.IsLight) 0.94f else 0.7f), RoundedCornerShape(Hub.CardRadius))
+            .background(Hub.Surface.copy(alpha = 0.7f), RoundedCornerShape(Hub.CardRadius))
             .themeCardDecor()
             .border(BorderStroke(2.dp, if (focused) Hub.Focus.copy(alpha = 0.8f) else Color.Transparent), RoundedCornerShape(Hub.CardRadius))
             .padding(22.dp),

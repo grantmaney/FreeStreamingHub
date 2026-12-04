@@ -18,8 +18,6 @@ enum class DisplaySize(val label: String, val scale: Float) { Compact("Compact",
 /** Looks and sounds only: colors, background, font and UI sounds. Nothing else changes. */
 enum class ThemeId(val label: String, val tagline: String) {
     Default("Default", "Night game: graphite and scoreboard amber"),
-    Stardew("Stardew Valley", "Farm day, wooden menus, soft pops"),
-    StarWars("Star Wars", "Black space, crawl titles, droid chirps"),
     /** A followed team's theme: its league's look in the team's colors (see TeamThemeSpec). */
     Team("Team", "Your team's colors"),
 }

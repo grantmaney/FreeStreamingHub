@@ -170,7 +170,7 @@ private fun BoardRow(g: Game, p: GamePicks, market: Market, lean: Lean?, modifie
         shape = CardDefaults.shape(shape),
         scale = CardDefaults.scale(focusedScale = 1.01f),
         border = CardDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Hub.Focus), shape = shape)),
-        colors = CardDefaults.colors(containerColor = Hub.Surface.copy(alpha = if (Hub.IsLight) 1f else 0.8f)),
+        colors = CardDefaults.colors(containerColor = Hub.Surface.copy(alpha = 0.8f)),
     ) {
         Column(Modifier.themeCardDecor().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,7 +1,9 @@
 package com.grant.freestreaminghub.ui.components
 
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -51,12 +53,31 @@ fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.(
     }
 }
 
-/** The "hub" wordmark: bold, with a dot in the theme's accent. */
+/**
+ * The Box Seat logo: the mark (four screens, the first lit in the theme's accent, like the app
+ * icon; scripts/make_logo.py) and "box seat", "box" bold and "seat" light.
+ */
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.Bottom) {
-        Text("hub", style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp), color = Hub.BarText)
-        Box(Modifier.padding(start = 3.dp, bottom = 9.dp).width(9.dp).height(9.dp).background(Hub.Violet, CircleShape))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        LogoMark(Modifier.size(24.dp))
+        Spacer(Modifier.width(10.dp))
+        val style = MaterialTheme.typography.headlineSmall.copy(fontFamily = Hub.Body, letterSpacing = (-0.5).sp)
+        Text("box", style = style.copy(fontWeight = FontWeight.ExtraBold), color = Hub.BarText)
+        Text("seat", style = style.copy(fontWeight = FontWeight.Normal), color = Hub.BarTextDim, modifier = Modifier.padding(start = 5.dp))
+    }
+}
+
+/** The 2x2 screens of the logo, the top-left one in [lit] (the theme's accent). */
+@Composable
+fun LogoMark(modifier: Modifier = Modifier, lit: Color = Hub.Violet, tile: Color = Hub.Line) {
+    Canvas(modifier) {
+        val gap = size.width * 0.09f
+        val t = (size.width - gap) / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(t * 0.2f)
+        for (i in 0..1) for (j in 0..1) {
+            drawRoundRect(if (i == 0 && j == 0) lit else tile, Offset(i * (t + gap), j * (t + gap)), androidx.compose.ui.geometry.Size(t, t), r)
+        }
     }
 }
 
@@ -76,10 +97,9 @@ fun NavItem(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, s
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            // Stardew's bar is dark wood: a parchment pill with brown text when focused.
-            focusedContainerColor = if (Hub.IsLight) Hub.Surface else Hub.Text,
+            focusedContainerColor = Hub.Text,
             contentColor = if (selected) Hub.BarText else Hub.BarTextDim,
-            focusedContentColor = if (Hub.IsLight) Hub.Text else Hub.Ink,
+            focusedContentColor = Hub.Ink,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
@@ -111,22 +131,15 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
     Button(
         onClick = { SoundFx.select(); onClick() },
         modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
-        shape = ButtonDefaults.shape(RoundedCornerShape(if (Hub.theme == com.grant.freestreaminghub.data.ThemeId.Stardew) 8.dp else 50.dp)),
+        shape = ButtonDefaults.shape(RoundedCornerShape(50.dp)),
         colors = ButtonDefaults.colors(
             // Unfocused: a slightly brighter glass than secondary buttons, so it still reads as
             // the main action. Only the focused button turns white.
-            containerColor = if (Hub.IsLight) Hub.Surface else Hub.Text.copy(alpha = 0.22f),
+            containerColor = Hub.Text.copy(alpha = 0.22f),
             contentColor = Hub.Text,
             focusedContainerColor = Hub.Text,
             focusedContentColor = Hub.Ink,
         ),
-        // Stardew: parchment buttons in a wooden frame, like the game's menu buttons.
-        border = if (Hub.theme == com.grant.freestreaminghub.data.ThemeId.Stardew) {
-            ButtonDefaults.border(
-                border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color(0xFF853605)), shape = RoundedCornerShape(8.dp)),
-                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(8.dp)),
-            )
-        } else ButtonDefaults.border(),
         scale = ButtonDefaults.scale(focusedScale = 1.06f),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
     ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
@@ -138,20 +151,13 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
     Button(
         onClick = { SoundFx.select(); onClick() },
         modifier = modifier.onFocusChanged { if (it.isFocused) SoundFx.move() },
-        shape = ButtonDefaults.shape(RoundedCornerShape(if (Hub.theme == com.grant.freestreaminghub.data.ThemeId.Stardew) 8.dp else 50.dp)),
+        shape = ButtonDefaults.shape(RoundedCornerShape(50.dp)),
         colors = ButtonDefaults.colors(
-            containerColor = if (Hub.IsLight) Hub.Surface else Hub.Text.copy(alpha = 0.12f),
+            containerColor = Hub.Text.copy(alpha = 0.12f),
             contentColor = Hub.Text,
             focusedContainerColor = Hub.Text,
             focusedContentColor = Hub.Ink,
         ),
-        // Stardew: parchment buttons in a wooden frame, like the game's menu buttons.
-        border = if (Hub.theme == com.grant.freestreaminghub.data.ThemeId.Stardew) {
-            ButtonDefaults.border(
-                border = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color(0xFF853605)), shape = RoundedCornerShape(8.dp)),
-                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = RoundedCornerShape(8.dp)),
-            )
-        } else ButtonDefaults.border(),
         scale = ButtonDefaults.scale(focusedScale = 1.06f),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
     ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false) }
@@ -161,27 +167,8 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, subtitle: String? = null) {
     Column(modifier) {
-        if (Hub.theme == com.grant.freestreaminghub.data.ThemeId.Stardew) {
-            // Stardew: the title on a small wooden sign, like the game's signposts and menus.
-            Box(
-                Modifier
-                    .background(Hub.Surface)
-                    .themeCardDecor()
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            ) { Text(text, style = MaterialTheme.typography.headlineSmall, color = Hub.Text) }
-            // On a parchment plate: the farm behind it (trees, sky) is too busy for small text.
-            subtitle?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Hub.Text,
-                    modifier = Modifier.padding(top = 6.dp).background(Hub.Surface.copy(alpha = 0.92f)).padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
-        } else {
-            Text(text, style = MaterialTheme.typography.headlineSmall, color = Hub.Heading)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint) }
-        }
+        Text(text, style = MaterialTheme.typography.headlineSmall, color = Hub.Heading)
+        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Hub.TextFaint) }
     }
 }
 

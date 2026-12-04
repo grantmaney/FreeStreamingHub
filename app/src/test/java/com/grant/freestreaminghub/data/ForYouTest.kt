@@ -1,6 +1,7 @@
 package com.grant.freestreaminghub.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +37,11 @@ class ForYouTest {
         assertFalse(ForYou.isClose(blowout))
         // 0-0 but only the 1st period: not yet.
         assertFalse(ForYou.isClose(earlyTight))
+        // College basketball's 1st half and football's 2nd quarter aren't the second half yet.
+        assertFalse(ForYou.isClose(game("4", League.CBB, "Utah Valley Wolverines" to "Utah Valley", "Long Beach State Beach" to "Long Beach St", 38 to 39, period = 1)))
+        assertTrue(ForYou.isClose(game("5", League.CBB, "Utah Valley Wolverines" to "Utah Valley", "Long Beach State Beach" to "Long Beach St", 60 to 61, period = 2)))
+        assertFalse(ForYou.isClose(game("6", League.NFL, "Dallas Cowboys" to "Cowboys", "Philadelphia Eagles" to "Eagles", 7 to 7, period = 2)))
+        assertTrue(ForYou.isClose(game("7", League.NHL, "Dallas Stars" to "Stars", "Seattle Kraken" to "Kraken", 1 to 2, period = 3)))
     }
 
     @Test
@@ -46,28 +52,20 @@ class ForYouTest {
     }
 
     @Test
-    fun aCloseGameLateWinsWithNoHistory() {
-        val pick = ForYou.spotlight(listOf(blowout, tight, earlyTight), emptySet(), WatchLog(), noStream)!!
-        assertEquals(tight, pick.game)
-        assertEquals("Close game · 4th quarter", pick.reason)
-    }
-
-    @Test
-    fun theLeagueYouWatchLiftsItsGames() {
+    fun noTeamOfYoursLiveMeansNoSpotlight() {
+        // Close games and the league you watch most no longer earn the spotlight; only your teams do.
         var log = WatchLog()
         repeat(8) { log = log.plus(League.NFL, emptyList(), 3) }
-        val pick = ForYou.spotlight(listOf(blowout, earlyTight), emptySet(), log, noStream)!!
-        assertEquals(blowout, pick.game)
-        assertEquals("For you · NFL is what you watch most", pick.reason)
+        assertNull(ForYou.spotlight(listOf(blowout, tight, earlyTight), emptySet(), log, noStream))
+        // Your team's next game isn't live yet: nothing either.
+        val bills = game("9", League.NFL, "Baltimore Ravens" to "Ravens", "Buffalo Bills" to "Bills", null, 0, GameState.Upcoming, start.plusDays(1))
+        assertNull(ForYou.spotlight(listOf(bills, tight), setOf("Buffalo Bills"), WatchLog(), noStream))
     }
 
     @Test
-    fun nothingLiveFallsBackToYourNextGame() {
-        val bills = game("9", League.NFL, "Baltimore Ravens" to "Ravens", "Buffalo Bills" to "Bills", null, 0, GameState.Upcoming, start.plusDays(7))
-        val other = game("8", League.NFL, "Dallas Cowboys" to "Cowboys", "Philadelphia Eagles" to "Eagles", null, 0, GameState.Upcoming, start.plusDays(1))
-        val pick = ForYou.spotlight(listOf(other, bills), setOf("Buffalo Bills"), WatchLog(), noStream)!!
-        assertEquals(bills, pick.game)
-        assertEquals("Your team's next game", pick.reason)
+    fun theBestOfYourLiveGamesWins() {
+        val favs = setOf("Seattle Seahawks", "Sacramento Kings")
+        assertEquals(tight, ForYou.spotlight(listOf(blowout, tight), favs, WatchLog()) { it == tight }!!.game)
     }
 
     @Test
