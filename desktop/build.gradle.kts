@@ -116,7 +116,7 @@ compose.desktop {
     application {
         mainClass = "com.grant.freestreaminghub.MainKt"
         nativeDistributions {
-            packageName = "Box Seat"
+            packageName = "Sports LIVE"
             packageVersion = "1.0.0"
         }
     }

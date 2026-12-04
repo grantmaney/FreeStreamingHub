@@ -27,8 +27,10 @@ android {
         applicationId = "com.grant.freestreaminghub"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        // Raise versionCode with every build that goes on a TV: Google TV's home screen caches an
+        // app's name and banner per versionCode, so the rename to Box Seat never showed (2026-12-03).
+        versionCode = 2
+        versionName = "1.1"
 
         // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.

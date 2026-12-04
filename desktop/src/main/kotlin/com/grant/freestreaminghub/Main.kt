@@ -91,7 +91,7 @@ fun main() {
         val icon = remember { javaClass.getResourceAsStream("/mipmap-xxxhdpi/ic_launcher.png")?.use { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) } }
         Window(
             onCloseRequest = ::exitApplication,
-            title = "Box Seat",
+            title = "Sports LIVE",
             icon = icon,
             state = state,
             onPreviewKeyEvent = { e ->

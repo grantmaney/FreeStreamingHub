@@ -1,7 +1,7 @@
-# Installs Box Seat for Windows (the desktop app in desktop/) for this user:
+# Installs Sports LIVE for Windows (the desktop app in desktop/) for this user:
 #   1. builds it into one .jar (./gradlew :desktop:packageUberJarForCurrentOS)
 #   2. copies it and its icon to %LOCALAPPDATA%\HubSports
-#   3. adds "Box Seat" shortcuts to the Start menu and the desktop
+#   3. adds "Sports LIVE" shortcuts to the Start menu and the desktop
 # It runs on Android Studio's bundled Java and plays video through the installed VLC.
 # Run it again after changes to update the installed copy. Run: scripts\install_desktop.cmd
 $ErrorActionPreference = "Stop"
@@ -18,7 +18,7 @@ try {
 
 $dest = Join-Path $env:LOCALAPPDATA "HubSports"
 New-Item -ItemType Directory -Force $dest | Out-Null
-Copy-Item (Join-Path $root "desktop\build\compose\jars\Box Seat-windows-x64-1.0.0.jar") (Join-Path $dest "HubSports.jar") -Force
+Copy-Item (Join-Path $root "desktop\build\compose\jars\Sports LIVE-windows-x64-1.0.0.jar") (Join-Path $dest "HubSports.jar") -Force
 
 # Windows shortcuts want an .ico; make one from the TV app's launcher icon.
 $ico = Join-Path $dest "HubSports.ico"
@@ -39,8 +39,8 @@ $w.Close(); $png.Dispose(); $bmp.Dispose()
 
 $shell = New-Object -ComObject WScript.Shell
 $places = @(
-    (Join-Path ([Environment]::GetFolderPath("Programs")) "Box Seat.lnk"),
-    (Join-Path ([Environment]::GetFolderPath("Desktop")) "Box Seat.lnk")
+    (Join-Path ([Environment]::GetFolderPath("Programs")) "Sports LIVE.lnk"),
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "Sports LIVE.lnk")
 )
 foreach ($lnk in $places) {
     $s = $shell.CreateShortcut($lnk)
@@ -49,7 +49,7 @@ foreach ($lnk in $places) {
     $s.Arguments = "--enable-native-access=ALL-UNNAMED -jar `"$dest\HubSports.jar`""
     $s.WorkingDirectory = $dest
     $s.IconLocation = $ico
-    $s.Description = "Box Seat: live scores, picks and streams"
+    $s.Description = "Sports LIVE: live scores, picks and streams"
     $s.Save()
 }
 "Installed to $dest; shortcuts in the Start menu and on the desktop."

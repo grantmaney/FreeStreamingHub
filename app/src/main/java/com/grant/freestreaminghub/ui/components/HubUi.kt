@@ -54,30 +54,59 @@ fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.(
 }
 
 /**
- * The Box Seat logo: the mark (four screens, the first lit in the theme's accent, like the app
- * icon; scripts/make_logo.py) and "box seat", "box" bold and "seat" light.
+ * The Sports LIVE logo: the mark (a play button with a red live dot, like the app icon;
+ * scripts/make_logo.py), "Sports" in bold and "LIVE" in a small live-red tag.
  */
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        LogoMark(Modifier.size(24.dp))
+        LogoMark(Modifier.size(26.dp))
         Spacer(Modifier.width(10.dp))
-        val style = MaterialTheme.typography.headlineSmall.copy(fontFamily = Hub.Body, letterSpacing = (-0.5).sp)
-        Text("box", style = style.copy(fontWeight = FontWeight.ExtraBold), color = Hub.BarText)
-        Text("seat", style = style.copy(fontWeight = FontWeight.Normal), color = Hub.BarTextDim, modifier = Modifier.padding(start = 5.dp))
+        Text(
+            "Sports",
+            style = MaterialTheme.typography.headlineSmall.copy(fontFamily = Hub.Body, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+            color = Hub.BarText,
+        )
+        LiveTag(Modifier.padding(start = 7.dp))
     }
 }
 
-/** The 2x2 screens of the logo, the top-left one in [lit] (the theme's accent). */
+/** "LIVE" in white on the live red, the logo's tag. */
 @Composable
-fun LogoMark(modifier: Modifier = Modifier, lit: Color = Hub.Violet, tile: Color = Hub.Line) {
+fun LiveTag(modifier: Modifier = Modifier, red: Color = Hub.Red, size: androidx.compose.ui.unit.TextUnit = 15.sp) {
+    Text(
+        "LIVE",
+        style = TextStyle(fontFamily = Hub.Body, fontWeight = FontWeight.ExtraBold, fontSize = size, letterSpacing = 0.5.sp),
+        color = Color.White,
+        modifier = modifier.background(red, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
+
+/** The logo's mark: a play triangle in [color] with a red live dot and ring at its top right. */
+@Composable
+fun LogoMark(modifier: Modifier = Modifier, color: Color = Hub.Text, live: Color = Hub.Red) {
     Canvas(modifier) {
-        val gap = size.width * 0.09f
-        val t = (size.width - gap) / 2
-        val r = androidx.compose.ui.geometry.CornerRadius(t * 0.2f)
-        for (i in 0..1) for (j in 0..1) {
-            drawRoundRect(if (i == 0 && j == 0) lit else tile, Offset(i * (t + gap), j * (t + gap)), androidx.compose.ui.geometry.Size(t, t), r)
+        val s = size.width
+        val h = s * 0.62f
+        val cx = s * 0.47f
+        val cy = s * 0.55f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - h * 0.40f, cy - h / 2)
+            lineTo(cx - h * 0.40f, cy + h / 2)
+            lineTo(cx + h * 0.48f, cy)
+            close()
         }
+        drawPath(path, color)
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = h * 0.12f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        val dot = Offset(s * 0.80f, s * 0.20f)
+        val r = s * 0.085f
+        drawCircle(live, r, dot)
+        val ring = r * 1.95f
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = s * 0.045f)
+        val tl = Offset(dot.x - ring, dot.y - ring)
+        val sz = androidx.compose.ui.geometry.Size(ring * 2, ring * 2)
+        drawArc(live, 200f, 140f, false, tl, sz, style = stroke)
+        drawArc(live, 20f, 140f, false, tl, sz, style = stroke)
     }
 }
 

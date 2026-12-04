@@ -183,7 +183,7 @@ private fun About() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("About", style = MaterialTheme.typography.headlineSmall)
-        Text("Box Seat · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
+        Text("Sports LIVE · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
         Spacer(Modifier.height(6.dp))
         listOf(
             "Scores, schedules, standings and game data from ESPN (espn.com). Team logos © their teams.",

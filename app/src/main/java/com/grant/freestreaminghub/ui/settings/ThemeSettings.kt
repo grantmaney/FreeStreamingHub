@@ -127,9 +127,9 @@ private fun ThemeCard(id: ThemeId, team: TeamThemeSpec?, title: String, tagline:
             ThemeBackdrop(id, animated = false, team = team)
             Column(Modifier.fillMaxSize().padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    com.grant.freestreaminghub.ui.components.LogoMark(Modifier.size(22.dp), lit = p.violet, tile = p.line)
-                    Text("box", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp), color = p.text, modifier = Modifier.padding(start = 8.dp))
-                    Text("seat", style = TextStyle(fontFamily = body, fontSize = 20.sp), color = p.textDim, modifier = Modifier.padding(start = 4.dp))
+                    com.grant.freestreaminghub.ui.components.LogoMark(Modifier.size(22.dp), color = p.text, live = p.red)
+                    Text("Sports", style = TextStyle(fontFamily = body, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp), color = p.text, modifier = Modifier.padding(start = 8.dp))
+                    com.grant.freestreaminghub.ui.components.LiveTag(Modifier.padding(start = 6.dp), red = p.red, size = 12.sp)
                     Spacer(Modifier.weight(1f))
                     if (selected) {
                         Text(
