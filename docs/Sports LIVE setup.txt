@@ -1,0 +1,12 @@
+How to get Sports LIVE on your TV
+
+1. On your Google TV or Android TV, open the Play Store, search for Downloader, and install it (it's free).
+2. Open Downloader, select the box at the top, type 6026915, and press Go.
+3. If the TV asks, turn on permission for Downloader to install apps, then press Back.
+4. On the Install screen, press Left to highlight Install, then press OK.
+5. Open Sports LIVE from your apps. Press Pick my teams, choose a league at the top, and press OK on your teams' logos. Press Back when you're done.
+6. Watch a game: press OK on any game with a ▶ Stream tag.
+
+Updates: when Sports LIVE says "Update ready", press Update now. The first time, turn on Sports LIVE in the setting that opens and press Back. Then press Left to Update, then OK.
+
+You can delete Downloader after setup; updates come through the app itself. Some TVs call the setting "unknown sources" instead of "install unknown apps".
