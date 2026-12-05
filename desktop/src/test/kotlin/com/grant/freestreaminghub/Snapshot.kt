@@ -43,6 +43,8 @@ import org.jetbrains.skia.EncodedImageFormat
  *  - wheel <x> <y> <amount>  scroll the mouse wheel
  *  - theme <id> [...]        switch theme (Default, or Team <league> <color> <alt> <name> [logo])
  *  - follow <Team_Name>      follow a team (-Team_Name unfollows)
+ *  - audio [seconds]         print stream sound facts for a while (streams, meter, heard): the
+ *                            sound is measured, never played (these runs are silent)
  *
  * Settings for these runs live in desktop/build/snapshot-data, apart from the installed app's.
  */
@@ -84,6 +86,9 @@ fun main(args: Array<String>) {
                     "space" -> Key.Spacebar
                     "tab" -> Key.Tab
                     "g" -> Key.G
+                    "m" -> Key.M
+                    "plus" -> Key.Equals
+                    "minus" -> Key.Minus
                     else -> error("unknown key " + name)
                 }
                 val type = if (id == java.awt.event.KeyEvent.KEY_PRESSED) KeyEventType.KeyDown else KeyEventType.KeyUp
@@ -139,6 +144,11 @@ fun main(args: Array<String>) {
                         val name = p[1].removePrefix("-").replace('_', ' ')
                         HubApp.settings.setFavoriteTeam(name, !p[1].startsWith("-"))
                         run(0.5)
+                    }
+                    "audio" -> repeat(((p.getOrNull(1)?.toDouble() ?: 3.0) * 2).toInt()) {
+                        run(0.5)
+                        val a = com.grant.freestreaminghub.data.DesktopAudio
+                        println("audio: streams=%d meter=%.2f volume=%.2f muted=%b sources=%s".format(a.streams, a.meter(), a.volume, a.muted, a.sources.joinToString { "(heard=%b level=%.2f out=%s)".format(it.heard, it.level, it.output) }))
                     }
                     else -> println("unknown step: $step")
                 }

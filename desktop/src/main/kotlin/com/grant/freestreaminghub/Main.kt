@@ -3,7 +3,15 @@ package com.grant.freestreaminghub
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,6 +26,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.type
@@ -32,7 +41,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.tv.material3.DesktopPointer
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.grant.freestreaminghub.data.DesktopAudio
 import com.grant.freestreaminghub.data.SettingsRepository
+import com.grant.freestreaminghub.ui.components.VolumeControl
 import com.grant.freestreaminghub.data.ThemeId
 import com.grant.freestreaminghub.ui.AppNavigation
 import com.grant.freestreaminghub.ui.components.SoundFx
@@ -67,6 +78,7 @@ object HubApp {
     fun init() {
         settings = SettingsRepository(PreferenceDataStoreFactory.create { File(dataDir, "settings.preferences_pb") })
         SoundFx.init()
+        com.grant.freestreaminghub.data.DesktopAudio.load()
         appScope.launch {
             settings.prefs.collect {
                 SoundFx.enabled = it.uiSounds
@@ -79,7 +91,8 @@ object HubApp {
  * Hub Sports for Windows: the TV app's screens in a window. The TV lays its 1080p screen out as
  * 960x540 "dp"; the window does the same at any size, so everything looks just like the TV.
  *
- * Keyboard: arrows move, Enter (or Space) selects, Esc goes back, F11 full screen.
+ * Keyboard: arrows move, Enter (or Space) selects, Esc goes back, F11 full screen, M mutes
+ * stream sound, + and - change its volume (the control in the bottom-right corner).
  * Mouse: pointing at something selects it like moving to it with the remote, clicking presses
  * it, the mouse's back button goes back.
  */
@@ -153,9 +166,22 @@ internal fun App() {
     val fonts = LocalFontFamilyResolver.current
     LaunchedEffect(Unit) { AllThemeFonts.forEach { runCatching { fonts.preload(it) } } }
     val focusManager = LocalFocusManager.current
+    // When the mouse last moved anywhere (the volume control shows itself for a moment).
+    var pointerMovedAt by remember { mutableLongStateOf(0L) }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
+            .onPointerEvent(PointerEventType.Move, PointerEventPass.Initial) { pointerMovedAt = System.currentTimeMillis() }
+            // Stream volume (VolumeControl): M mutes, + and - step it. No screen uses these keys.
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.M -> { DesktopAudio.toggleMute(); true }
+                    Key.Equals, Key.Plus, Key.NumPadAdd -> { DesktopAudio.step(0.05f); true }
+                    Key.Minus, Key.NumPadSubtract -> { DesktopAudio.step(-0.05f); true }
+                    else -> false
+                }
+            }
             // Arrow keys move between items like the remote's D-pad (on the desktop Compose only
             // does this for Tab). Screens that handle an arrow themselves get it first.
             .onKeyEvent { e ->
@@ -179,7 +205,10 @@ internal fun App() {
             LocalBringIntoViewSpec provides TvScrolling,
         ) {
             FreeStreamingHubTheme {
-                AppNavigation()
+                Box(Modifier.fillMaxSize()) {
+                    AppNavigation()
+                    VolumeControl(pointerMovedAt, Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp))
+                }
             }
         }
     }

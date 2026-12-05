@@ -36,9 +36,12 @@ val sharedSources by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("shared/kotlin"))
 }
 
-// The TV app's fonts, theme pictures, UI sounds and icon, as resources ("font/manrope.ttf").
+// The TV app's fonts, theme pictures, UI sounds and icon, as resources ("font/manrope.ttf"),
+// plus the commercial checker's trained settings (breaks/model.json; the TV's .tflite models are
+// converted to ONNX in src/main/resources/breaks).
 val sharedResources by tasks.registering(Sync::class) {
     from(rootProject.file("app/src/main/res")) { include("font/**", "drawable-nodpi/**", "raw/**", "mipmap-xxxhdpi/**") }
+    from(rootProject.file("app/src/main/assets")) { include("breaks/model.json") }
     into(layout.buildDirectory.dir("shared/resources"))
 }
 
@@ -111,6 +114,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.vlcj)                       // plays streams through the installed VLC
+    implementation(libs.onnxruntime)                // the commercial checker's models (resources/breaks/*.onnx)
 }
 
 compose.desktop {
@@ -129,6 +133,8 @@ tasks.register<JavaExec>("snapshot") {
     mainClass.set("com.grant.freestreaminghub.SnapshotKt")
     args(providers.gradleProperty("script").orElse("wait 8; shot home").get())
     systemProperty("hub.silent", "true")   // no stream audio from test runs
+    // -PsilentLine=true: open the real sound device but send it only silence (checks the output path).
+    systemProperty("hub.silentLine", providers.gradleProperty("silentLine").orElse("false").get())
     systemProperty("snapshot.out", layout.buildDirectory.dir("snapshots").get().asFile.absolutePath)
     // Its own settings (theme, followed teams), apart from the installed app's.
     systemProperty("hub.data", layout.buildDirectory.dir("snapshot-data").get().asFile.absolutePath)
