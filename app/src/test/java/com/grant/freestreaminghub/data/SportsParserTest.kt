@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -94,8 +95,10 @@ class SportsParserTest {
             ev("Atlanta Braves - New York Mets", "MLB"),
         )
         assertEquals("Braves vs Dodgers", g.findStream(streams)?.title)
-        // Wrong league category doesn't match even with the right names.
-        assertNull(g.findStream(listOf(ev("Dodgers vs Braves", "NFL"))))
+        // Filed under the wrong sport: still this game, because it's live and names both teams...
+        assertEquals("Dodgers vs Braves", g.findStream(listOf(ev("Dodgers vs Braves", "NFL")))?.title)
+        // ...but one team's name isn't enough there.
+        assertNull(g.findStream(listOf(ev("Dodgers vs Giants", "NFL"))))
         // A live broadcast wins over a placeholder page for the same game.
         val both = listOf(ev("Dodgers @ Braves", "MLB", "https://site.example/page"), ev("Dodgers vs Braves", "Live"))
         assertEquals("Dodgers vs Braves", g.findStream(both)?.title)
@@ -124,5 +127,45 @@ class SportsParserTest {
         assertEquals("Sacramento State vs BGSU", m[League.CFB to "1"]?.title)
         assertEquals("IU Hoosiers @ Huskers", m[League.CFB to "2"]?.title)
         assertNull(m[League.CFB to "3"])
+    }
+
+    @Test
+    fun mislabelledSportFightsAndCatchAllsMatchSafely() {
+        val json = { id: String, a: String, h: String -> """
+            {"id":"$id","date":"2026-12-05T20:00Z","status":{"type":{"state":"in","shortDetail":"2nd"}},
+             "competitions":[{"competitors":[$a,$h]}]}""" }
+        // 2026-12-05: Montana played football (at Tarleton State) and basketball (at Utah State) at once.
+        val football = Sports.parseBoard(board(json("10",
+            team("149", "Montana Grizzlies", "Montana", "MONT", "away", "7"),
+            team("2627", "Tarleton State Texans", "Tarleton St", "TAR", "home", "3"))), League.CFB)
+        val hoops = Sports.parseBoard(board(json("20",
+            team("149", "Montana Grizzlies", "Montana", "MONT", "away", "30"),
+            team("328", "Utah State Aggies", "Utah State", "USU", "home", "35")) + "," + json("21",
+            team("2253", "Grand Canyon Lopes", "Grand Canyon", "GC", "away", "40"),
+            team("2541", "Santa Clara Broncos", "Santa Clara", "SCU", "home", "38"))), League.CBB)
+        val games = football + hoops
+        fun ev(title: String, cat: String) = LiveEvent(title.hashCode().toString(), title, cat, "https://cdn.example/${title.hashCode()}.m3u8", null, isBroadcast = true)
+        val m = streamsByGame(games, listOf(
+            ev("Tarleton State Texans vs Montana Grizzlies", "NCAAF"),
+            ev("Utah State Aggies vs Montana Grizzlies", "NCAAF"),   // the site filed basketball as football
+            ev("UFC 335: Oliveira vs. Lopes", "UFC"),                 // "Lopes" is Grand Canyon's nickname
+            ev("Joao Lopes vs Someone Else", "Live Sports"),          // catch-all, one name only
+        ))
+        assertEquals(listOf("Tarleton State Texans vs Montana Grizzlies"), m[League.CFB to "10"]?.map { it.first.title })
+        assertEquals(listOf("Utah State Aggies vs Montana Grizzlies"), m[League.CBB to "20"]?.map { it.first.title })
+        assertNull(m[League.CBB to "21"])
+    }
+
+    @Test
+    fun aSchoolNameInsideALongerOneDoesNotCount() {
+        assertTrue(" south dakota coyotes vs northern arizona ".hasName(" south dakota "))
+        assertFalse(" south dakota state vs weber state wildcats ".hasName(" south dakota "))
+        assertFalse(" northern arizona vs south dakota ".hasName(" arizona "))
+        assertFalse(" texas tech vs houston ".hasName(" texas "))
+        assertFalse(" texas a and m vs lsu ".hasName(" texas "))
+        assertFalse(" miami oh vs buffalo ".hasName(" miami "))
+        assertTrue(" texas state vs houston ".hasName(" texas state "))
+        assertTrue(" iowa vs iowa state ".hasName(" iowa "))
+        assertTrue(" iowa vs iowa state ".hasName(" iowa state "))
     }
 }

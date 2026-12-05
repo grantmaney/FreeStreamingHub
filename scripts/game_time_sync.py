@@ -52,7 +52,7 @@ LEAGUES = {
     "baseball/mlb": "",
     "basketball/nba": "",
     "hockey/nhl": "",
-    "football/college-football": "groups=80",
+    "football/college-football": "groups=90&limit=400",  # all of Division I (FBS + FCS)
     "basketball/mens-college-basketball": "groups=50&limit=400",
     "basketball/wnba": "",
     "soccer/usa.1": "",

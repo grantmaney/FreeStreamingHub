@@ -35,16 +35,22 @@ enum class League(
     val usuallyOn: List<String>,
     /** NFL and college football list a whole week at a time instead of one day. */
     val weekly: Boolean = false,
-    /** Extra scoreboard query: college football needs groups=80 (all FBS), or ESPN returns only ranked teams' games. */
-    val boardQuery: String = "",
+    /**
+     * Scoreboard queries, merged (one request each). College needs groups, or ESPN returns only
+     * ranked teams' games. College football: groups=90 is all of Division I (FBS + FCS) and 35 is
+     * Divisions II/III. It was FBS only until 2026-12-05, when FCS playoff and SWAC title games had
+     * streams but no game card, so they sat in a College Football row without posters (and, with
+     * schools like Montana and Lamar also playing basketball that day, looked like basketball).
+     */
+    val boardQueries: List<String> = listOf(""),
     val aliases: List<String> = emptyList(),
 ) {
     NFL("NFL", "football/nfl", Sport.Football, listOf("YouTube TV", "Prime Video", "Peacock", "Paramount+", "ESPN"), weekly = true),
     MLB("MLB", "baseball/mlb", Sport.Baseball, listOf("ESPN", "Apple TV", "YouTube TV", "Peacock")),
     NBA("NBA", "basketball/nba", Sport.Basketball, listOf("ESPN", "Prime Video", "Peacock", "YouTube TV")),
     NHL("NHL", "hockey/nhl", Sport.Hockey, listOf("ESPN", "YouTube TV", "HBO Max")),
-    CFB("College Football", "football/college-football", Sport.Football, listOf("ESPN", "YouTube TV", "Peacock", "Paramount+"), weekly = true, boardQuery = "groups=80&limit=300", aliases = listOf("NCAAF", "CFB", "NCAA Football")),
-    CBB("College Basketball", "basketball/mens-college-basketball", Sport.Basketball, listOf("ESPN", "Peacock", "Fox One", "Paramount+"), boardQuery = "groups=50&limit=400", aliases = listOf("NCAAB", "CBB", "NCAA Basketball", "College Basketball")),
+    CFB("College Football", "football/college-football", Sport.Football, listOf("ESPN", "YouTube TV", "Peacock", "Paramount+"), weekly = true, boardQueries = listOf("groups=90&limit=400", "groups=35&limit=400"), aliases = listOf("NCAAF", "CFB", "NCAA Football")),
+    CBB("College Basketball", "basketball/mens-college-basketball", Sport.Basketball, listOf("ESPN", "Peacock", "Fox One", "Paramount+"), boardQueries = listOf("groups=50&limit=400"), aliases = listOf("NCAAB", "CBB", "NCAA Basketball", "College Basketball")),
     WNBA("WNBA", "basketball/wnba", Sport.Basketball, listOf("ESPN", "Prime Video", "Peacock")),
     MLS("MLS", "soccer/usa.1", Sport.Soccer, listOf("Apple TV")),
     EPL("Premier League", "soccer/eng.1", Sport.Soccer, listOf("Peacock", "YouTube TV"), aliases = listOf("EPL", "English Premier League")),
@@ -238,10 +244,18 @@ object Sports {
         val cached = boards[key]
         val now = System.currentTimeMillis()
         if (cached != null && now - cached.at < cached.ttl) return cached.value
-        val query = listOfNotNull(date?.let { "dates=" + it.format(DateTimeFormatter.BASIC_ISO_DATE) }, l.boardQuery.ifBlank { null })
-        val url = BASE + l.path + "/scoreboard" + (if (query.isEmpty()) "" else "?" + query.joinToString("&"))
-        // Parsed off the main thread so scrolling stays smooth while scores refresh.
-        val fresh = runCatching { fetch(url).let { withContext(Dispatchers.Default) { parseBoard(it, l) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+        val parts = coroutineScope {
+            l.boardQueries.map { extra ->
+                async {
+                    val query = listOfNotNull(date?.let { "dates=" + it.format(DateTimeFormatter.BASIC_ISO_DATE) }, extra.ifBlank { null })
+                    val url = BASE + l.path + "/scoreboard" + (if (query.isEmpty()) "" else "?" + query.joinToString("&"))
+                    // Parsed off the main thread so scrolling stays smooth while scores refresh.
+                    runCatching { fetch(url).let { withContext(Dispatchers.Default) { parseBoard(it, l) } } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+                }
+            }.awaitAll()
+        }
+        // All parts or nothing: a half board would drop games (and their streams' cards) until the next refresh.
+        val fresh = if (parts.any { it == null }) null else parts.filterNotNull().flatten().distinctBy { it.id }
         if (fresh != null) {
             boards[key] = Cached(now, ttlFor(fresh, date), fresh)
             if (date == null) liveUpdatedAt = now
@@ -606,25 +620,78 @@ fun streamsByGame(games: List<Game>, events: List<LiveEvent>): Map<Pair<League, 
 
     // For each game: (stream, matched by both teams).
     val found = mutableMapOf<Pair<League, String>, MutableList<Pair<LiveEvent, Boolean>>>()
+    val soon = ZonedDateTime.now().plusMinutes(90)
     for (e in events) {
+        // Fights, races and golf are never a team game, whatever names they share: "UFC 335:
+        // Oliveira vs. Lopes" was matched to Grand Canyon (the "Lopes") on 2026-12-05.
+        if (notTeamSport(e.category)) continue
         val title = normName(e.title)
-        val fits = games.filter { g -> g.league.matches(e.category) || e.category.equals("Live", true) || League.entries.none { it.matches(e.category) } }
+        val own = League.entries.firstOrNull { it.matches(e.category) }
         fun named(g: Game, t: Team, uniqueOnly: Boolean): Boolean {
             // A name both teams share (Auburn and LSU are both "Tigers") identifies neither.
             val opponent = g.teams.firstOrNull { it.id != t.id }?.let { teamKeys[g.league to it.id] }.orEmpty()
             return teamKeys[g.league to t.id].orEmpty()
-                .any { k -> k in title && k !in opponent && (!uniqueOnly || owners[k]?.size == 1) }
+                // Unique within its league: a school plays football and basketball on the same
+                // day (Weber State, 2026-12-05), and the stream's category already says which.
+                .any { k -> title.hasName(k) && k !in opponent && (!uniqueOnly || owners[k]?.count { it.first == g.league } == 1) }
         }
-        val both = fits.filter { g -> g.teams.all { named(g, it, uniqueOnly = false) } }
-        val candidates = both.ifEmpty { fits.filter { g -> g.teams.any { named(g, it, uniqueOnly = true) } } }
+        fun namesBoth(g: Game) = g.teams.isNotEmpty() && g.teams.all { named(g, it, uniqueOnly = false) }
+        val candidates = if (own != null) {
+            val fits = games.filter { it.league == own }
+            fits.filter(::namesBoth)
+                // The site filed it under the wrong sport (college basketball as football): a game
+                // in another league that's on now and whose two teams are both named is the one.
+                // Checked before one-name matches, or "Utah State vs Montana" filed as football
+                // would take Montana's football game.
+                .ifEmpty {
+                    games.filter { g -> g.league != own && (g.state == GameState.Live || (g.state == GameState.Upcoming && g.start?.isBefore(soon) == true)) && namesBoth(g) }
+                }
+                .ifEmpty { fits.filter { g -> g.teams.any { named(g, it, uniqueOnly = true) } } }
+        } else {
+            // A catch-all category ("Live", "Live Sports"): both teams must be named, since one
+            // name alone (a player's surname, a city) can belong to anyone.
+            games.filter(::namesBoth)
+        }
+        val both = candidates.filter(::namesBoth)
         // One stream shows one game: if a team is on the board twice (today and tomorrow), the
         // live one, else the next one to start.
         val game = candidates.minWithOrNull(
             compareBy<Game>({ if (it.state == GameState.Live) 0 else if (it.state == GameState.Upcoming) 1 else 2 }, { it.start }),
         ) ?: continue
-        found.getOrPut(game.league to game.id) { mutableListOf() } += e to both.isNotEmpty()
+        found.getOrPut(game.league to game.id) { mutableListOf() } += e to (game in both)
     }
     return found
+}
+
+/** Feed categories that are never a team game (fights, racing, golf, tennis, wrestling). */
+private val individualSports = setOf(
+    "ufc", "mma", "boxing", "fight", "fights", "f1", "formula 1", "formula-1", "nascar", "indycar", "motogp", "racing",
+    "pga", "golf", "liv", "tennis", "wwe", "aew", "wrestling", "darts", "snooker",
+)
+
+internal fun notTeamSport(category: String): Boolean = category.trim().lowercase() in individualSports
+
+/**
+ * Words that make a school name a different school: "South Dakota" inside "South Dakota State",
+ * "Arizona" inside "Northern Arizona", "Texas" inside "Texas Tech", "Miami" inside "Miami (OH)".
+ * "South Dakota State vs Weber State" was paired with the South Dakota Coyotes game (2026-12-05).
+ */
+private val longerAfter = setOf("state", "tech", "a", "southern", "christian", "baptist", "wesleyan", "international", "oh", "ohio", "chicago")
+private val longerBefore = setOf("north", "south", "east", "west", "northern", "southern", "eastern", "western", "central", "new", "ut")
+
+/** True if this normalized title names [key] ("␠name␠") on its own, not as part of a longer school name. */
+internal fun String.hasName(key: String): Boolean {
+    var from = 0
+    while (true) {
+        val at = indexOf(key, from)
+        if (at < 0) return false
+        from = at + 1
+        val after = substring(at + key.length).substringBefore(' ')
+        val before = substring(0, at + 1).trimEnd().substringAfterLast(' ')
+        // A longer school name around it ("Georgia State" is its own key, so it still finds itself).
+        if (after in longerAfter || before in longerBefore) continue
+        return true
+    }
 }
 
 private val stateWord = Regex("""\bst\b\.?""")

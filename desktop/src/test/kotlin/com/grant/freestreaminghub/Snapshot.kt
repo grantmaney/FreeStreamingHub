@@ -150,6 +150,18 @@ fun main(args: Array<String>) {
                         val a = com.grant.freestreaminghub.data.DesktopAudio
                         println("audio: streams=%d meter=%.2f volume=%.2f muted=%b sources=%s".format(a.streams, a.meter(), a.volume, a.muted, a.sources.joinToString { "(heard=%b level=%.2f out=%s)".format(it.heard, it.level, it.output) }))
                     }
+                    // streams: each feed line's category, title and the game it matched (never the link)
+                    "streams" -> {
+                        val board = com.grant.freestreaminghub.data.Sports.games()
+                        val feed = (com.grant.freestreaminghub.data.LiveSportsFeedRepository.events(force = false) as? com.grant.freestreaminghub.data.LiveFeedResult.Loaded)?.events.orEmpty()
+                        val byGame = com.grant.freestreaminghub.data.streamsByGame(board, feed)
+                        val gameOf = byGame.flatMap { (k, list) -> list.map { it.first.id to k } }.toMap()
+                        for (e in feed) {
+                            val g = gameOf[e.id]?.let { k -> board.firstOrNull { it.league to it.id == k } }
+                            println("stream: [%s] %s | %s -> %s".format(e.category, if (e.isBroadcast) "video" else "page", e.title,
+                                g?.let { "${it.league.name} ${it.teams.joinToString(" @ ") { t -> t.shortName }} (${it.state})" } ?: "no game"))
+                        }
+                    }
                     else -> println("unknown step: $step")
                 }
             }
