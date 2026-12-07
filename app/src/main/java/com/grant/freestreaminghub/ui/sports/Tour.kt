@@ -40,46 +40,35 @@ internal data class TourStep(val tab: Tab, val title: String, val lines: List<St
  * The first-start tour (replaces the one-card welcome, 2026-12-06, for sharing with family): a
  * card low on the screen walks through the tabs while the app shows each one behind it, explains
  * streams, commercials and Multi-View, and ends on picking teams. Settings > About replays it.
- * The PC app says "Enter / Esc" where the TV says "OK / Back".
+ * The PC app says "Enter" where the TV says "OK". Keep it short (Grant: no obvious explanations).
  */
 internal fun tourSteps(onPc: Boolean): List<TourStep> {
-    val ok = if (onPc) "Enter (or a click)" else "OK"
-    val back = if (onPc) "Esc" else "Back"
+    val ok = if (onPc) "Enter" else "OK"
     return listOf(
         TourStep(Tab.Home, "Welcome to Sports LIVE", listOf(
-            "Every game today in one place: live scores, where each game is on TV, and streams you can watch right here.",
-            "This quick tour shows you around. Press $ok for Next, or Skip tour any time.",
+            "Live scores, channels and streams for today's games.",
         )),
-        TourStep(Tab.Home, "Home: what's on now", listOf(
-            "Live games come first, one row per sport, with the score, the clock and the channel.",
-            "A ▶ Stream tag means you can watch it here: move to the game and press $ok.",
-            "Your teams' games get a big card at the top while they play.",
+        TourStep(Tab.Home, "Home", listOf(
+            "Games with a ▶ Stream tag play right here: press $ok.",
         )),
-        TourStep(Tab.Home, "No ▶ Stream tag?", listOf(
-            "The stream isn't up yet. They usually show up around kickoff, and the list updates itself every few minutes, so check back.",
-            "Press $ok on the game anyway: its page has the score and stats, and buttons for the apps that carry it, like YouTube TV, ESPN or Peacock.",
+        TourStep(Tab.Home, "No ▶ Stream?", listOf(
+            "Streams usually show up around game start. Until then, the game's page has buttons for the apps that carry it.",
         )),
-        TourStep(Tab.Home, "While you watch", listOf(
-            "$ok pauses and $back leaves. The stream runs a little behind live TV.",
-            "During commercials the sound fades out by itself (\"Commercial · sound off\") and comes back with the game. Press Down to hear the commercial anyway.",
+        TourStep(Tab.Home, "Commercials", listOf(
+            "Sound turns off during commercials and comes back with the game. Press Down to hear one anyway.",
         )),
-        TourStep(Tab.Home, "Multi-View: up to 4 games at once", listOf(
-            "Press Multi-View at the top of Home, then press $ok on 2 to 4 games with a ▶ Stream, and choose Watch.",
-            "Move between the boxes with the arrows: you hear the one you're on. $ok makes it full screen, $back goes back to all of them.",
-            "Up from the top boxes opens the games list to add or swap games. When your game goes to a commercial, the sound moves to a game that's on.",
+        TourStep(Tab.Home, "Multi-View", listOf(
+            "Watch up to 4 games at once: press Multi-View, pick the games, then Watch.",
+            "You hear the box you're on. $ok makes it full screen; Up opens the games list.",
         )),
         TourStep(Tab.Schedule, "Schedule", listOf(
-            "Today and the next week, one line per game, with start times and channels. Pick a sport at the top.",
+            "The next 7 days of games.",
         )),
         TourStep(Tab.Picks, "Picks", listOf(
-            "Betting lines from the big sportsbooks and the app's strongest leans, with the reasons. Just for fun.",
+            "Betting lines and the app's leans. Just for fun.",
         )),
-        TourStep(Tab.Settings, "Settings", listOf(
-            "Your teams, sound and display size. Settings > About can show this tour again.",
-        )),
-        TourStep(Tab.Settings, "Last step: your teams", listOf(
-            "Follow your teams and their games come first everywhere, with a big card at the top while they play.",
-            "You can change them any time in Settings > Sports teams.",
+        TourStep(Tab.Settings, "Your teams", listOf(
+            "Your teams' games come first everywhere. Settings > About shows this tour again.",
         )),
     )
 }
