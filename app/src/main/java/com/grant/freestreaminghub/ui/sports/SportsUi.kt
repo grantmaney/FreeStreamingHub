@@ -126,29 +126,55 @@ internal fun situationLine(g: Game): String? {
     }
 }
 
-/** Apps to offer for a game: those implied by its TV listings first, then the league's usual homes. */
-internal fun appsFor(g: Game): List<String> =
-    (g.broadcasts.mapNotNull(::channelApp) + g.league.usuallyOn).distinct()
+/**
+ * Apps to offer for a game, from its own TV listings: every app that carries one of its channels,
+ * the network's own app first, then YouTube TV for channels it carries. The league's usual homes
+ * only when ESPN lists no channel we know. (Until 2026-12-06 the league's list was always added,
+ * so Sunday night football on NBC also offered Prime Video.)
+ */
+internal fun appsFor(g: Game): List<String> {
+    val fromChannels = g.broadcasts.flatMap(::channelApps).distinct()
+    return fromChannels.ifEmpty { g.league.usuallyOn.filter { StreamingApps.appFor(it) != null } }
+}
 
-/** Maps a US TV channel or service to the app that streams it, when there's an obvious one. */
-internal fun channelApp(channel: String): String? {
-    val c = channel.lowercase()
-    return when {
-        "espn" in c || c == "abc" -> "ESPN"
-        "prime" in c || "amazon" in c -> "Prime Video"
-        "peacock" in c || c.startsWith("nbc") -> "Peacock"
-        c.startsWith("cbs") || "paramount" in c -> "Paramount+"
-        "apple" in c -> "Apple TV"
-        c in setOf("tnt", "tbs", "trutv", "max", "hbo max") -> "HBO Max"
-        "mlb" in c -> "MLB"
-        "nba" in c && "tv" !in c -> "NBA"
-        "nhl" in c -> "NHL"
-        "nfl+" in c -> "NFL"
-        c.startsWith("fox") || c.startsWith("fs1") || c.startsWith("fs2") -> "FOX Sports"
-        "netflix" in c -> "Netflix"
-        "youtube" in c || "nfl network" in c || "nba tv" in c -> "YouTube TV"
-        else -> null
-    }.takeIf { it == null || StreamingApps.appFor(it) != null }
+/** The first app for a channel (for single-app uses), or null. */
+internal fun channelApp(channel: String): String? = channelApps(channel).firstOrNull()
+
+/**
+ * The apps that stream a US TV channel or service, best first. YouTube TV is included for the
+ * broadcast and cable networks it carries (it has ABC, CBS, FOX, NBC, ESPN's networks, FS1, TNT,
+ * the league networks, Big Ten, SEC and ACC Networks, CBS Sports Network, USA, The CW); not for
+ * streaming-only services (ESPN+, Prime Video, Peacock exclusives, Apple TV, Netflix) or
+ * regional sports networks.
+ */
+internal fun channelApps(channel: String): List<String> {
+    val c = channel.lowercase().trim()
+    val yt = "YouTube TV"
+    val apps = when {
+        // Streaming-only first: "ESPN+" must not read as ESPN the channel, "Prime Video (Local)" is Prime.
+        c == "espn+" || c.endsWith("+") && (c.startsWith("secn") || c.startsWith("accn")) || c == "accnx" -> listOf("ESPN")
+        "prime" in c || "amazon" in c -> listOf("Prime Video")
+        "peacock" in c -> listOf("Peacock")
+        "netflix" in c -> listOf("Netflix")
+        "apple" in c || "mls season pass" in c -> listOf("Apple TV")
+        "paramount" in c -> listOf("Paramount+")
+        "youtube" in c -> listOf(yt)
+        "nfl+" in c -> listOf("NFL")
+        // ESPN's networks and ABC: the ESPN app (TV provider sign-in) or YouTube TV.
+        c.startsWith("espn") || c == "abc" || "sec network" in c || c == "secn" || "acc network" in c || c == "accn" || "longhorn" in c -> listOf("ESPN", yt)
+        c == "nbc" || c.startsWith("nbc ") && "sports" !in c -> listOf("Peacock", "NBC", yt)
+        c == "usa net" || c == "usa network" || c == "usa" -> listOf(yt, "Peacock")
+        c == "cbs" -> listOf("Paramount+", "CBS", yt)
+        c == "cbssn" || "cbs sports" in c -> listOf(yt)
+        c == "fox" || c == "fs1" || c == "fs2" || c == "btn" || "big ten" in c || "fox sports" in c || "fox one" in c -> listOf("FOX Sports", yt)
+        c in setOf("tnt", "tbs", "trutv", "max", "hbo max", "tnt sports") -> listOf("HBO Max", yt)
+        c == "cw" || c == "the cw" -> listOf("The CW", yt)
+        "nfl net" in c || "nfl network" in c || "nba tv" in c || "nhl net" in c || "mlb net" in c || c == "golf" -> listOf(yt)
+        "mlb.tv" in c -> listOf("MLB")
+        "nba league pass" in c -> listOf("NBA")
+        else -> emptyList()
+    }
+    return apps.filter { StreamingApps.appFor(it) != null }
 }
 
 /**

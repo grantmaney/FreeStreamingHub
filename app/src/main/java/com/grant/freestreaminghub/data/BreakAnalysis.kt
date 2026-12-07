@@ -181,3 +181,62 @@ class SoundTap : BaseAudioProcessor() {
         FloatArray(n) { i -> ring[(write - n + i + ring.size) % ring.size] }
     }
 }
+
+/**
+ * The TV's per-stream loudness leveler ([Leveler]) in ExoPlayer's audio chain, after [SoundTap]
+ * (so commercial detection hears the stream as it is) and before the player's volume (so a muted
+ * Multi-View box keeps measuring and is at the right level the moment you move to it).
+ */
+@OptIn(UnstableApi::class)
+class LevelerProcessor : BaseAudioProcessor() {
+    private var leveler: Leveler? = null
+    private var float = false
+    private var channels = 2
+    private var shorts = ShortArray(0)
+    private var floats = FloatArray(0)
+
+    /** True while the stream is on a commercial break (the level isn't measured then). */
+    @Volatile var hold = false
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        // A new format (another quality level, same stream) keeps the level measured so far only
+        // if it's the same shape; otherwise start over.
+        if (leveler == null || leveler?.let { it.shape != inputAudioFormat.sampleRate to channels } == true) {
+            leveler = Leveler(inputAudioFormat.sampleRate, channels)
+        }
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val size = inputBuffer.remaining()
+        if (size == 0) return
+        val out = replaceOutputBuffer(size).order(java.nio.ByteOrder.nativeOrder())
+        val lv = leveler
+        if (lv == null) {
+            out.put(inputBuffer); out.flip(); return
+        }
+        lv.hold = hold
+        val view = inputBuffer.order(java.nio.ByteOrder.nativeOrder())
+        if (float) {
+            val n = size / 4
+            if (floats.size < n) floats = FloatArray(n)
+            view.asFloatBuffer().get(floats, 0, n)
+            lv.process(floats, n / channels)
+            out.asFloatBuffer().put(floats, 0, n)
+        } else {
+            val n = size / 2
+            if (shorts.size < n) shorts = ShortArray(n)
+            view.asShortBuffer().get(shorts, 0, n)
+            lv.process(shorts, n / channels)
+            out.asShortBuffer().put(shorts, 0, n)
+        }
+        inputBuffer.position(inputBuffer.limit())
+        out.position(size)
+        out.flip()
+    }
+}

@@ -269,7 +269,7 @@ private class VlcStreamPlayer(
             BreakAnalysis.thread.execute {
                 val chance = runCatching {
                     val d = detector ?: BreakDetector(BreakAnalysis.model).also { detector = it }
-                    d.step(BreakAnalysis.soundScores(sound), picture?.let { BreakAnalysis.pictureEmbedding(it) }, seconds)
+                    d.step(BreakAnalysis.soundScores(sound), picture?.let { BreakAnalysis.pictureEmbedding(it) }, seconds, picture)
                     d.chance.toFloat()
                 }.getOrNull()
                 SwingUtilities.invokeLater {
@@ -294,6 +294,8 @@ private class VlcStreamPlayer(
         private var shorts = ShortArray(0)
         private var lastGain = 0f
         private val meter = StreamLevel()
+        val leveler = com.grant.freestreaminghub.data.Leveler(AUDIO_RATE, 2)
+        override val loudness: String get() = leveler.levelDb?.let { "%.1f dBFS -> gain %+.1f dB".format(it, leveler.gainDb) } ?: "measuring"
 
         override val level: Float get() = meter.current
         override val heard: Boolean get() = wantVolume > 0.01f && playing
@@ -384,6 +386,11 @@ private class VlcStreamPlayer(
                     }
                 }
             }
+
+            // Loudness evened out between streams (Leveler); measured even for muted boxes and
+            // silent test runs, but not during a commercial.
+            leveler.hold = onBreak
+            leveler.process(shorts, sampleCount)
 
             if (!playsSound) return
             // Ramp from the last block's volume to this one's, so changes never click.

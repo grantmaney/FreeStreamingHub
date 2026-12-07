@@ -92,6 +92,8 @@ object DesktopAudio {
         val heard: Boolean
         /** Where its sound goes, for test runs: the sound device and how much is queued, or why not. */
         val output: String
+        /** The stream's measured loudness and the leveler's gain, for test runs. */
+        val loudness: String get() = ""
     }
 
     internal val sources = CopyOnWriteArraySet<Source>()

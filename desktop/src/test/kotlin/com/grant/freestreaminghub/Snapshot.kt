@@ -148,7 +148,7 @@ fun main(args: Array<String>) {
                     "audio" -> repeat(((p.getOrNull(1)?.toDouble() ?: 3.0) * 2).toInt()) {
                         run(0.5)
                         val a = com.grant.freestreaminghub.data.DesktopAudio
-                        println("audio: streams=%d meter=%.2f volume=%.2f muted=%b sources=%s".format(a.streams, a.meter(), a.volume, a.muted, a.sources.joinToString { "(heard=%b level=%.2f out=%s)".format(it.heard, it.level, it.output) }))
+                        println("audio: streams=%d meter=%.2f volume=%.2f muted=%b sources=%s".format(a.streams, a.meter(), a.volume, a.muted, a.sources.joinToString { "(heard=%b level=%.2f out=%s loud=%s)".format(it.heard, it.level, it.output, it.loudness) }))
                     }
                     // streams: each feed line's category, title and the game it matched (never the link)
                     "streams" -> {

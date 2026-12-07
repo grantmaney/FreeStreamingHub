@@ -4,7 +4,9 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
+import android.app.SearchManager
 import com.grant.freestreaminghub.HubApp
+import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.TvApp
 
@@ -23,10 +25,30 @@ sealed interface LaunchResult {
  * The desktop app has its own AppLauncher that opens the service's website instead.
  */
 object AppLauncher {
-    fun open(appName: String): LaunchResult {
+    /**
+     * Opens [appName]; with a [game], straight to that game where the app allows it:
+     *  - YouTube TV takes Android's "play from search" request (what Google Assistant uses for
+     *    "play the Steelers game on YouTube TV"), with the two teams as the search.
+     *  - ESPN takes its own sportscenter:// links with ESPN's game id (the id this app already has).
+     * Others (Peacock, Prime Video, HBO Max...) only take their own addresses, which need ids ESPN
+     * doesn't give, so they open on their home screen. Read from the TV's apps 2026-12-06.
+     */
+    fun open(appName: String, game: Game? = null): LaunchResult {
         val context = HubApp.appContext
         val app = StreamingApps.appFor(appName) ?: return LaunchResult.UnknownApp(appName)
         val pm = context.packageManager
+        if (game != null) {
+            val direct = when (app.appName) {
+                "YouTube TV" -> Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH")
+                    .putExtra(SearchManager.QUERY, "${game.away.name} vs ${game.home.name}")
+                "ESPN" -> Intent(Intent.ACTION_VIEW, (
+                    "sportscenter://x-callback-url/showGame?gameId=${game.id}" +
+                        "&sportName=${game.league.path.substringBefore('/')}&leagueAbbrev=${game.league.path.substringAfter('/')}"
+                    ).toUri())
+                else -> null
+            }?.setPackage(app.packageName)
+            if (direct != null && direct.resolveActivity(pm) != null && start(context, direct)) return LaunchResult.Opened
+        }
         // TV apps register a "leanback" launch intent; fall back to the regular one.
         val intent = pm.getLeanbackLaunchIntentForPackage(app.packageName)
             ?: pm.getLaunchIntentForPackage(app.packageName)

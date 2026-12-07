@@ -65,12 +65,16 @@ fun SettingsScreen(focusTeams: Int = 0) {
     val teams by HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(emptySet())
     var section by rememberSaveable { mutableStateOf(Section.Teams) }
     val railItems = remember { Section.entries.associateWith { FocusRequester() } }
-    // From the welcome card's "Pick my teams": straight to Sports teams (Right goes into the grid).
+    // From the tour's "Pick my teams": straight into the Sports teams grid (first-time users
+    // wouldn't know to press Right from the menu).
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.runtime.LaunchedEffect(focusTeams) {
         if (focusTeams > 0) {
             section = Section.Teams
             kotlinx.coroutines.delay(400)
             runCatching { railItems.getValue(Section.Teams).requestFocus() }
+            kotlinx.coroutines.delay(150)
+            runCatching { focusManager.moveFocus(FocusDirection.Right) }
         }
     }
 
@@ -193,6 +197,10 @@ private fun About() {
         Text("About", style = MaterialTheme.typography.headlineSmall)
         Text("Sports LIVE · version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall, color = Hub.TextDim)
         UpdateCheck()
+        val tourScope = rememberCoroutineScope()
+        com.grant.freestreaminghub.ui.components.SecondaryButton("Show the welcome tour", {
+            tourScope.launch { com.grant.freestreaminghub.HubApp.settings.setWelcomeSeen(false) }
+        })
         Spacer(Modifier.height(6.dp))
         listOf(
             "Scores, schedules, standings and game data from ESPN (espn.com). Team logos © their teams.",

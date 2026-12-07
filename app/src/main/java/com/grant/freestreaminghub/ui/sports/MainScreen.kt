@@ -111,10 +111,13 @@ fun MainScreen(
         com.grant.freestreaminghub.data.Updates.State.Idle -> false
         else -> true
     }
-    // First start with no teams: the welcome card (once).
+    // First start: the tour (once; Settings > About shows it again).
     val welcomeSeen by com.grant.freestreaminghub.HubApp.settings.welcomeSeen.collectAsStateWithLifecycle(true)
-    val followed by com.grant.freestreaminghub.HubApp.settings.favoriteTeams.collectAsStateWithLifecycle(setOf(""))
-    val showWelcome = !welcomeSeen && followed.isEmpty() && !showUpdate
+    val showWelcome = !welcomeSeen && !showUpdate
+    val tour = remember { tourSteps(onPc = !com.grant.freestreaminghub.data.AppInstaller.supported) }
+    var tourStep by remember { mutableStateOf(0) }
+    // Each stop shows its tab behind the card.
+    LaunchedEffect(showWelcome, tourStep) { if (showWelcome) tab = tour[tourStep].tab }
     var focusTeams by remember { mutableStateOf(0) }
     // "Pick my teams": once the card is gone (its focus fell to the bar's Home), go to Settings.
     // Focusing the Settings tab opens it; SettingsScreen then puts the focus on Sports teams.
@@ -178,13 +181,19 @@ fun MainScreen(
             }
         }
         if (showUpdate) UpdatePrompt(update, install)
-        else if (showWelcome) WelcomePrompt(
+        else if (showWelcome) TourCard(
+            tour,
+            tourStep,
+            onStep = { tourStep = it },
             onPickTeams = {
                 updateScope.launch { com.grant.freestreaminghub.HubApp.settings.setWelcomeSeen() }
+                tourStep = 0
                 focusTeams++
             },
             onSkip = {
                 updateScope.launch { com.grant.freestreaminghub.HubApp.settings.setWelcomeSeen() }
+                tourStep = 0
+                tab = Tab.Home
                 runCatching { navFocus.getValue(Tab.Home).requestFocus() }
             },
         )

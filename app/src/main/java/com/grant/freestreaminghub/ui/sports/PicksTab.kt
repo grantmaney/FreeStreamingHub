@@ -120,27 +120,10 @@ fun PicksTab(viewModel: SportsViewModel, onGame: (Game) -> Unit) {
 
 private fun leanFor(market: Market, g: Game, p: GamePicks): Lean? = when (market) {
     // All: the strongest of the three.
-    // All: the stronger of the spread and total leans; the moneyline only when neither has one.
-    Market.All -> listOf(Market.Spread, Market.Total).mapNotNull { leanFor(it, g, p) }.maxByOrNull { it.strength } ?: leanFor(Market.Moneyline, g, p)
+    Market.All -> listOf(Market.Spread, Market.Total, Market.Moneyline).mapNotNull { leanFor(it, g, p) }.maxByOrNull { it.strength }
     Market.Spread -> Betting.spreadLean(g, p)
     Market.Total -> Betting.totalLean(g, p)
-    Market.Moneyline -> {
-        // The side the model and the market both make the favorite.
-        val l = p.lines?.consensus ?: p.lines?.books?.firstOrNull()
-        val home = impliedHome(l?.mlHome, l?.mlAway)
-        val model = p.model
-        if (home == null || model == null) null else {
-            val modelHome = model.homeScore > model.awayScore
-            val marketHome = home >= 0.5
-            // A huge favorite (worse than about -300) isn't a pick worth making.
-            val favChance = if (marketHome) home else 1 - home
-            if (modelHome != marketHome || favChance > 0.75) null else {
-                val side = if (marketHome) g.home else g.away
-                val price = if (marketHome) l?.mlHome else l?.mlAway
-                Lean("${side.abbr} ${Betting.fmtPrice(price)}", side.id, listOf("Books and model agree"), (kotlin.math.abs(home - 0.5) * 1.2).coerceIn(0.0, 0.5))
-            }
-        }
-    }
+    Market.Moneyline -> Betting.moneylineLean(g, p)
 }
 
 private val COLS = listOf(170.dp, 230.dp, 150.dp)

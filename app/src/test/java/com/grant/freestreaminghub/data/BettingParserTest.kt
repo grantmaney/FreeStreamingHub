@@ -150,7 +150,9 @@ class BettingParserTest {
         val p = GamePicks(lines = lines, experts = experts, consensus = ConsensusPick(40, 60, "+8.5", "-8.5", 1, 1), model = ModelPick(19.3, 27.09))
         val spread = Betting.spreadLean(game, p)!!
         assertEquals("DAL -8.5", spread.label)
-        assertEquals(listOf("4 of 4 experts", "60% of bettors"), spread.reasons)
+        // The public's side is no longer a reason; one source alone stays a weak lean.
+        assertEquals(listOf("4 of 4 experts"), spread.reasons)
+        assertTrue(spread.strength <= 0.28)
         val total = Betting.totalLean(game, p)!!
         assertEquals("Under 48.5", total.label)
         // No line, no lean.
@@ -164,5 +166,31 @@ class BettingParserTest {
         assertTrue(Betting.parseCoversConsensus("<html>nothing</html>").isEmpty())
         assertTrue(Betting.parseCoversPicks("<html>nothing</html>").isEmpty())
         assertTrue(Betting.parseActionNetwork("{}").isEmpty())
+    }
+
+    @Test
+    fun leansNeedAnEdgeOverTheBooks() {
+        // DAL -8.5 opened -6.5; 65% of bettors on TB: the line moved toward DAL against the public.
+        val now = BookLine("Consensus", -8.5, -110, -110, 48.5, -110, -110, -400, 310)
+        val open = BookLine("Open", -6.5, -110, -110, 46.5, -110, -110, -300, 240)
+        val experts = (1..4).map { ExpertPick("E$it", null, "DAL -8", "6", null, null) }
+        val p = GamePicks(lines = GameLines(now, open, emptyList()), experts = experts, consensus = ConsensusPick(65, 35, "+8.5", "-8.5", 1, 1),
+            markets = MarketOdds(15, 85, "Kalshi"))
+        val spread = Betting.spreadLean(game, p)!!
+        assertEquals("DAL -8.5", spread.label)
+        assertTrue(spread.reasons.any { it.startsWith("Line moved 2 toward DAL against 65%") })
+        assertTrue(spread.reasons.any { it.startsWith("Markets DAL 85%") })
+        assertTrue(spread.strength > 0.5)
+        // Total moved up 2: over.
+        assertEquals("Over 48.5", Betting.totalLean(game, p)!!.label)
+        // Markets like DAL more than the books, but -400 is too big a favorite to offer.
+        assertNull(Betting.moneylineLean(game, p))
+        // Live games: pre-game sources say nothing about live lines.
+        assertNull(Betting.spreadLean(game.copy(state = GameState.Live), p))
+        assertNull(Betting.totalLean(game.copy(state = GameState.Live), p))
+        // Books and markets agreeing on the favorite is no lean at all.
+        val agreeing = GamePicks(lines = GameLines(now, null, emptyList()), markets = MarketOdds(23, 77, "Kalshi"))
+        assertNull(Betting.moneylineLean(game, agreeing))
+        assertNull(Betting.spreadLean(game, agreeing))
     }
 }

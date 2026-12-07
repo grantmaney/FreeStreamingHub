@@ -126,6 +126,31 @@ private class StreamBox(event: LiveEvent, player: StreamPlayer) {
     var failures = 0
     /** The game this stream shows, kept up to date (null when it matches none). */
     var game by mutableStateOf<Game?>(null)
+        private set
+    /**
+     * The game as the stream shows it now: the score from [StreamPlayer.behindLiveMs] ago, so the
+     * score bug never changes before the play is on screen. Until there's a snapshot that old
+     * (the first ~minute), the oldest one there is.
+     */
+    var shownGame by mutableStateOf<Game?>(null)
+        private set
+    private val history = ArrayDeque<Pair<Long, Game>>()
+
+    fun update(g: Game?) {
+        game = g
+        if (g == null) { history.clear(); shownGame = null; return }
+        if (history.isNotEmpty() && history.last().second.id != g.id) history.clear()
+        history.addLast(System.currentTimeMillis() to g)
+        // Five minutes is plenty for any stream's delay.
+        while (history.size > 2 && System.currentTimeMillis() - history[1].first > 300_000) history.removeFirst()
+        catchUp()
+    }
+
+    /** Moves [shownGame] to the newest snapshot the stream has reached. */
+    fun catchUp() {
+        val due = System.currentTimeMillis() - player.behindLiveMs()
+        shownGame = history.lastOrNull { it.first <= due }?.second ?: history.firstOrNull()?.second
+    }
     val gameOver get() = game?.state == GameState.Final
     /** On a commercial break (the player's own detector, see BreakDetector). */
     val onBreak get() = player.onBreak
@@ -237,9 +262,16 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
                 latestGames = games
                 val shown = boxes.toList()
                 val matched = withContext(Dispatchers.Default) { shown.map { gameForStream(it.event, games) } }
-                shown.forEachIndexed { i, b -> b.game = matched[i] }
+                shown.forEachIndexed { i, b -> b.update(matched[i]) }
             }
-            delay(if (boxes.any { it.game?.state == GameState.Live }) 15_000 else 60_000)
+            delay(if (boxes.any { it.game?.state == GameState.Live }) 10_000 else 60_000)
+        }
+    }
+    // The score bugs follow each stream's delay (see StreamBox.shownGame).
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            boxes.forEach { it.catchUp() }
         }
     }
 
@@ -393,7 +425,7 @@ private fun MultiView(events: List<LiveEvent>, onExit: () -> Unit) {
             onBreak = box.onBreak && detect,
             heard = sound == i && !quiet && boxes.size > 1,
             quiet = quiet && expanded == i,
-            game = box.game,
+            game = box.shownGame,
             canRemove = boxes.size > 1,
             enabled = !editing,
             modifier = modifier.focusRequester(focus[i]),

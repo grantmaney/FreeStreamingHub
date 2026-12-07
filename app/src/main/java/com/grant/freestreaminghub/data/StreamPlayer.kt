@@ -65,6 +65,14 @@ abstract class StreamPlayer {
     var breakEverySec: Int = 2
 
     /** The stream looks like it's on a commercial break right now (studio shows and highlights count as the game). */
+    /**
+     * How far the picture on screen is behind real time, ms: used to hold back score updates
+     * until the stream shows them (Grant, 2026-12-06: Multi-View's score bugs gave goals away
+     * before the play). The TV reads it from the stream's own timestamps when it has them; the
+     * default is a cautious guess (a bug a little late beats one that spoils the play).
+     */
+    open fun behindLiveMs(): Long = DEFAULT_BEHIND_LIVE_MS
+
     var onBreak by mutableStateOf(false)
         protected set
 
@@ -85,3 +93,7 @@ data class StreamStats(
     /** Best quality forced on (see [StreamPlayer.setQuality]). */
     val best: Boolean,
 )
+
+/** The guess for [StreamPlayer.behindLiveMs] when a stream has no timestamps: these streams play
+ *  30 s behind their own live edge, which is itself some seconds behind TV. */
+const val DEFAULT_BEHIND_LIVE_MS = 45_000L

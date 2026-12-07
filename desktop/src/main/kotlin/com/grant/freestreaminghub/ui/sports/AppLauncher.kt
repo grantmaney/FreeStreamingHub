@@ -1,5 +1,6 @@
 package com.grant.freestreaminghub.ui.sports
 
+import com.grant.freestreaminghub.data.Game
 import com.grant.freestreaminghub.data.StreamingApps
 import com.grant.freestreaminghub.data.TvApp
 import java.awt.Desktop
@@ -47,9 +48,13 @@ object AppLauncher {
         "Pluto TV" to "https://pluto.tv/",
     )
 
-    fun open(appName: String): LaunchResult {
+    /** With a [game], ESPN opens that game's page on espn.com (it has the Watch button). */
+    fun open(appName: String, game: Game? = null): LaunchResult {
         val app = StreamingApps.appFor(appName)
-        val url = sites[app?.appName]
+        val gamePage = game?.takeIf { app?.appName == "ESPN" }?.let { g ->
+            "https://www.espn.com/${g.league.path.substringAfter('/')}/game/_/gameId/${g.id}"
+        }
+        val url = gamePage ?: sites[app?.appName]
             // Not one we know: a web search for watching it.
             ?: ("https://www.google.com/search?q=" + URLEncoder.encode("watch $appName live", Charsets.UTF_8))
         return if (browse(url)) LaunchResult.Opened else LaunchResult.UnknownApp(appName)

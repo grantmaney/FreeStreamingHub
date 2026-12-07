@@ -133,7 +133,10 @@ def live_titles() -> list[str]:
 
     def is_media(url: str) -> bool:
         # "page|Web=1": a second-site game page the app plays in its built-in browser.
-        if "web=1" in [x.strip().lower() for x in url.partition("|")[2].split("&")]:
+        # "link|...&Hls=1": a playlist whose address doesn't end in .m3u8 (the fourth site's
+        # links). Missed until 2026-12-06, so followed games with a stream re-synced every 10 min.
+        flags = [x.strip().lower() for x in url.partition("|")[2].split("&")]
+        if "web=1" in flags or "hls=1" in flags:
             return True
         p = url.split("|")[0].split("#")[0].split("?")[0].lower()
         return p.endswith(MEDIA_EXTENSIONS) or ".m3u8/" in p or ".mpd/" in p
@@ -227,6 +230,14 @@ def main() -> int:
             if window and not live_link:
                 waiting.append(g["team"])
                 wanted.append([n for n in g["nicknames"] if n])
+        # Any game about to start with no stream yet: the sites often put one up before kickoff,
+        # and the app shows it on the game's card as soon as it's in the list. Sunday night
+        # football (2026-12-06) only got its stream from a phone press 4 min after kickoff.
+        elif g["state"] == "pre" and timedelta(0) <= g["start"] - now <= BEFORE_START and not live_link:
+            if check_only:
+                print(f"  {g['label']}: starts within {BEFORE_START.seconds // 60} min, no live link")
+            waiting.append(g["label"])
+            wanted.append([n for n in g["nicknames"] if n])
         # Kicked off after the list was made (5 min slack: links appear around kickoff).
         elif g["state"] == "in" and g["start"] > made - timedelta(minutes=5) and not live_link:
             if check_only:

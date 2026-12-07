@@ -234,7 +234,11 @@ async def main4() -> None:
                     pass
                 return {}
 
-        to_open = [g for g in games.values() if g["state"] in ("live", "unknown")]
+        # Today's not-started games are opened too (up to 60): the site often has the stream up
+        # before its card says it started. Sunday night football 2026-12-06 was still "later" on
+        # the 5:10 and 5:20 PM syncs, so it had no stream until a phone press at 5:24.
+        later_today = [g for g in games.values() if g["state"] == "later" and not re.search(r"\btomorrow\b", g["text"], re.I)]
+        to_open = [g for g in games.values() if g["state"] in ("live", "unknown")] + later_today[:60]
         print(f"Checking {len(to_open)} games...")
         results = await asyncio.gather(*(check(g) for g in to_open))
         await req.dispose()
@@ -257,8 +261,9 @@ async def main4() -> None:
             lines.append(f"{league} | {title} | {info['url']}|{suffix}")
         else:
             lines.append(f"{league} | {title} | {g['url']}")
+    opened = {g["url"] for g in to_open}
     for g in games.values():
-        if g["state"] == "later":
+        if g["state"] == "later" and g["url"] not in opened:
             lines.append(f"{SPORT_LEAGUE.get(g['sport']) or 'Live Sports'} | {g['title'].replace('|', '-')} | {g['url']}")
     try:
         SUMMARY_FILE.write_text("; ".join(f"{s} {c['video']}/{c['live']} live" for s, c in sorted(per.items()) if c["live"]), encoding="utf-8")

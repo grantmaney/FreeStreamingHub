@@ -234,8 +234,12 @@ class SportsViewModel : ViewModel() {
     }
 }
 
-/** How far ahead a game with a stream already on counts as "starting" (shown with the live games). */
-const val STARTING_SOON_MIN = 90L
+/**
+ * How far ahead a game with a stream already on is shown with the live games. Was 90 min; Grant
+ * (2026-12-06) wants a game's card with its stream as soon as the sync catches one, so it's the
+ * rest of the day (the scraper now opens not-started games too).
+ */
+const val STARTING_SOON_MIN = 12 * 60L
 
 /** Everything the tabs show, worked out once from the shared state (see [rememberBoard]). */
 data class SportsBoard(

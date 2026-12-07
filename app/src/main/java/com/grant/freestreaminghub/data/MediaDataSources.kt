@@ -143,12 +143,14 @@ object MediaDataSources {
             .build()
         // A listener in the audio chain keeps the last second of sound for break detection.
         val tap = SoundTap()
+        // Then every stream's loudness evened out (Leveler), before the player's own volume.
+        val leveler = LevelerProcessor()
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(tap))
+                    .setAudioProcessors(arrayOf(tap, leveler))
                     .build()
         }
         val exo = ExoPlayer.Builder(context, renderers)
@@ -180,7 +182,7 @@ object MediaDataSources {
                 DefaultLivePlaybackSpeedControl.Builder().setTargetLiveOffsetIncrementOnRebufferMs(3_000).build(),
             )
             .build()
-        return ExoStreamPlayer(exo, bandwidthMeter(context), tap, onRelease = prefetch::close).apply {
+        return ExoStreamPlayer(exo, bandwidthMeter(context), tap, leveler, onRelease = prefetch::close).apply {
             exo.setMediaItem(media)
             exo.prepare()
             exo.playWhenReady = true
@@ -256,6 +258,7 @@ private class ExoStreamPlayer(
     val exo: ExoPlayer,
     private val meter: DefaultBandwidthMeter,
     private val tap: SoundTap,
+    private val leveler: LevelerProcessor,
     private val onRelease: () -> Unit,
 ) : StreamPlayer() {
     init {
@@ -300,7 +303,7 @@ private class ExoStreamPlayer(
             field = on
             tap.listening = on
             MAIN.removeCallbacks(tick)
-            if (on) MAIN.postDelayed(tick, 1_000) else { onBreak = false; breakChance = 0f }
+            if (on) MAIN.postDelayed(tick, 1_000) else { onBreak = false; breakChance = 0f; leveler.hold = false }
         }
 
     private val tick: Runnable = object : Runnable {
@@ -327,7 +330,7 @@ private class ExoStreamPlayer(
                     val d = detector ?: BreakDetector(BreakAnalysis.model).also { detector = it }
                     val scores = BreakAnalysis.soundScores(sound)
                     val embedding = picture?.let { BreakAnalysis.pictureEmbedding(it) }
-                    d.step(scores, embedding, seconds)
+                    d.step(scores, embedding, seconds, picture)
                     BreakLog.Step(d.chance.toFloat(), d.lastSound, if (embedding != null) d.lastPicture else null, d.lastMemory)
                 }
                 MAIN.post {
@@ -336,10 +339,25 @@ private class ExoStreamPlayer(
                     if (released || !detectBreaks) return@post
                     breakChance = step.chance
                     onBreak = step.chance > 0.5f
+                    leveler.hold = onBreak
                     BreakLog.record(System.identityHashCode(this), clockTimeMs(), step)
                 }
             }
         }.onFailure { busy = false }
+    }
+
+    override fun behindLiveMs(): Long {
+        // The stream's own clock at the frame on screen, plus a few seconds for the source's
+        // capture; trusted when it's sensible (a wrong clock in the playlist gives nonsense).
+        val clock = clockTimeMs()
+        if (clock > 0) {
+            val d = System.currentTimeMillis() - clock + 3_000
+            if (d in 5_000L..300_000L) return d
+        }
+        // No clock: how far behind the playlist's newest piece we play, plus the source's own lag.
+        val offset = runCatching { exo.currentLiveOffset }.getOrDefault(C.TIME_UNSET)
+        if (offset != C.TIME_UNSET && offset in 1L..300_000L) return offset + 15_000
+        return DEFAULT_BEHIND_LIVE_MS
     }
 
     /** The broadcast's own clock at the frame on screen (from #EXT-X-PROGRAM-DATE-TIME), or -1. */

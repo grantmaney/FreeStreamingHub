@@ -102,7 +102,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     /** Whether the first-start welcome was shown (null until the store has loaded). */
     val welcomeSeen: Flow<Boolean> = store.data.map { it[welcomeKey] ?: false }
 
-    suspend fun setWelcomeSeen() { store.edit { it[welcomeKey] = true } }
+    suspend fun setWelcomeSeen(seen: Boolean = true) { store.edit { it[welcomeKey] = seen } }
 
     /** Follows several teams at once (restoring a list after a reinstall). */
     suspend fun followAll(teams: Collection<String>) { store.edit { p -> p[teamsKey] = p[teamsKey].orEmpty() + teams } }

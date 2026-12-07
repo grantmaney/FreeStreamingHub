@@ -386,65 +386,179 @@ object Betting {
     private val SCORE = Regex("^\\d{1,3}\\.\\d{1,2}$")
     private val MARKET_COLUMNS = setOf("Spread", "Total", "ML", "Puck Line", "Run Line", "Moneyline")
 
-    // ---- Leans: what the sources agree on ----
+    // ---- Leans: where the sources disagree with the sportsbooks ----
+    //
+    // Reworked 2026-12-06 (Grant: are the top picks really based on good modeling?). Before, a
+    // lean was "what the sources like", so the top of the board was whichever team everyone
+    // already had as the big favorite ("WSH -285, books and model agree"), a lone computer total
+    // could outrank three sources agreeing on a spread, the public's favorite side counted as a
+    // reason, and live games were scored with pre-game projections against live lines.
+    //
+    // Now each source is a vote measured against the price you'd actually bet:
+    //  - prediction markets (Kalshi, Polymarket, Novig...) vs the sportsbooks' own chances with
+    //    their cut taken out: the sharpest free signal there is, since both are real money;
+    //  - line movement since the open: the money that moved the line, stronger when it moved
+    //    against most bettors (books moving away from the popular side = bigger bettors on the other);
+    //  - CBS experts against the spread (3 or more, 60% or more on one side);
+    //  - OddsShark's computer projection against the line (a weak model, so a small vote).
+    // A lean's strength is what agrees with it minus what doesn't; one source alone stays under
+    // 0.3, so the top of the board needs two or more independent reasons. Live games get no lean.
 
-    /** The spread side the sources favor, or null if they don't lean. */
+    /** A side's vote: + for home/over, - for away/under, with its reason. */
+    private class Vote(val sign: Int, val weight: Double, val reason: String)
+
+    private fun combine(votes: List<Vote>, label: (Int) -> Pair<String, String?>): Lean? {
+        if (votes.isEmpty()) return null
+        val net = votes.sumOf { it.sign * it.weight }
+        if (net == 0.0) return null
+        val side = if (net > 0) 1 else -1
+        val agree = votes.filter { it.sign == side }
+        val against = votes.filter { it.sign != side }.sumOf { it.weight }
+        var strength = agree.sumOf { it.weight } - against * 0.8
+        if (agree.size < 2) strength = strength.coerceAtMost(0.28)
+        if (strength <= 0) return null
+        val (text, teamId) = label(side)
+        return Lean(text, teamId, agree.sortedByDescending { it.weight }.map { it.reason }, strength.coerceIn(0.0, 1.0))
+    }
+
+    /** The home team's chance from a pair of moneylines, with the book's cut taken out. */
+    fun fairHome(mlHome: Int?, mlAway: Int?): Double? {
+        if (mlHome == null || mlAway == null) return null
+        fun p(ml: Int) = if (ml < 0) -ml / (-ml + 100.0) else 100.0 / (ml + 100.0)
+        val h = p(mlHome)
+        val a = p(mlAway)
+        return h / (h + a)
+    }
+
+    private fun current(p: GamePicks) = p.lines?.consensus ?: p.lines?.books?.firstOrNull()
+
+    /** Prediction markets vs the books on who wins: a vote for the side the markets like more. */
+    private fun marketVote(g: Game, p: GamePicks): Vote? {
+        val book = current(p)?.let { fairHome(it.mlHome, it.mlAway) } ?: return null
+        val m = p.markets ?: return null
+        val mh = m.homePct ?: m.awayPct?.let { 100 - it } ?: return null
+        val ma = m.awayPct ?: (100 - mh)
+        if (mh + ma !in 90..110) return null
+        val market = mh / (mh + ma).toDouble()
+        val d = market - book
+        if (abs(d) < 0.03) return null
+        val side = if (d > 0) g.home else g.away
+        val bookPct = ((if (d > 0) book else 1 - book) * 100).toInt()
+        val marketPct = ((if (d > 0) market else 1 - market) * 100).toInt()
+        return Vote(if (d > 0) 1 else -1, (abs(d) * 5).coerceAtMost(0.45), "Markets ${side.abbr} $marketPct% vs books $bookPct%")
+    }
+
+    /** Spread or moneyline movement since the open; [againstPublic] adds weight to a reverse move. */
+    private fun moveVote(g: Game, p: GamePicks): Vote? {
+        val now = current(p) ?: return null
+        val open = p.lines?.open ?: return null
+        val c = p.consensus
+        // Football and basketball: the spread. Hockey/baseball/soccer spreads barely move, so their
+        // moneyline chance (3 points or more).
+        val sign: Int
+        val size: Double
+        val what: String
+        val ns = now.spreadHome
+        val os = open.spreadHome
+        if (scale(g) >= 1.0 && ns != null && os != null && abs(ns - os) >= 1.0) {
+            sign = if (ns < os) 1 else -1 // home more favored = money on home
+            size = abs(ns - os)
+            what = "Line moved ${fmtNum(size)} toward ${if (sign > 0) g.home.abbr else g.away.abbr}"
+        } else {
+            val fn = fairHome(now.mlHome, now.mlAway) ?: return null
+            val fo = fairHome(open.mlHome, open.mlAway) ?: return null
+            if (abs(fn - fo) < 0.03) return null
+            sign = if (fn > fo) 1 else -1
+            size = abs(fn - fo) * 30 // 3 points of chance ~ 1 point of spread
+            what = "Odds moved toward ${if (sign > 0) g.home.abbr else g.away.abbr}"
+        }
+        var w = (0.15 + size * 0.07).coerceAtMost(0.35)
+        var reason = what
+        if (c != null) {
+            val publicOnOther = if (sign > 0) c.awayPct else c.homePct
+            if (publicOnOther >= 60) {
+                w += 0.15
+                reason += " against $publicOnOther% of bettors"
+            }
+        }
+        return Vote(sign, w, reason)
+    }
+
+    /** The spread side the sources favor against the current line, or null. */
     fun spreadLean(g: Game, p: GamePicks): Lean? {
-        val line = p.lines?.consensus?.spreadHome ?: p.lines?.books?.firstOrNull()?.spreadHome
-        var home = 0.0
-        var away = 0.0
-        var weight = 0.0
-        val reasons = mutableListOf<Pair<String?, String>>() // side team id, reason
+        if (g.state != GameState.Upcoming) return null
+        val line = current(p)?.spreadHome ?: return null
+        val votes = mutableListOf<Vote>()
         val atsPicks = p.experts.mapNotNull { it.atsTeamId }
         if (atsPicks.size >= 3) {
             val h = atsPicks.count { it == g.home.id }
             val a = atsPicks.size - h
             val share = maxOf(h, a).toDouble() / atsPicks.size
             if (share >= 0.6) {
-                val side = if (h > a) g.home else g.away
-                reasons += side.id to "${maxOf(h, a)} of ${atsPicks.size} experts"
-                if (h > a) home += share else away += share
-                weight += 1
+                val w = (share - 0.5) * 1.0 * (minOf(atsPicks.size, 7) / 7.0)
+                votes += Vote(if (h > a) 1 else -1, w, "${maxOf(h, a)} of ${atsPicks.size} experts")
             }
         }
-        p.consensus?.let { c ->
-            val pct = maxOf(c.homePct, c.awayPct)
-            if (pct >= 60) {
-                val side = if (c.homePct > c.awayPct) g.home else g.away
-                reasons += side.id to "$pct% of bettors"
-                if (side == g.home) home += pct / 100.0 else away += pct / 100.0
-                weight += 1
-            }
-        }
-        if (p.model != null && line != null) {
-            // Margin by which the model has the home team beating the spread.
-            val edge = (p.model.homeScore - p.model.awayScore) + line
+        p.model?.let { m ->
+            // How far the model has the home team beating the spread.
+            val edge = (m.homeScore - m.awayScore) + line
             if (abs(edge) >= 1.5 * scale(g)) {
-                val side = if (edge > 0) g.home else g.away
-                reasons += side.id to "Model by %.1f".format(Locale.US, abs(edge))
-                val s = (0.55 + abs(edge) / (20 * scale(g))).coerceAtMost(0.95)
-                if (edge > 0) home += s else away += s
-                weight += 1
+                votes += Vote(if (edge > 0) 1 else -1, (0.1 + abs(edge) / (20 * scale(g))).coerceAtMost(0.3), "Model by %.1f".format(Locale.US, abs(edge)))
             }
         }
-        if (weight == 0.0 || line == null) return null
-        val side = if (home >= away) g.home else g.away
-        val agree = reasons.filter { it.first == side.id }.map { it.second }
-        if (agree.isEmpty()) return null
-        val spread = if (side == g.home) line else -line
-        // Strength: how strongly the agreeing sources lean, minus a penalty if any disagree.
-        val strength = ((if (side == g.home) home else away) - (if (side == g.home) away else home) * 0.8) / 3.0
-        return Lean("${side.abbr} ${fmtSpread(spread)}", side.id, agree, strength.coerceIn(0.0, 1.0))
+        moveVote(g, p)?.let { votes += it }
+        marketVote(g, p)?.let { votes += it }
+        return combine(votes) { side ->
+            val team = if (side > 0) g.home else g.away
+            "${team.abbr} ${fmtSpread(if (side > 0) line else -line)}" to team.id
+        }
     }
 
-    /** Over or under, when the model's total is clearly off the line. */
+    /** Over or under the current total, or null. */
     fun totalLean(g: Game, p: GamePicks): Lean? {
-        val total = p.lines?.consensus?.total ?: p.lines?.books?.firstOrNull()?.total ?: return null
-        val m = p.model ?: return null
-        val diff = m.awayScore + m.homeScore - total
-        if (abs(diff) < 2.0 * scale(g)) return null
-        val label = (if (diff > 0) "Over " else "Under ") + fmtNum(total)
-        return Lean(label, null, listOf("Model total %.1f".format(Locale.US, m.awayScore + m.homeScore)), (abs(diff) / (12 * scale(g))).coerceAtMost(0.8))
+        if (g.state != GameState.Upcoming) return null
+        val now = current(p) ?: return null
+        val total = now.total ?: return null
+        val votes = mutableListOf<Vote>()
+        p.model?.let { m ->
+            val diff = m.awayScore + m.homeScore - total
+            if (abs(diff) >= 2.0 * scale(g)) {
+                votes += Vote(if (diff > 0) 1 else -1, (0.1 + abs(diff) / (24 * scale(g))).coerceAtMost(0.3), "Model total %.1f".format(Locale.US, m.awayScore + m.homeScore))
+            }
+        }
+        val opened = p.lines?.open?.total
+        if (opened != null) {
+            val moved = total - opened
+            val needed = if (scale(g) >= 1.0) 1.0 else 0.5
+            if (abs(moved) >= needed) {
+                votes += Vote(if (moved > 0) 1 else -1, (0.15 + abs(moved) / needed * 0.05).coerceAtMost(0.3), "Total moved ${fmtNum(opened)} → ${fmtNum(total)}")
+            }
+        }
+        return combine(votes) { side -> ((if (side > 0) "Over " else "Under ") + fmtNum(total)) to null }
+    }
+
+    /** Who wins, at the moneyline price, or null. Heavy favorites (worse than -300) never. */
+    fun moneylineLean(g: Game, p: GamePicks): Lean? {
+        if (g.state != GameState.Upcoming) return null
+        val now = current(p) ?: return null
+        val votes = mutableListOf<Vote>()
+        marketVote(g, p)?.let { votes += it }
+        moveVote(g, p)?.takeIf { scale(g) < 1.0 || it.reason.startsWith("Odds") }?.let { votes += it }
+        val su = p.experts.mapNotNull { it.suTeamId }
+        if (su.size >= 3) {
+            val h = su.count { it == g.home.id }
+            val share = maxOf(h, su.size - h).toDouble() / su.size
+            // Experts picking the favorite to win says little; only an underdog pick counts.
+            val homeFav = (fairHome(now.mlHome, now.mlAway) ?: 0.5) >= 0.5
+            val pickHome = h * 2 > su.size
+            if (share >= 0.6 && pickHome != homeFav) votes += Vote(if (pickHome) 1 else -1, (share - 0.5) * 0.8, "${maxOf(h, su.size - h)} of ${su.size} experts pick the upset")
+        }
+        val lean = combine(votes) { side ->
+            val team = if (side > 0) g.home else g.away
+            "${team.abbr} ${fmtPrice(if (side > 0) now.mlHome else now.mlAway)}" to team.id
+        } ?: return null
+        val price = if (lean.teamId == g.home.id) now.mlHome else now.mlAway
+        return lean.takeIf { price == null || price > -300 }
     }
 
     /** How many points count as "a lot" in this sport, relative to football (1.0). */

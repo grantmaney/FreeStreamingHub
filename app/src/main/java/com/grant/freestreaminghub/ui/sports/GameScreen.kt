@@ -229,7 +229,7 @@ private fun GameContent(
                             "Open $name",
                             onClick = {
                                 message = null
-                                when (val r = AppLauncher.open(name)) {
+                                when (val r = AppLauncher.open(name, g)) {
                                     LaunchResult.Opened -> Unit
                                     is LaunchResult.NotInstalled -> AppLauncher.openStorePage(r.app.packageName)
                                     is LaunchResult.UnknownApp -> message = "No TV app known for $name."

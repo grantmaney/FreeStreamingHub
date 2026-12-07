@@ -70,15 +70,18 @@ class BreakDetector(private val m: BreakModel) {
     var lastSound = 0f; private set
     var lastPicture = 0f; private set
     var lastMemory = 0f; private set
+    /** The last picture showed a known "commercial break" slate ([BreakModel.slates]). */
+    var lastSlate = false; private set
 
     /**
      * One check: [scores] = YAMNet's 521 scores for the last 0.975 s of sound; [embedding] = the
      * picture's MobileNet embedding now, or null when it isn't on screen. [seconds] since the last
      * check (the app checks every 2-5 s, 2026-11-21): the filter's stickiness is per second, so over
      * n seconds a game carries on with chance stay^n (lab: same accuracy as checking every second
-     * within ~1%, half to a fifth of the work). Returns [onBreak].
+     * within ~1%, half to a fifth of the work). [picture]: the same picture as 224 x 224 ARGB, for
+     * the slate check. Returns [onBreak].
      */
-    fun step(scores: FloatArray, embedding: FloatArray?, seconds: Int = 1): Boolean {
+    fun step(scores: FloatArray, embedding: FloatArray?, seconds: Int = 1, picture: IntArray? = null): Boolean {
         val logs = FloatArray(nc) { ln(scores[classes[it]] + 1e-3f) }
         sound.addLast(logs)
         while (sound.size > 9) sound.removeFirst()
@@ -89,6 +92,11 @@ class BreakDetector(private val m: BreakModel) {
         meanInto(features, nc, (n - 9).coerceAtLeast(0), (n - 3).coerceAtLeast(0))
         val la = m.audio.logit(features).coerceIn(-8f, 8f)
         lastSound = la
+
+        // A "commercial break" slate (NFL+ feeds show one over football clips, which the picture
+        // model takes for the game; Grant, 2026-12-06): certain, whatever else says.
+        val slate = picture != null && m.slates.any { it.matches(picture) }
+        lastSlate = slate
 
         val lg: Double
         val f: BreakModel.Fuse
@@ -101,7 +109,8 @@ class BreakDetector(private val m: BreakModel) {
             lastPicture = lv
             val kv = memoryScore(e)
             lastMemory = kv
-            remember(e, 0.5f * la + 0.5f * lv)
+            // Slate seconds teach the memory what this stream's breaks look like.
+            remember(e, if (slate) 10f else 0.5f * la + 0.5f * lv)
             pictureSteps++
             f = m.fuseAv
             var sum = f.wa * la + f.wv * lv + f.wk * kv + f.bias
@@ -112,12 +121,12 @@ class BreakDetector(private val m: BreakModel) {
                 val view = pictureView.sum() / 3.0
                 sum = minOf(sum, maxOf(f.gate + f.gateK * view, -10.0))
             }
-            lg = sum.coerceIn(-10.0, 10.0)
+            lg = if (slate) SLATE_LOGIT else sum.coerceIn(-10.0, 10.0)
         } else {
             prevPicture = null
             pictureView.clear()
             f = m.fuseA
-            lg = (f.wa * la + f.bias).coerceIn(-10.0, 10.0)
+            lg = if (slate) SLATE_LOGIT else (f.wa * la + f.bias).coerceIn(-10.0, 10.0)
         }
         // Chance of a break before this second's evidence: a break carries on with chance
         // [stayBreak], the game with chance [stay].
@@ -135,6 +144,7 @@ class BreakDetector(private val m: BreakModel) {
 
     /** Starts over (a different stream). */
     fun reset() {
+        lastSlate = false
         sound.clear(); prevPicture = null; pictureView.clear(); gameMemory.clear(); breakMemory.clear()
         pictureSteps = 0; p = 0.5; chance = 0.5; onBreak = false; steps = 0
     }
@@ -181,6 +191,8 @@ class BreakDetector(private val m: BreakModel) {
         const val SAMPLE_RATE = 16_000
         /** MobileNet's input: a 224 x 224 picture. */
         const val PICTURE = 224
+        /** Evidence from a break slate: two checks in a row take a game to "break". */
+        const val SLATE_LOGIT = 6.0
 
         private val json = Json { ignoreUnknownKeys = true }
         fun parseModel(text: String): BreakModel = json.decodeFromString(BreakModel.serializer(), text)
@@ -209,7 +221,40 @@ data class BreakModel(
     @kotlinx.serialization.SerialName("fuse_av") val fuseAv: Fuse,
     @kotlinx.serialization.SerialName("fuse_a") val fuseA: Fuse,
     val knn: Knn,
+    /** Known "commercial break" slates (lab_slate.py). */
+    val slates: List<Slate> = emptyList(),
 ) {
+    /**
+     * A slate's fixed white text: [text] and [bg] are pixel indices (row-major) in the 224 x 224
+     * picture: the letters, and the darkened box around them. It matches when most letters are
+     * clearly brighter than the box (score = brightness gap, 0..1, over [threshold]). Brightness is
+     * TV-range luma (16-235), like the lab's ffmpeg frames.
+     */
+    @Serializable
+    data class Slate(val name: String, val text: List<Int>, val bg: List<Int>, val threshold: Float) {
+        private val text_ = text.toIntArray()
+        private val bg_ = bg.toIntArray()
+
+        fun score(argb: IntArray): Float {
+            if (argb.size < PICTURE_PIXELS) return 0f
+            val t = FloatArray(text_.size) { luma(argb[text_[it]]) }
+            var b = 0f
+            for (i in bg_) b += luma(argb[i])
+            b /= bg_.size.coerceAtLeast(1)
+            val mean = t.average().toFloat()
+            t.sort()
+            val low = t[(t.size * 0.2).toInt().coerceIn(0, t.size - 1)]
+            return (minOf(mean, low + 30f) - b) / 255f
+        }
+
+        fun matches(argb: IntArray) = text_.isNotEmpty() && score(argb) >= threshold
+
+        private fun luma(c: Int): Float =
+            16f + 0.257f * ((c shr 16) and 0xFF) + 0.504f * ((c shr 8) and 0xFF) + 0.098f * (c and 0xFF)
+
+        private companion object { const val PICTURE_PIXELS = 224 * 224 }
+    }
+
     /** A logistic regression: inputs are standardized ((x - mu) / sd), then w·x + b. */
     @Serializable
     data class Linear(val mu: List<Float>, val sd: List<Float>, val w: List<Float>, val b: Float) {

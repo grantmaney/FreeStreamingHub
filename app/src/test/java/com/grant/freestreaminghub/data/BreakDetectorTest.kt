@@ -70,4 +70,44 @@ class BreakDetectorTest {
         assertEquals("seconds where the app and the lab disagree", 0, flips)
         assertTrue("largest difference in chance: $worst", worst < 1e-3)
     }
+
+    /** Grey 224 x 224 frame from TV-range luma bytes, as ARGB (the inverse of the slate check's luma). */
+    private fun argbFromLuma(y: ByteArray) = IntArray(y.size) {
+        val v = (((y[it].toInt() and 0xFF) - 16) * 255 / 219).coerceIn(0, 255)
+        (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+    }
+
+    @Test
+    fun slate_madeUpFrames() {
+        val slate = model.slates.single()
+        // Dark box with the slate's white letters on it: a match.
+        val frame = IntArray(224 * 224) { 0xFF202020.toInt() }
+        slate.text.forEach { frame[it] = 0xFFFFFFFF.toInt() }
+        assertTrue(slate.matches(frame))
+        // A bright, even picture (snow, a white jersey filling the screen): no match.
+        assertFalse(slate.matches(IntArray(224 * 224) { 0xFFF0F0F0.toInt() }))
+        // And the detector goes to "break" within two checks of it, whatever the sound says.
+        val d = BreakDetector(model)
+        repeat(30) { d.step(scores(commercial = false), null) }
+        assertFalse(d.onBreak)
+        d.step(scores(commercial = false), null, 2, frame)
+        d.step(scores(commercial = false), null, 2, frame)
+        assertTrue(d.onBreak)
+    }
+
+    /** Real frames (C:/Dev/breaklab/slate_golden.bin, from lab_slate.py): NFL+ slates and game pictures. */
+    @Test
+    fun slate_realFrames() {
+        val f = File("C:/Dev/breaklab/slate_golden.bin")
+        assumeTrue(f.exists())
+        val buf = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        val slate = model.slates.single()
+        var wrong = 0
+        repeat(buf.int) {
+            val y = ByteArray(224 * 224).also { buf.get(it) }
+            val lab = buf.float
+            if (slate.matches(argbFromLuma(y)) != (lab >= slate.threshold)) wrong++
+        }
+        assertEquals("frames where the app and the lab disagree", 0, wrong)
+    }
 }

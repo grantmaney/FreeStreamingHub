@@ -71,21 +71,6 @@ fun Prompt(title: String, lines: List<String>, buttons: List<PromptButton>, onBa
     }
 }
 
-/** First start with no teams followed: a short hello and a way straight to picking teams. */
-@Composable
-fun WelcomePrompt(onPickTeams: () -> Unit, onSkip: () -> Unit) {
-    Prompt(
-        "Welcome to Sports LIVE",
-        listOf(
-            "Live scores for every game today, and a ▶ Stream tag on the ones you can watch here. Press OK on one to watch.",
-            "Follow your teams and their games come first, with a big card at the top while they play.",
-            "Multi-View puts up to 4 games on screen at once.",
-        ),
-        listOf(PromptButton("Pick my teams", primary = true, onClick = onPickTeams), PromptButton("Not now", onClick = onSkip)),
-        onBack = onSkip,
-    )
-}
-
 /** The update prompt for each step: on offer, downloading, permission, installing, failed. */
 @Composable
 fun UpdatePrompt(state: Updates.State, onInstall: (UpdateInfo) -> Unit) {

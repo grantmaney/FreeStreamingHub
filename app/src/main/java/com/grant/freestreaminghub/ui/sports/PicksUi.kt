@@ -68,7 +68,7 @@ internal fun lineOnlyLean(g: Game, p: GamePicks?): Lean? {
 
 /** The strongest lean for a game (spread or total), for Top picks. */
 internal fun bestLean(g: Game, p: GamePicks): Lean? =
-    listOfNotNull(Betting.spreadLean(g, p), Betting.totalLean(g, p)).maxByOrNull { it.strength }
+    listOfNotNull(Betting.spreadLean(g, p), Betting.totalLean(g, p), Betting.moneylineLean(g, p)).maxByOrNull { it.strength }
 
 private val Responsible = "For entertainment. 21+. Gambling problem? Call 1-800-GAMBLER."
 
@@ -80,7 +80,7 @@ private val Responsible = "For entertainment. 21+. Gambling problem? Call 1-800-
 internal fun LinesAndPicks(g: Game, p: GamePicks, predictorHome: Double?) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         // The headline: what the sources lean toward.
-        val leans = listOfNotNull(Betting.spreadLean(g, p), Betting.totalLean(g, p))
+        val leans = listOfNotNull(Betting.spreadLean(g, p), Betting.totalLean(g, p), Betting.moneylineLean(g, p))
         if (leans.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { leans.forEach { LeanChip(it) } }
         }
@@ -257,13 +257,7 @@ private fun WinChances(g: Game, p: GamePicks, predictorHome: Double?) {
 }
 
 /** The home team's no-vig win chance from American moneylines. */
-internal fun impliedHome(home: Int?, away: Int?): Double? {
-    fun p(ml: Int) = if (ml < 0) -ml / (-ml + 100.0) else 100.0 / (ml + 100.0)
-    if (home == null || away == null) return null
-    val h = p(home)
-    val a = p(away)
-    return h / (h + a)
-}
+internal fun impliedHome(home: Int?, away: Int?): Double? = Betting.fairHome(home, away)
 
 /** Two labels and a bar split in team colors. */
 @Composable
