@@ -1,0 +1,28 @@
+# Checks the stream list from outside the house every 30 min and alerts Grant's phone (ntfy) when
+# it stops updating, e.g. the laptop lost power (2026-12-08). See scripts/feed_watch.py.
+# Needs two repository secrets: HUB_FEED_GIST_ID and HUB_ALERT_TOPIC.
+name: Stream list watch
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/feed_watch.py
+          sparse-checkout-cone-mode: false
+      - name: Check the list's age
+        env:
+          HUB_FEED_GIST_ID: ${{ secrets.HUB_FEED_GIST_ID }}
+          HUB_ALERT_TOPIC: ${{ secrets.HUB_ALERT_TOPIC }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/feed_watch.py
