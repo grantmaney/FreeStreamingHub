@@ -98,6 +98,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 
 data class SportsUiState(
@@ -138,12 +139,17 @@ class SportsViewModel : ViewModel() {
             }
         }
         // The stream list: every 2 minutes, in its own loop so a slow feed never holds up the
-        // scores. A sync from the PC or the phone shows up within about 2-3 minutes.
+        // scores, and right away (at most every 5 s) when this device's own scraper finds new
+        // links. A sync from the PC or the phone shows up within about 2-3 minutes.
         launch {
+            var force = false
             while (true) {
-                loadStreams(force = _state.value.streams != null)
+                loadStreams(force = force)
                 if (_state.value.streams is LiveFeedResult.NotConfigured) break
-                delay(2 * 60_000)
+                val seen = LiveSportsFeedRepository.changes.value
+                val changed = withTimeoutOrNull(2 * 60_000L) { LiveSportsFeedRepository.changes.first { it != seen } }
+                force = changed == null
+                if (changed != null) delay(5_000)
             }
         }
         // Lines and picks for games that haven't finished, in the next day and a half. Lines are

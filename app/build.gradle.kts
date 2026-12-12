@@ -16,6 +16,10 @@ val localProps = Properties().apply {
 // Treated like a key: it can carry an access token, so it's never logged. Escaped for the Java string.
 val sportsStreamFeedUrl: String = localProps.getProperty("SPORTS_STREAM_FEED_URL", "").trim()
     .replace("\\", "\\\\").replace("\"", "\\\"")
+// The stream site the app reads game links from (data/StreamSite.kt; the laptop's scraper read
+// the same property). Treated like a key: never logged or shown.
+val sportsFeedSource: String = localProps.getProperty("SPORTS_FEED_SOURCE_4", "").trim()
+    .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "com.grant.freestreaminghub"
@@ -35,6 +39,7 @@ android {
         // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.
         buildConfigField("String", "SPORTS_STREAM_FEED_URL", "\"$sportsStreamFeedUrl\"")
+        buildConfigField("String", "SPORTS_FEED_SOURCE", "\"$sportsFeedSource\"")
     }
 
     // The app's permanent signing key (2026-12-03), outside the repo in C:\Dev\keys with its
