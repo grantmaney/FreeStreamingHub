@@ -54,7 +54,7 @@ data class LiveEvent(
 
 /** What the Sports page gets back from the feed. */
 sealed interface LiveFeedResult {
-    /** SPORTS_STREAM_FEED_URL isn't set in local.properties. */
+    /** Neither SPORTS_STREAM_FEED_URL nor SPORTS_FEED_SOURCE_4 is set in local.properties. */
     data object NotConfigured : LiveFeedResult
     data class Loaded(val events: List<LiveEvent>) : LiveFeedResult
     /** [message] is safe to show: it never contains the feed URL. */
@@ -62,8 +62,10 @@ sealed interface LiveFeedResult {
 }
 
 /**
- * Fetches and parses the live-stream manifest whose URL is in local.properties
- * (SPORTS_STREAM_FEED_URL). The URL is treated like a key: it may carry an access token,
+ * The live-stream list: links this device finds on the stream site itself ([StreamSite],
+ * SPORTS_FEED_SOURCE_4, since 2026-12-12) first, then the manifest a PC may still upload to the
+ * gist in local.properties (SPORTS_STREAM_FEED_URL). Either one alone is enough.
+ * The gist The URL is treated like a key: it may carry an access token,
  * so it's never logged, shown, or put into error messages, and it has its own OkHttp client
  * with no interceptors (no other API's keys are ever sent to it).
  *
@@ -82,7 +84,10 @@ object LiveSportsFeedRepository {
      * break lab replays as if live). The TV's debug build reads them from a file; null = none.
      */
     var testStreams: () -> String? = { null }
-    val isConfigured: Boolean get() = feedUrl.isNotBlank()
+    val isConfigured: Boolean get() = feedUrl.isNotBlank() || StreamSite.isConfigured
+
+    /** Goes up when this device's own scraper finds new links; Home re-reads the list right away. */
+    val changes get() = StreamSite.version
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -99,17 +104,23 @@ object LiveSportsFeedRepository {
     private val lock = Mutex()
     private var cached: List<LiveEvent> = emptyList()
     private var cachedAt = 0L
+    /** The gist's text from the last good download, and when; re-read at most every [CACHE_MS]. */
+    private var gistText = ""
+    private var gistAt = 0L
+    /** [StreamSite.version] the cached list was built from. */
+    private var siteVersion = -1
 
     /** When the stream list was last downloaded successfully (0 = never). */
     val lastFetchedAt: Long get() = cachedAt
 
     /**
-     * When the list itself last changed (the PC's last upload to the gist), in epoch ms; 0 when
-     * unknown (not a gist, or read through the plain link). Home shows it so you can tell a sync
-     * from your phone or PC has landed.
+     * When the list itself last changed (this device's own find, or the PC's last upload to the
+     * gist), in epoch ms; 0 when unknown. Home shows it so you can tell the list is current.
      */
-    @Volatile var listUpdatedAt: Long = 0L
-        private set
+    val listUpdatedAt: Long get() = maxOf(gistUpdatedAt, StreamSite.updatedAt)
+
+    /** The gist's last change (0 when not a gist, or read through the plain link). */
+    @Volatile private var gistUpdatedAt: Long = 0L
 
     /**
      * A gist feed (gist.githubusercontent.com/<user>/<id>/raw/.../<file>) is read through
@@ -122,24 +133,43 @@ object LiveSportsFeedRepository {
         if (parts.size >= 7 && parts[2].contains("gist.githubusercontent.com") && parts[5] == "raw") parts[4] to parts.last() else null
     }
 
-    /** The events, from cache when fresh. [force] skips the cache (pull-to-refresh style). */
+    /**
+     * The events, from cache when fresh. [force] re-downloads the gist (pull-to-refresh style).
+     * Each call also lets [StreamSite] start a new pass in the background when due; its finds
+     * are in the list as soon as they come in (see [changes]).
+     */
     suspend fun events(force: Boolean = false): LiveFeedResult {
         if (!isConfigured) return LiveFeedResult.NotConfigured
+        StreamSite.refreshIfStale()
         return lock.withLock {
-            val fresh = System.currentTimeMillis() - cachedAt < CACHE_MS
-            if (!force && fresh) return@withLock LiveFeedResult.Loaded(cached)
-            try {
-                // Grant (2026-11-08): never open a site's web page; only real video links count.
-                val text = download() + (runCatching { testStreams() }.getOrNull()?.let { "\n" + it } ?: "")
-                val events = SportGuess.categorize(parse(text).filterNot { it.webPage })
-                cached = events
-                cachedAt = System.currentTimeMillis()
-                LiveFeedResult.Loaded(events)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                // Keep showing the last good list if there is one.
-                if (cached.isNotEmpty()) LiveFeedResult.Loaded(cached) else LiveFeedResult.Failed(safeMessage(e))
+            val now = System.currentTimeMillis()
+            val gistDue = feedUrl.isNotBlank() && (force || now - gistAt >= CACHE_MS)
+            if (!gistDue && cachedAt > 0 && siteVersion == StreamSite.version.value) return@withLock LiveFeedResult.Loaded(cached)
+            var failure: Exception? = null
+            if (gistDue) {
+                try {
+                    gistText = download()
+                    gistAt = System.currentTimeMillis()
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    failure = e
+                }
             }
+            val version = StreamSite.version.value
+            val site = StreamSite.lines
+            if (gistAt == 0L && site.isEmpty() && cached.isEmpty()) {
+                // Nothing yet: the gist failed (or isn't set) and the site's first pass hasn't landed.
+                return@withLock if (failure != null && !StreamSite.isConfigured) LiveFeedResult.Failed(safeMessage(failure))
+                else LiveFeedResult.Loaded(emptyList())
+            }
+            // This device's finds first: for a game in both, the fresher link wins the match.
+            // Grant (2026-11-08): never open a site's web page; only real video links count.
+            val text = site + "\n" + gistText + (runCatching { testStreams() }.getOrNull()?.let { "\n" + it } ?: "")
+            val events = SportGuess.categorize(parse(text).filterNot { it.webPage })
+            cached = events
+            cachedAt = System.currentTimeMillis()
+            siteVersion = version
+            LiveFeedResult.Loaded(events)
         }
     }
 
@@ -149,7 +179,9 @@ object LiveSportsFeedRepository {
      * different link than [old]'s; returns [old]'s own entry if that's all there is, or null.
      */
     suspend fun freshFor(old: LiveEvent): LiveEvent? {
-        val r = events(force = System.currentTimeMillis() - cachedAt > 20_000)
+        // A link this device found: read its game page again first (the site may have moved it).
+        runCatching { StreamSite.recheck(old.streamUrl) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        val r = events(force = System.currentTimeMillis() - gistAt > 20_000)
         val list = (r as? LiveFeedResult.Loaded)?.events ?: return null
         fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
         val same = list.filter { it.isBroadcast && norm(it.title) == norm(old.title) }
@@ -177,7 +209,7 @@ object LiveSportsFeedRepository {
         if (entry["truncated"]?.jsonPrimitive?.booleanOrNull == true) throw IOException("truncated")
         val content = entry["content"]?.jsonPrimitive?.contentOrNull ?: throw IOException("no content")
         root["updated_at"]?.jsonPrimitive?.contentOrNull?.let { at ->
-            runCatching { listUpdatedAt = java.time.Instant.parse(at).toEpochMilli() }
+            runCatching { gistUpdatedAt = java.time.Instant.parse(at).toEpochMilli() }
         }
         content
     }
