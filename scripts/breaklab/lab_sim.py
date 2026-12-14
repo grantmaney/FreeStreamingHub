@@ -14,12 +14,13 @@ class Detector:
     def __init__(self, m):
         self.m = m; self.cls = m["classes"]; self.nc = len(self.cls)
         self.sound = []; self.prev = None; self.G = []; self.B = []; self.pic = 0; self.p = 0.5; self.view = []
+        self.inb = None; self.strong = 0; self.armed = False; self.lens = []
 
     @staticmethod
     def lin(L, x):
         return float(np.sum((np.asarray(x, np.float32) - np.asarray(L["mu"], np.float32)) / np.asarray(L["sd"], np.float32) * np.asarray(L["w"], np.float32)) + L["b"])
 
-    def step(self, scores, emb, dt=1):  # dt = seconds since the last check (stickiness is per second)
+    def step(self, scores, emb, dt=1, slate=False):  # dt = seconds since the last check (stickiness is per second)
         m = self.m; nc = self.nc
         logs = np.log(np.asarray(scores, np.float32)[self.cls] + np.float32(1e-3)).astype(np.float32)
         self.sound.append(logs); self.sound = self.sound[-9:]
@@ -56,10 +57,26 @@ class Detector:
             self.prev = None; self.view = []
             fz = m["fuse_a"]
             lg = float(np.clip(fz["wa"] * la + fz["bias"], -10, 10)); stay, sb = fz["stay"], fz.get("stayBreak", fz["stay"])
-        dt = min(max(int(dt), 1), 10); stay, sb = stay ** dt, sb ** dt
+        dt = min(max(int(dt), 1), 10)
+        h = m.get("hold")  # hold early in a break (BreakDetector.kt, lab_bug.py "hold only")
+        if h and self.p > 0.5 and self.inb is not None:
+            self.inb += dt
+            if lg > h["hi"]: self.strong += 1
+            if slate or self.strong >= h["arm"]: self.armed = True
+            usual = float(np.mean(self.lens)) if self.lens else h["prior"]
+            if self.armed and self.inb < h["frac"] * usual and lg > -h["strong"]: lg = max(lg, 0.0)
+        stay, sb = stay ** dt, sb ** dt
         prior = self.p * sb + (1 - self.p) * (1 - stay)
         lo = np.log(prior / (1 - prior)) + lg
-        self.p = float(np.clip(1 / (1 + np.exp(-np.clip(lo, -30, 30))), 1e-3, 1 - 1e-3))
+        q = float(np.clip(1 / (1 + np.exp(-np.clip(lo, -30, 30))), 1e-3, 1 - 1e-3))
+        if h:
+            if q > 0.5 >= self.p:
+                self.inb = 0.0; self.strong = 0; self.armed = False
+            elif q <= 0.5 < self.p:
+                if self.inb is not None and self.inb >= h["minLength"]:
+                    self.lens.append(self.inb); self.lens = self.lens[-h["keep"]:]
+                self.inb = None
+        self.p = q
         return self.p
 
 

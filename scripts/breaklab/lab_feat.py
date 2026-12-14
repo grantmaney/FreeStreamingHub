@@ -19,7 +19,10 @@ def pcm(sid):
     lst = LAB / "rec" / sid / "concat.txt"
     lst.write_text("".join(f"file '{s.as_posix()}'\n" for s in segs))
     raw = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-                          "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"], capture_output=True).stdout
+                          "-vn", "-af", "aresample=async=1:min_hard_comp=0.01:first_pts=0", "-ac", "1", "-ar", "48000", "-f", "s16le", "-"], capture_output=True).stdout
+    # aresample=async fills the small timestamp gaps between recorded segments with silence, like
+    # the picture side's fps filter fills them with repeated frames (2026-12-07: without it the
+    # sound of the NFL recordings ran up to 2 min ahead of the pictures and the labels).
     x = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
     # decimate by 3 with a box filter (what the app does: average 3 samples)
     n = len(x) // 3 * 3

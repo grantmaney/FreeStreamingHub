@@ -56,6 +56,12 @@ class BreakDetector(private val m: BreakModel) {
     private val breakMemory = ArrayDeque<FloatArray>()
     private var pictureSteps = 0
     private var p = 0.5
+    /** Hold ([BreakModel.Hold]): seconds into the current break (null = not in one), strong ad checks so far, armed. */
+    private var breakSecs: Double? = null
+    private var strongChecks = 0
+    private var armed = false
+    /** This stream's last few break lengths, in seconds. */
+    private val breakLengths = ArrayDeque<Double>()
 
     /** Chance the stream is on a break right now, 0..1. */
     var chance = 0.5
@@ -98,7 +104,7 @@ class BreakDetector(private val m: BreakModel) {
         val slate = picture != null && m.slates.any { it.matches(picture) }
         lastSlate = slate
 
-        val lg: Double
+        var lg: Double
         val f: BreakModel.Fuse
         if (embedding != null) {
             val e = normalized(embedding)
@@ -128,14 +134,42 @@ class BreakDetector(private val m: BreakModel) {
             f = m.fuseA
             lg = if (slate) SLATE_LOGIT else (f.wa * la + f.bias).coerceIn(-10.0, 10.0)
         }
+        val dt = seconds.coerceIn(1, 10).toDouble()
+        // Hold: early in a break that's clearly ads, game-looking moments (a football-looking ad,
+        // a quiet bit) don't give the sound back; only clear game evidence does. "Early" = under
+        // [Hold.frac] of this stream's usual break length (Grant's idea, 2026-12-06; lab: ad
+        // seconds heard mid-break -15%, same wrongly muted game time).
+        val h = m.hold
+        val inBreak = breakSecs
+        if (h != null && p > 0.5 && inBreak != null) {
+            val el = inBreak + dt
+            breakSecs = el
+            if (lg > h.hi) strongChecks++
+            if (slate || strongChecks >= h.arm) armed = true
+            val usual = if (breakLengths.isEmpty()) h.prior else breakLengths.average()
+            if (armed && el < h.frac * usual && lg > -h.strong) lg = maxOf(lg, 0.0)
+        }
         // Chance of a break before this second's evidence: a break carries on with chance
         // [stayBreak], the game with chance [stay].
-        val dt = seconds.coerceIn(1, 10).toDouble()
         val stayBreak = f.stayBreak.pow(dt)
         val stay = f.stay.pow(dt)
         val prior = p * stayBreak + (1 - p) * (1 - stay)
         val lo = ln(prior / (1 - prior)) + lg
-        p = (1.0 / (1.0 + exp(-lo.coerceIn(-30.0, 30.0)))).coerceIn(1e-3, 1 - 1e-3)
+        val q = (1.0 / (1.0 + exp(-lo.coerceIn(-30.0, 30.0)))).coerceIn(1e-3, 1 - 1e-3)
+        if (h != null) {
+            if (q > 0.5 && p <= 0.5) {
+                breakSecs = 0.0; strongChecks = 0; armed = false
+            } else if (q <= 0.5 && p > 0.5) {
+                breakSecs?.let { len ->
+                    if (len >= h.minLength) {
+                        breakLengths.addLast(len)
+                        while (breakLengths.size > h.keep) breakLengths.removeFirst()
+                    }
+                }
+                breakSecs = null
+            }
+        }
+        p = q
         chance = p
         onBreak = p > 0.5
         steps++
@@ -147,6 +181,7 @@ class BreakDetector(private val m: BreakModel) {
         lastSlate = false
         sound.clear(); prevPicture = null; pictureView.clear(); gameMemory.clear(); breakMemory.clear()
         pictureSteps = 0; p = 0.5; chance = 0.5; onBreak = false; steps = 0
+        breakSecs = null; strongChecks = 0; armed = false; breakLengths.clear()
     }
 
     private fun meanInto(out: FloatArray, at: Int, from: Int, to: Int) {
@@ -223,7 +258,20 @@ data class BreakModel(
     val knn: Knn,
     /** Known "commercial break" slates (lab_slate.py). */
     val slates: List<Slate> = emptyList(),
+    /** Hold early in a break (lab_bug.py "hold only"); null = off. */
+    val hold: Hold? = null,
 ) {
+    /**
+     * Once a break is "armed" ([arm] checks with a score over [hi], or a slate), a score above
+     * -[strong] counts as no evidence (0) until the break is [frac] of this stream's usual length
+     * (average of its last [keep] breaks of at least [minLength] s; [prior] s before it has any).
+     */
+    @Serializable
+    data class Hold(
+        val hi: Double = 3.0, val arm: Int = 5, val strong: Double = 3.0, val frac: Double = 0.75,
+        val prior: Double = 150.0, val minLength: Double = 60.0, val keep: Int = 5,
+    )
+
     /**
      * A slate's fixed white text: [text] and [bg] are pixel indices (row-major) in the 224 x 224
      * picture: the letters, and the darkened box around them. It matches when most letters are

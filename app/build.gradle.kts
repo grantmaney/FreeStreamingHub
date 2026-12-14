@@ -33,8 +33,8 @@ android {
         targetSdk = 37
         // Raise versionCode with every build that goes on a TV: Google TV's home screen caches an
         // app's name and banner per versionCode, so the rename to Box Seat never showed (2026-12-03).
-        versionCode = 10
-        versionName = "1.5.2"
+        versionCode = 11
+        versionName = "1.5.3"
 
         // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.
