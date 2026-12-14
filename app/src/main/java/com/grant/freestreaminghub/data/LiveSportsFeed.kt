@@ -86,9 +86,11 @@ object LiveSportsFeedRepository {
 
     /**
      * Since 2026-12-13 the app finds streams itself ([StreamFinder]); the gist (the laptop's old
-     * sync) only fills in while it's recent, or until the app's own search has found something.
+     * sync) is only read when that can't work (no site set, or the site couldn't be read). Its age
+     * can't be trusted: publishing an app update changes the gist too, which made Saturday's
+     * leftover links (College GameDay, Wrestlepalooza) look new on 2026-12-13.
      */
-    private const val GIST_FRESH_MS = 3 * 60 * 60_000L
+    private val useGist: Boolean get() = feedUrl.isNotBlank() && (!StreamFinder.isConfigured || StreamFinder.lastPassFailed)
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -111,7 +113,7 @@ object LiveSportsFeedRepository {
     val lastFetchedAt: Long get() = cachedAt
 
     /** When the streams shown were last found: the app's own search, else the gist's last upload. */
-    val updatedAt: Long get() = StreamFinder.foundAt.takeIf { it > 0 } ?: listUpdatedAt.takeIf { it > 0 } ?: lastFetchedAt
+    val updatedAt: Long get() = if (useGist) listUpdatedAt.takeIf { it > 0 } ?: lastFetchedAt else StreamFinder.foundAt
 
     /**
      * When the list itself last changed (the PC's last upload to the gist), in epoch ms; 0 when
@@ -142,15 +144,7 @@ object LiveSportsFeedRepository {
             try {
                 val version = StreamFinder.version.value
                 val found = StreamFinder.lines
-                // The gist: only while it's recent, or while the app hasn't found anything yet.
-                val gistText = if (feedUrl.isBlank()) "" else try {
-                    download().takeIf { found.isEmpty() || System.currentTimeMillis() - listUpdatedAt < GIST_FRESH_MS }.orEmpty()
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    // No gist is fine when the app's own search works.
-                    if (found.isEmpty() && (!StreamFinder.isConfigured || StreamFinder.lastPassFailed)) throw e
-                    ""
-                }
+                val gistText = if (useGist) download() else ""
                 if (found.isEmpty() && gistText.isEmpty() && StreamFinder.lastPassFailed) throw IOException("site unreadable")
                 // The app's own links first: on a duplicate, the first one is kept.
                 // Grant (2026-11-08): never open a site's web page; only real video links count.

@@ -146,18 +146,40 @@ object StreamFinder {
         publish(cards.values, found, partial = false)
     }
 
-    /** The game's playlist, or the last good one within [KEEP_MS], or null. */
+    /**
+     * The game's playlist when it's on right now. A stream that's clearly over is dropped at once;
+     * one that just couldn't be read this time keeps its last good link for [KEEP_MS].
+     */
     private suspend fun checkGame(gameUrl: String, base: String): Player? {
         val now = System.currentTimeMillis()
-        val fresh = runCatching { readPlayer(gameUrl, base)?.takeIf { playable(it) } }.getOrNull()
-        if (fresh != null) {
-            known[gameUrl] = fresh to now
-            return fresh
+        val player = try {
+            readPlayer(gameUrl, base)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            null
         }
-        val kept = known[gameUrl]
-        if (kept != null && now - kept.second < KEEP_MS) return kept.first
-        known.remove(gameUrl)
-        return null
+        val verdict = if (player == null) Live.UNKNOWN else try {
+            liveNow(gameUrl, player)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Live.UNKNOWN
+        }
+        when (verdict) {
+            Live.YES -> {
+                known[gameUrl] = player!! to now
+                return player
+            }
+            Live.NO -> {
+                known.remove(gameUrl)
+                return null
+            }
+            Live.UNKNOWN -> {
+                val kept = known[gameUrl]
+                if (kept != null && now - kept.second < KEEP_MS) return kept.first
+                known.remove(gameUrl)
+                return null
+            }
+        }
     }
 
     private fun publish(cards: Collection<Card>, found: Map<String, Player?>, partial: Boolean) {
@@ -177,6 +199,14 @@ object StreamFinder {
     }
 
     // ---- Requests ----
+
+    /** Status code of [url], reading at most its first bytes (video pieces are big). */
+    private fun status(url: String, referer: String?, origin: String?): Int {
+        val b = Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Range", "bytes=0-1023")
+        referer?.let { b.header("Referer", it) }
+        origin?.let { b.header("Origin", it) }
+        return client.newCall(b.build()).execute().use { it.code }
+    }
 
     /** (final URL, body) of a 200 answer, or null. */
     private fun get(url: String, referer: String?, origin: String? = null): Pair<String, String>? {
@@ -205,17 +235,93 @@ object StreamFinder {
         return null
     }
 
-    /** A real playlist whose first quality level (if it has levels) is a real playlist too. */
-    private fun playable(p: Player): Boolean {
-        val (url, body) = get(p.url, p.referer, p.origin) ?: return false
-        if (!body.trimStart().startsWith("#EXTM3U")) return false
-        val lines = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        if (lines.none { it.startsWith("#EXT-X-STREAM-INF") }) return lines.any { !it.startsWith("#") }
-        val first = lines.firstOrNull { !it.startsWith("#") } ?: return false
-        val level = resolve(url, first) ?: return false
-        val (_, lv) = get(level, p.referer, p.origin) ?: return false
-        return lv.trimStart().startsWith("#EXTM3U")
+    internal enum class Live { YES, NO, UNKNOWN }
+
+    /** A stream's newest piece and when it was first seen to change, per game page. */
+    private data class Moving(val last: String, val changedAt: Long)
+    private val moving = ConcurrentHashMap<String, Moving>()
+
+    /**
+     * Is the stream on right now? Ended events can keep a playlist that still answers (College
+     * GameDay, Wrestlepalooza and late-Sunday RedZone, 2026-12-14), so a playlist only counts
+     * when it's live and moving:
+     *  - the video playlist isn't finished (#EXT-X-ENDLIST) or a recording (VOD);
+     *  - its newest piece is recent when the stream says when it was made (#EXT-X-PROGRAM-DATE-TIME);
+     *  - its newest piece downloads;
+     *  - new pieces keep coming: the first time a link is seen it's read again one piece later,
+     *    after that each pass compares with the last one.
+     */
+    private suspend fun liveNow(gameUrl: String, p: Player): Live {
+        val (masterUrl, master) = get(p.url, p.referer, p.origin) ?: return Live.NO
+        if (!master.trimStart().startsWith("#EXTM3U")) return Live.NO
+        var mediaUrl = masterUrl
+        var media = master
+        if (master.contains("#EXT-X-STREAM-INF")) {
+            val first = master.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return Live.NO
+            mediaUrl = resolve(masterUrl, first) ?: return Live.NO
+            media = get(mediaUrl, p.referer, p.origin)?.second ?: return Live.NO
+        }
+        val facts = mediaFacts(media) ?: return Live.NO
+        val now = System.currentTimeMillis()
+        if (facts.ended) return Live.NO
+        facts.newestAt?.let { if (now - it > STALE_MS) return Live.NO }
+        val newest = resolve(mediaUrl, facts.newest) ?: return Live.NO
+        if (status(newest, p.referer, p.origin) !in setOf(200, 206)) return Live.NO
+
+        // Pieces are compared without their query (some carry a token that changes on every read).
+        val key = facts.newest.substringBefore('?')
+        val before = moving[gameUrl]
+        if (before == null) {
+            // First sight: read it again once a new piece is due.
+            kotlinx.coroutines.delay(((facts.targetSeconds + 1) * 1000L).coerceIn(3_000L, 11_000L))
+            val again = get(mediaUrl, p.referer, p.origin)?.second?.let { mediaFacts(it) } ?: return Live.UNKNOWN
+            if (again.ended) return Live.NO
+            val key2 = again.newest.substringBefore('?')
+            moving[gameUrl] = Moving(key2, if (key2 != key) System.currentTimeMillis() else now)
+            return if (key2 != key) Live.YES else Live.NO
+        }
+        if (before.last != key) {
+            moving[gameUrl] = Moving(key, now)
+            return Live.YES
+        }
+        // Same newest piece as the last pass: stuck once it's been longer than a few pieces.
+        return if (now - before.changedAt > maxOf(STUCK_MS, facts.targetSeconds * 4_000L)) Live.NO else Live.YES
     }
+
+    /** Newest piece older than this (by the stream's own clock) = not live. */
+    private const val STALE_MS = 15 * 60_000L
+    /** No new piece for this long = stuck. */
+    private const val STUCK_MS = 60_000L
+
+    internal data class MediaFacts(val ended: Boolean, val newest: String, val newestAt: Long?, val targetSeconds: Int)
+
+    /** What a video playlist says about itself, or null when it isn't one (no pieces). */
+    internal fun mediaFacts(text: String): MediaFacts? {
+        if (!text.trimStart().startsWith("#EXTM3U")) return null
+        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val pieces = lines.filter { !it.startsWith("#") }
+        if (pieces.isEmpty()) return null
+        val ended = lines.any { it.startsWith("#EXT-X-ENDLIST") } || lines.any { it.replace(" ", "").equals("#EXT-X-PLAYLIST-TYPE:VOD", ignoreCase = true) }
+        // The date line just before the newest piece's #EXTINF, else the last one plus the pieces after it.
+        var at: Long? = null
+        var after = 0.0
+        for (l in lines) {
+            when {
+                l.startsWith("#EXT-X-PROGRAM-DATE-TIME:") -> {
+                    at = parseDate(l.substringAfter(':'))
+                    after = 0.0
+                }
+                l.startsWith("#EXTINF:") -> if (at != null) after += l.substringAfter(':').substringBefore(',').trim().toDoubleOrNull() ?: 0.0
+            }
+        }
+        val lastInf = lines.lastOrNull { it.startsWith("#EXTINF:") }?.substringAfter(':')?.substringBefore(',')?.trim()?.toDoubleOrNull() ?: 0.0
+        val newestAt = at?.let { it + ((after - lastInf).coerceAtLeast(0.0) * 1000).toLong() }
+        val target = lines.firstOrNull { it.startsWith("#EXT-X-TARGETDURATION:") }?.substringAfter(':')?.trim()?.toIntOrNull() ?: 6
+        return MediaFacts(ended, pieces.last(), newestAt, target)
+    }
+
+    private fun parseDate(s: String): Long? = runCatching { java.time.OffsetDateTime.parse(s.trim()).toInstant().toEpochMilli() }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(s.trim(), java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss[.SSS]XX")).toInstant().toEpochMilli() }.getOrNull()
 
     // ---- Parsing (pure, unit-tested) ----
 

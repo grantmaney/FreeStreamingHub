@@ -73,4 +73,35 @@ class StreamFinderTest {
         assertEquals("https://player.example", e.headers["Origin"])
         assertEquals("Live Sports", StreamFinder.leagueOf("boxing"))
     }
+
+    @Test fun readsWhetherAPlaylistIsLive() {
+        val live = """
+            #EXTM3U
+            #EXT-X-TARGETDURATION:6
+            #EXT-X-MEDIA-SEQUENCE:1201
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-14T01:00:00.000Z
+            #EXTINF:6.0,
+            seg1201.ts?t=abc
+            #EXTINF:6.0,
+            seg1202.ts?t=abc
+            #EXTINF:6.0,
+            seg1203.ts?t=abc
+        """.trimIndent()
+        val f = StreamFinder.mediaFacts(live)!!
+        assertEquals(false, f.ended)
+        assertEquals("seg1203.ts?t=abc", f.newest)
+        assertEquals(6, f.targetSeconds)
+        // The newest piece starts 12 s after the dated one.
+        assertEquals(java.time.Instant.parse("2026-12-14T01:00:12Z").toEpochMilli(), f.newestAt)
+
+        assertTrue(StreamFinder.mediaFacts("$live\n#EXT-X-ENDLIST")!!.ended)
+        assertTrue(StreamFinder.mediaFacts(live.replace("#EXT-X-TARGETDURATION:6", "#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:6"))!!.ended)
+        assertNull(StreamFinder.mediaFacts("#EXTM3U\n#EXT-X-TARGETDURATION:6"))
+        assertNull(StreamFinder.mediaFacts("<html>offline</html>"))
+        // No date lines: no time, still a playlist.
+        assertNull(StreamFinder.mediaFacts("#EXTM3U\n#EXTINF:4,\na.ts")!!.newestAt)
+        // "+0000" style offsets are read too.
+        assertEquals(java.time.Instant.parse("2026-12-14T01:00:00Z").toEpochMilli(),
+            StreamFinder.mediaFacts("#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:2026-12-14T01:00:00.000+0000\n#EXTINF:4,\na.ts")!!.newestAt)
+    }
 }
