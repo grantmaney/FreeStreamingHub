@@ -150,6 +150,23 @@ fun main(args: Array<String>) {
                         val a = com.grant.freestreaminghub.data.DesktopAudio
                         println("audio: streams=%d meter=%.2f volume=%.2f muted=%b sources=%s".format(a.streams, a.meter(), a.volume, a.muted, a.sources.joinToString { "(heard=%b level=%.2f out=%s loud=%s)".format(it.heard, it.level, it.output, it.loudness) }))
                     }
+                    // finder: one full in-app stream search; prints counts and time only (never links)
+                    "finder" -> {
+                        val f = com.grant.freestreaminghub.data.StreamFinder
+                        val t0 = System.currentTimeMillis()
+                        val v0 = f.version.value
+                        f.refreshIfStale(force = true)
+                        var firstAt = 0L
+                        while (System.currentTimeMillis() - t0 < 180_000) {
+                            Thread.sleep(250)
+                            if (firstAt == 0L && f.version.value != v0) firstAt = System.currentTimeMillis()
+                            if (System.currentTimeMillis() - t0 > 1000 && !f.running) break
+                        }
+                        val video = f.lines.count { "|Referer=" in it }
+                        println("finder: configured=%b failed=%b first=%.1fs total=%.1fs lines=%d video=%d placeholders=%d".format(
+                            f.isConfigured, f.lastPassFailed, if (firstAt > 0) (firstAt - t0) / 1000.0 else -1.0,
+                            (System.currentTimeMillis() - t0) / 1000.0, f.lines.size, video, f.lines.size - video))
+                    }
                     // streams: each feed line's category, title and the game it matched (never the link)
                     "streams" -> {
                         val board = com.grant.freestreaminghub.data.Sports.games()

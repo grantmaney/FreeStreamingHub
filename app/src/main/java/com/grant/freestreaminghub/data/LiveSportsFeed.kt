@@ -54,7 +54,7 @@ data class LiveEvent(
 
 /** What the Sports page gets back from the feed. */
 sealed interface LiveFeedResult {
-    /** SPORTS_STREAM_FEED_URL isn't set in local.properties. */
+    /** Neither the stream site nor SPORTS_STREAM_FEED_URL is set in local.properties. */
     data object NotConfigured : LiveFeedResult
     data class Loaded(val events: List<LiveEvent>) : LiveFeedResult
     /** [message] is safe to show: it never contains the feed URL. */
@@ -82,7 +82,13 @@ object LiveSportsFeedRepository {
      * break lab replays as if live). The TV's debug build reads them from a file; null = none.
      */
     var testStreams: () -> String? = { null }
-    val isConfigured: Boolean get() = feedUrl.isNotBlank()
+    val isConfigured: Boolean get() = feedUrl.isNotBlank() || StreamFinder.isConfigured
+
+    /**
+     * Since 2026-12-13 the app finds streams itself ([StreamFinder]); the gist (the laptop's old
+     * sync) only fills in while it's recent, or until the app's own search has found something.
+     */
+    private const val GIST_FRESH_MS = 3 * 60 * 60_000L
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -99,9 +105,13 @@ object LiveSportsFeedRepository {
     private val lock = Mutex()
     private var cached: List<LiveEvent> = emptyList()
     private var cachedAt = 0L
+    private var cachedVersion = -1
 
     /** When the stream list was last downloaded successfully (0 = never). */
     val lastFetchedAt: Long get() = cachedAt
+
+    /** When the streams shown were last found: the app's own search, else the gist's last upload. */
+    val updatedAt: Long get() = StreamFinder.foundAt.takeIf { it > 0 } ?: listUpdatedAt.takeIf { it > 0 } ?: lastFetchedAt
 
     /**
      * When the list itself last changed (the PC's last upload to the gist), in epoch ms; 0 when
@@ -126,14 +136,29 @@ object LiveSportsFeedRepository {
     suspend fun events(force: Boolean = false): LiveFeedResult {
         if (!isConfigured) return LiveFeedResult.NotConfigured
         return lock.withLock {
-            val fresh = System.currentTimeMillis() - cachedAt < CACHE_MS
+            StreamFinder.refreshIfStale(force)
+            val fresh = System.currentTimeMillis() - cachedAt < CACHE_MS && cachedVersion == StreamFinder.version.value
             if (!force && fresh) return@withLock LiveFeedResult.Loaded(cached)
             try {
+                val version = StreamFinder.version.value
+                val found = StreamFinder.lines
+                // The gist: only while it's recent, or while the app hasn't found anything yet.
+                val gistText = if (feedUrl.isBlank()) "" else try {
+                    download().takeIf { found.isEmpty() || System.currentTimeMillis() - listUpdatedAt < GIST_FRESH_MS }.orEmpty()
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // No gist is fine when the app's own search works.
+                    if (found.isEmpty() && (!StreamFinder.isConfigured || StreamFinder.lastPassFailed)) throw e
+                    ""
+                }
+                if (found.isEmpty() && gistText.isEmpty() && StreamFinder.lastPassFailed) throw IOException("site unreadable")
+                // The app's own links first: on a duplicate, the first one is kept.
                 // Grant (2026-11-08): never open a site's web page; only real video links count.
-                val text = download() + (runCatching { testStreams() }.getOrNull()?.let { "\n" + it } ?: "")
+                val text = found.joinToString("\n") + "\n" + gistText + (runCatching { testStreams() }.getOrNull()?.let { "\n" + it } ?: "")
                 val events = SportGuess.categorize(parse(text).filterNot { it.webPage })
                 cached = events
                 cachedAt = System.currentTimeMillis()
+                cachedVersion = version
                 LiveFeedResult.Loaded(events)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -205,7 +230,7 @@ object LiveSportsFeedRepository {
         is IllegalArgumentException -> "SPORTS_STREAM_FEED_URL isn't a valid http(s) URL."
         is java.net.SocketTimeoutException -> "The stream feed took too long to answer."
         is javax.net.ssl.SSLException -> "Secure connection to the stream feed failed (check the TV's clock)."
-        else -> "Couldn't load the stream feed (${e::class.simpleName})."
+        else -> "Couldn't load streams (${e::class.simpleName})."
     }
 
     // ---- Parsing ----

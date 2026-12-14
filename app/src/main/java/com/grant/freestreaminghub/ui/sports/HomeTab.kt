@@ -483,7 +483,7 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifie
         LiveFeedResult.NotConfigured -> return
         is LiveFeedResult.Failed -> "Streams unavailable right now"
         is LiveFeedResult.Loaded -> {
-            val updated = LiveSportsFeedRepository.listUpdatedAt.takeIf { it > 0 } ?: LiveSportsFeedRepository.lastFetchedAt
+            val updated = LiveSportsFeedRepository.updatedAt
             val mins = ((now - updated) / 60_000).coerceAtLeast(0)
             val age = when {
                 updated <= 0 -> null
@@ -492,7 +492,12 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifie
                 else -> "updated ${mins / 60} h ago"
             }
             listOfNotNull(
-                when (playable) { 0 -> "No streams live yet"; 1 -> "1 stream live"; else -> "$playable streams live" },
+                when {
+                    playable == 0 && com.grant.freestreaminghub.data.StreamFinder.searching -> "Finding streams…"
+                    playable == 0 -> "No streams live yet"
+                    playable == 1 -> "1 stream live"
+                    else -> "$playable streams live"
+                },
                 age,
             ).joinToString("  ·  ")
         }

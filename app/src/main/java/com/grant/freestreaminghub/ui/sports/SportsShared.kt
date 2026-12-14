@@ -138,12 +138,15 @@ class SportsViewModel : ViewModel() {
             }
         }
         // The stream list: every 2 minutes, in its own loop so a slow feed never holds up the
-        // scores. A sync from the PC or the phone shows up within about 2-3 minutes.
+        // scores, and straight away whenever the app's own search (StreamFinder) finds more.
         launch {
             while (true) {
+                val seen = com.grant.freestreaminghub.data.StreamFinder.version.value
                 loadStreams(force = _state.value.streams != null)
                 if (_state.value.streams is LiveFeedResult.NotConfigured) break
-                delay(2 * 60_000)
+                kotlinx.coroutines.withTimeoutOrNull(2 * 60_000L) {
+                    com.grant.freestreaminghub.data.StreamFinder.version.first { it != seen }
+                }
             }
         }
         // Lines and picks for games that haven't finished, in the next day and a half. Lines are
