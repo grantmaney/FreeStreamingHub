@@ -298,28 +298,44 @@ object StreamFinder {
         if (status(newest, p.referer, p.origin) !in setOf(200, 206)) return Live.NO
 
         // Pieces are compared without their query (some carry a token that changes on every read).
+        // Links are remembered the same way: a player address can carry a token that changes on
+        // every page load, which made every pass a "first sight" (2026-12-14).
         val key = facts.newest.substringBefore('?')
-        val before = moving[p.url]
-        if (before == null) {
-            // First sight: read it again once a new piece is due.
-            kotlinx.coroutines.delay(((facts.targetSeconds + 1) * 1000L).coerceIn(3_000L, 11_000L))
-            val again = get(mediaUrl, p.referer, p.origin)?.second?.let { mediaFacts(it) } ?: return Live.UNKNOWN
-            if (again.ended) return Live.NO
-            val key2 = again.newest.substringBefore('?')
-            moving[p.url] = Moving(key2, if (key2 != key) System.currentTimeMillis() else now)
-            return if (key2 != key) Live.YES else Live.NO
+        val linkKey = p.url.substringBefore('?')
+        val before = moving[linkKey]
+        if (before == null || before.last == key && now - before.changedAt > STUCK_MS) {
+            // First sight (or no news since): read it again until a new piece shows up. Servers
+            // don't always add one right on time, so one quiet re-read isn't enough to call a
+            // stream over (a live Sacred Heart game was dropped that way, 2026-12-14).
+            val wait = ((facts.targetSeconds + 1) * 1000L).coerceIn(3_000L, 11_000L)
+            var reads = 0
+            while (reads < FIRST_SIGHT_READS) {
+                kotlinx.coroutines.delay(wait)
+                reads++
+                val again = get(mediaUrl, p.referer, p.origin)?.second?.let { mediaFacts(it) } ?: return Live.UNKNOWN
+                if (again.ended) return Live.NO
+                val key2 = again.newest.substringBefore('?')
+                if (key2 != key) {
+                    moving[linkKey] = Moving(key2, System.currentTimeMillis())
+                    return Live.YES
+                }
+            }
+            if (before == null) moving[linkKey] = Moving(key, now)
+            return Live.NO
         }
         if (before.last != key) {
-            moving[p.url] = Moving(key, now)
+            moving[linkKey] = Moving(key, now)
             return Live.YES
         }
-        // Same newest piece as the last pass: stuck once it's been longer than a few pieces.
-        return if (now - before.changedAt > maxOf(STUCK_MS, facts.targetSeconds * 4_000L)) Live.NO else Live.YES
+        // Same newest piece as the last pass, but not for long yet.
+        return Live.YES
     }
 
+    /** Re-reads on first sight before a link that shows no new piece counts as over. */
+    private const val FIRST_SIGHT_READS = 3
     /** Newest piece older than this (by the stream's own clock) = not live. */
     private const val STALE_MS = 15 * 60_000L
-    /** No new piece for this long = stuck. */
+    /** No new piece for this long = re-checked like a first sight (and dropped if still stuck). */
     private const val STUCK_MS = 60_000L
 
     internal data class MediaFacts(val ended: Boolean, val newest: String, val newestAt: Long?, val targetSeconds: Int)
