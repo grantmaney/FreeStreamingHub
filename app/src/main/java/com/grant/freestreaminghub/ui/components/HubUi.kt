@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,13 +55,12 @@ fun HubBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.(
 }
 
 /**
- * The Sports LIVE logo: the mark (a play button with a red live dot, like the app icon;
- * scripts/make_logo.py), "Sports" in bold and "LIVE" in a small live-red tag.
+ * The Sports LIVE logo: the mark (four sports balls, like the app icon; scripts/make_logo.py), "Sports" in bold and "LIVE" in a small live-red tag.
  */
 @Composable
 fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        LogoMark(Modifier.size(26.dp))
+        LogoMark(Modifier.size(34.dp))
         Spacer(Modifier.width(10.dp))
         Text(
             "Sports",
@@ -82,31 +82,58 @@ fun LiveTag(modifier: Modifier = Modifier, red: Color = Hub.Red, size: androidx.
     )
 }
 
-/** The logo's mark: a play triangle in [color] with a red live dot and ring at its top right. */
+/**
+ * The logo's mark, "Four sports": a football, basketball, hockey puck and baseball on four dark
+ * tiles. This is the bold drawing meant for small sizes (scripts/make_logo.py draws the same one
+ * for the PC's small icons; the app icon and TV banner use the detailed one).
+ */
 @Composable
-fun LogoMark(modifier: Modifier = Modifier, color: Color = Hub.Text, live: Color = Hub.Red) {
+fun LogoMark(modifier: Modifier = Modifier, tile: Color = Color(0xFF1D2230)) {
     Canvas(modifier) {
-        val s = size.width
-        val h = s * 0.62f
-        val cx = s * 0.47f
-        val cy = s * 0.55f
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(cx - h * 0.40f, cy - h / 2)
-            lineTo(cx - h * 0.40f, cy + h / 2)
-            lineTo(cx + h * 0.48f, cy)
-            close()
+        val k = size.width / 100f
+        fun o(x: Float, y: Float) = Offset(x * k, y * k)
+        val corner = androidx.compose.ui.geometry.CornerRadius(6 * k)
+        for ((x, y) in listOf(8f to 8f, 52f to 8f, 8f to 52f, 52f to 52f)) {
+            drawRoundRect(tile, o(x, y), androidx.compose.ui.geometry.Size(40 * k, 40 * k), corner)
         }
-        drawPath(path, color)
-        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = h * 0.12f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        val dot = Offset(s * 0.80f, s * 0.20f)
-        val r = s * 0.085f
-        drawCircle(live, r, dot)
-        val ring = r * 1.95f
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = s * 0.045f)
-        val tl = Offset(dot.x - ring, dot.y - ring)
-        val sz = androidx.compose.ui.geometry.Size(ring * 2, ring * 2)
-        drawArc(live, 200f, 140f, false, tl, sz, style = stroke)
-        drawArc(live, 20f, 140f, false, tl, sz, style = stroke)
+        // Football: brown, pointed tips, one white lace line; tilted 30 degrees.
+        rotate(-30f, o(28f, 28f)) {
+            val ball = androidx.compose.ui.graphics.Path().apply {
+                moveTo(12 * k, 28 * k)
+                quadraticTo(28 * k, 12 * k, 44 * k, 28 * k)
+                quadraticTo(28 * k, 44 * k, 12 * k, 28 * k)
+                close()
+            }
+            drawPath(ball, Color(0xFF8B4A26))
+            drawLine(Color.White, o(21f, 28f), o(35f, 28f), 3 * k, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+        // Basketball: orange with a dark cross.
+        val seam = Color(0xFF2A1608)
+        drawCircle(Color(0xFFE8772E), 15 * k, o(72f, 28f))
+        drawLine(seam, o(57f, 28f), o(87f, 28f), 2.6f * k)
+        drawLine(seam, o(72f, 13f), o(72f, 43f), 2.6f * k)
+        // Hockey puck: black with a grey rim, seen from a little above.
+        val rim = Color(0xFF8A93A3)
+        val rimStroke = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * k)
+        val puckSize = androidx.compose.ui.geometry.Size(30 * k, 11 * k)
+        drawOval(Color(0xFF0A0C10), o(13f, 70.5f), puckSize)
+        drawOval(rim, o(13f, 70.5f), puckSize, style = rimStroke)
+        drawRect(Color(0xFF0A0C10), o(13f, 67f), androidx.compose.ui.geometry.Size(30 * k, 9 * k))
+        drawLine(rim, o(13f, 67f), o(13f, 76f), 1.5f * k)
+        drawLine(rim, o(43f, 67f), o(43f, 76f), 1.5f * k)
+        drawOval(Color(0xFF3A404A), o(13f, 61.5f), puckSize)
+        drawOval(rim, o(13f, 61.5f), puckSize, style = rimStroke)
+        // Baseball: white with two red seams.
+        drawCircle(Color.White, 15 * k, o(72f, 72f))
+        val stitch = androidx.compose.ui.graphics.drawscope.Stroke(2.8f * k)
+        for (side in listOf(-1f, 1f)) {
+            val x = 72f + side * 10.2f
+            val curve = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x * k, 61.8f * k)
+                quadraticTo((x - side * 6.6f) * k, 72 * k, x * k, 82.2f * k)
+            }
+            drawPath(curve, Color(0xFFD0312D), style = stitch)
+        }
     }
 }
 

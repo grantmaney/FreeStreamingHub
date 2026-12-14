@@ -101,7 +101,7 @@ fun main() {
     com.grant.freestreaminghub.ui.components.PointerFocus.fromPointer = { DesktopPointer.recent() }
     application {
         val state = rememberWindowState(size = DpSize(1280.dp, 760.dp), placement = WindowPlacement.Maximized)
-        val icon = remember { javaClass.getResourceAsStream("/mipmap-xxxhdpi/ic_launcher.png")?.use { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) } }
+        val icon = remember { javaClass.getResourceAsStream("/logo_window.png")?.use { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap()) } }
         Window(
             onCloseRequest = ::exitApplication,
             title = "Sports LIVE",
