@@ -79,6 +79,7 @@ Each phase ends with something that works, checked on the emulator during develo
 - Live TV with antenna + network tuner
 - Profiles, voice search
 - Optional real AI recommendations (would need a paid API)
+- Count active copies (Grant, 2026-12-13, back burner): each copy sends a random ID + version once a day to a private ntfy topic; a GitHub Action tallies daily counts into the gist; shown in Settings › About on Grant's copy. Download counts alone would need the APK on a GitHub Release
 
 ## Status (update after every session)
 - **Current phase:** Sports LIVE (named Hub Sports until 2026-12-03, briefly Box Seat; sports-only app, installed on the TV 2026-10-08). Next: Grant publishes 1.2 (publish_update.py), Downloader code, family setup (see the Sharing setup entry). Movies & TV live in **Hub Movies** (`C:\Dev\projects\HubMovies`, private repo grantmaney/HubMovies, PC only).
