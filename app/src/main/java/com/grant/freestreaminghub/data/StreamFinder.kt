@@ -87,8 +87,15 @@ object StreamFinder {
     /** Goes up each time [lines] changes, so screens can re-read the list straight away. */
     val version: StateFlow<Int> = _version.asStateFlow()
 
-    /** Last good link per game page, with when it was last confirmed. */
-    private val known = ConcurrentHashMap<String, Pair<Player, Long>>()
+    /** Last good links per game page, with when they were last confirmed. */
+    private val known = ConcurrentHashMap<String, Pair<List<Player>, Long>>()
+    /** The latest pass's game cards, and the working links found per game page. */
+    @Volatile private var lastCards: Map<String, Card> = emptyMap()
+    private val foundByGame = ConcurrentHashMap<String, List<Player>>()
+    /** Which game page each link came from (for [recheck]). */
+    private val gameOfStream = ConcurrentHashMap<String, String>()
+    /** Links per game: the first that works plus backups the player can switch to. */
+    private const val MAX_LINKS = 3
 
     /** Starts a pass in the background when the last one is old enough; returns at once. */
     fun refreshIfStale(force: Boolean = false) {
@@ -134,66 +141,86 @@ object StreamFinder {
 
         val live = cards.values.filter { stateOf(it.text) in setOf("live", "unknown") }
         val later = cards.values.filter { stateOf(it.text) == "later" && !TOMORROW.containsMatchIn(it.text) }.take(MAX_LATER)
+        lastCards = cards
+        foundByGame.keys.retainAll(cards.keys)
 
-        suspend fun check(list: List<Card>): Map<String, Player?> = list.map { c ->
-            async { c.url to gate.withPermit { checkGame(c.url, base) } }
-        }.awaitAll().toMap()
+        suspend fun check(list: List<Card>) = list.map { c ->
+            async { foundByGame[c.url] = gate.withPermit { checkGame(c.url, base) } }
+        }.awaitAll()
 
         // Live games first, published as soon as they're done; then the ones starting later today.
-        val found = check(live).toMutableMap()
-        publish(cards.values, found, partial = true)
-        found += check(later)
-        publish(cards.values, found, partial = false)
+        check(live)
+        publish()
+        check(later)
+        publish()
     }
 
     /**
-     * The game's playlist when it's on right now. A stream that's clearly over is dropped at once;
-     * one that just couldn't be read this time keeps its last good link for [KEEP_MS].
+     * Checks one stream's game page again right now (the player calls this when the stream
+     * stops), so a new or backup link is ready in seconds instead of at the next pass.
+     * False when the link isn't one the search found.
      */
-    private suspend fun checkGame(gameUrl: String, base: String): Player? {
+    suspend fun recheck(streamUrl: String): Boolean = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val gameUrl = gameOfStream[streamUrl] ?: return@withContext false
+        if (gameUrl !in lastCards) return@withContext false
+        foundByGame[gameUrl] = checkGame(gameUrl, siteOf(gameUrl))
+        publish()
+        true
+    }
+
+    /** The game page a found link came from (null for links the search didn't find). */
+    fun gameOf(streamUrl: String): String? = gameOfStream[streamUrl]
+
+    /**
+     * The game's links that are on right now (up to [MAX_LINKS]). Streams that are clearly over
+     * are dropped at once; when none could be read this time, the last good ones stay [KEEP_MS].
+     */
+    private suspend fun checkGame(gameUrl: String, base: String): List<Player> = coroutineScope {
         val now = System.currentTimeMillis()
-        val player = try {
-            readPlayer(gameUrl, base)
+        val players = try {
+            readPlayers(gameUrl, base)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            null
+            emptyList()
         }
-        val verdict = if (player == null) Live.UNKNOWN else try {
-            liveNow(gameUrl, player)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Live.UNKNOWN
-        }
-        when (verdict) {
-            Live.YES -> {
-                known[gameUrl] = player!! to now
-                return player
+        val verdicts = players.map { p ->
+            async {
+                p to try {
+                    liveNow(p)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Live.UNKNOWN
+                }
             }
-            Live.NO -> {
-                known.remove(gameUrl)
-                return null
+        }.awaitAll()
+        val good = verdicts.filter { it.second == Live.YES }.map { it.first }.take(MAX_LINKS)
+        val unsure = players.isEmpty() || verdicts.any { it.second == Live.UNKNOWN }
+        when {
+            good.isNotEmpty() -> {
+                known[gameUrl] = good to now
+                good.forEach { gameOfStream[it.url] = gameUrl }
+                good
             }
-            Live.UNKNOWN -> {
-                val kept = known[gameUrl]
-                if (kept != null && now - kept.second < KEEP_MS) return kept.first
+            unsure -> known[gameUrl]?.takeIf { now - it.second < KEEP_MS }?.first ?: run { known.remove(gameUrl); emptyList() }
+            else -> {
                 known.remove(gameUrl)
-                return null
+                emptyList()
             }
         }
     }
 
-    private fun publish(cards: Collection<Card>, found: Map<String, Player?>, partial: Boolean) {
+    @Synchronized
+    private fun publish() {
         val out = mutableListOf<String>()
-        for (c in cards) {
+        for (c in lastCards.values) {
             val league = leagueOf(c.sport)
-            val p = found[c.url]
-            if (p != null) out += line(league, p.title.ifBlank { titleFromCard(c.text) }, p)
-            else if (!partial && stateOf(c.text) == "later") out += "$league | ${titleFromCard(c.text).replace('|', '-')} | ${c.url}"
+            val players = foundByGame[c.url].orEmpty()
+            // One title for all of a game's links, so they're grouped with the same game.
+            val title = players.firstOrNull { it.title.isNotBlank() }?.title ?: titleFromCard(c.text)
+            players.forEach { p -> out += line(league, title, p) }
+            if (players.isEmpty() && stateOf(c.text) == "later") out += "$league | ${titleFromCard(c.text).replace('|', '-')} | ${c.url}"
         }
-        // A partial pass only adds: it never drops the previous pass's not-yet-checked links.
-        val merged = if (partial) (out + lines.filter { l -> out.none { it.substringAfterLast(" | ") == l.substringAfterLast(" | ") } }).distinct() else out
-        if (partial && out.isEmpty()) return
-        lines = merged
+        lines = out.distinct()
         foundAt = System.currentTimeMillis()
         _version.value++
     }
@@ -226,18 +253,20 @@ object StreamFinder {
 
     internal data class Player(val url: String, val referer: String, val origin: String, val title: String)
 
-    private fun readPlayer(gameUrl: String, base: String): Player? {
-        val (_, page) = get(gameUrl, referer = "$base/") ?: return null
-        for (frame in frames(page, gameUrl)) {
+    /** Every player frame on a game page that names a playlist (one per server, when it has several). */
+    private fun readPlayers(gameUrl: String, base: String): List<Player> {
+        val (_, page) = get(gameUrl, referer = "$base/") ?: return emptyList()
+        val out = mutableListOf<Player>()
+        for (frame in frames(page, gameUrl).distinct().take(6)) {
             val (frameUrl, code) = runCatching { get(frame, referer = gameUrl) }.getOrNull() ?: continue
-            return playerIn(code, frameUrl) ?: continue
+            playerIn(code, frameUrl)?.let { p -> if (out.none { it.url == p.url }) out += p }
         }
-        return null
+        return out
     }
 
     internal enum class Live { YES, NO, UNKNOWN }
 
-    /** A stream's newest piece and when it was first seen to change, per game page. */
+    /** A stream's newest piece and when it was first seen to change, per link. */
     private data class Moving(val last: String, val changedAt: Long)
     private val moving = ConcurrentHashMap<String, Moving>()
 
@@ -251,7 +280,7 @@ object StreamFinder {
      *  - new pieces keep coming: the first time a link is seen it's read again one piece later,
      *    after that each pass compares with the last one.
      */
-    private suspend fun liveNow(gameUrl: String, p: Player): Live {
+    private suspend fun liveNow(p: Player): Live {
         val (masterUrl, master) = get(p.url, p.referer, p.origin) ?: return Live.NO
         if (!master.trimStart().startsWith("#EXTM3U")) return Live.NO
         var mediaUrl = masterUrl
@@ -270,18 +299,18 @@ object StreamFinder {
 
         // Pieces are compared without their query (some carry a token that changes on every read).
         val key = facts.newest.substringBefore('?')
-        val before = moving[gameUrl]
+        val before = moving[p.url]
         if (before == null) {
             // First sight: read it again once a new piece is due.
             kotlinx.coroutines.delay(((facts.targetSeconds + 1) * 1000L).coerceIn(3_000L, 11_000L))
             val again = get(mediaUrl, p.referer, p.origin)?.second?.let { mediaFacts(it) } ?: return Live.UNKNOWN
             if (again.ended) return Live.NO
             val key2 = again.newest.substringBefore('?')
-            moving[gameUrl] = Moving(key2, if (key2 != key) System.currentTimeMillis() else now)
+            moving[p.url] = Moving(key2, if (key2 != key) System.currentTimeMillis() else now)
             return if (key2 != key) Live.YES else Live.NO
         }
         if (before.last != key) {
-            moving[gameUrl] = Moving(key, now)
+            moving[p.url] = Moving(key, now)
             return Live.YES
         }
         // Same newest piece as the last pass: stuck once it's been longer than a few pieces.

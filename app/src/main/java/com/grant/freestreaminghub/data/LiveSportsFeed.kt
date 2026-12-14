@@ -168,10 +168,14 @@ object LiveSportsFeedRepository {
      * different link than [old]'s; returns [old]'s own entry if that's all there is, or null.
      */
     suspend fun freshFor(old: LiveEvent): LiveEvent? {
-        val r = events(force = System.currentTimeMillis() - cachedAt > 20_000)
+        // The app's own search re-checks just this game's page now (a few seconds), so a new or
+        // backup link is ready without waiting for the next full search.
+        val rechecked = runCatching { StreamFinder.recheck(old.streamUrl) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(false)
+        val r = events(force = rechecked || System.currentTimeMillis() - cachedAt > 20_000)
         val list = (r as? LiveFeedResult.Loaded)?.events ?: return null
         fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]"), "")
-        val same = list.filter { it.isBroadcast && norm(it.title) == norm(old.title) }
+        val game = StreamFinder.gameOf(old.streamUrl)
+        val same = list.filter { it.isBroadcast && (norm(it.title) == norm(old.title) || (game != null && StreamFinder.gameOf(it.streamUrl) == game)) }
         return same.firstOrNull { it.streamUrl != old.streamUrl } ?: same.firstOrNull()
     }
 

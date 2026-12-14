@@ -1,7 +1,8 @@
-# Checks the stream list from outside the house every 30 min and alerts Grant's phone (ntfy) when
-# it stops updating, e.g. the laptop lost power (2026-12-08). See scripts/feed_watch.py.
-# Needs two repository secrets: HUB_FEED_GIST_ID and HUB_ALERT_TOPIC.
-name: Stream list watch
+# Every 30 min while ESPN has games on, runs the app's stream search from outside the house and
+# alerts Grant's phone (ntfy) when it finds no working stream (site down or changed). Since 1.5 the
+# app finds streams itself, so this replaced the stream-list age check (feed_watch.py, 2026-12-08).
+# See scripts/source_watch.py. Needs repository secrets HUB_STREAM_SOURCE and HUB_ALERT_TOPIC.
+name: Stream search watch
 
 on:
   schedule:
@@ -14,15 +15,14 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts/feed_watch.py
+          sparse-checkout: scripts/source_watch.py
           sparse-checkout-cone-mode: false
-      - name: Check the list's age
+      - name: Run the stream search
         env:
-          HUB_FEED_GIST_ID: ${{ secrets.HUB_FEED_GIST_ID }}
+          HUB_STREAM_SOURCE: ${{ secrets.HUB_STREAM_SOURCE }}
           HUB_ALERT_TOPIC: ${{ secrets.HUB_ALERT_TOPIC }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/feed_watch.py
+        run: python3 scripts/source_watch.py

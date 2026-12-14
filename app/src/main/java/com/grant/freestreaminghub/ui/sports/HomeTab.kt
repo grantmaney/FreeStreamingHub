@@ -207,7 +207,7 @@ fun HomeTab(viewModel: SportsViewModel, onGame: (Game) -> Unit, onPlayStream: (L
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
-            FeedStatus(state.streams, playable, Modifier.weight(1f))
+            FeedStatus(state.streams, playable, board.live.size, Modifier.weight(1f))
         }
     }
     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -470,7 +470,7 @@ private fun SpotlightCard(
  * itself (the TV re-reads it every 2 minutes), so there's no refresh button any more.
  */
 @Composable
-private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifier = Modifier) {
+private fun FeedStatus(result: LiveFeedResult?, playable: Int, liveGames: Int, modifier: Modifier = Modifier) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -494,6 +494,8 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, modifier: Modifie
             listOfNotNull(
                 when {
                     playable == 0 && com.grant.freestreaminghub.data.StreamFinder.searching -> "Finding streams…"
+                    // Several games on and the search found none: the site is down or changed.
+                    playable == 0 && liveGames >= 3 && com.grant.freestreaminghub.data.StreamFinder.isConfigured -> "Can't find streams right now"
                     playable == 0 -> "No streams live yet"
                     playable == 1 -> "1 stream live"
                     else -> "$playable streams live"
