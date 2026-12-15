@@ -167,6 +167,10 @@ fun main(args: Array<String>) {
                             f.isConfigured, f.lastPassFailed, if (firstAt > 0) (firstAt - t0) / 1000.0 else -1.0,
                             (System.currentTimeMillis() - t0) / 1000.0, f.lines.size, video, f.lines.size - video))
                     }
+                    // finderwhy: per game, its card state and each link's verdict + reason (never links)
+                    "finderwhy" -> {
+                        com.grant.freestreaminghub.data.StreamFinder.debugReport().forEach { println("why: $it") }
+                    }
                     // streams: each feed line's category, title and the game it matched (never the link)
                     "streams" -> {
                         val board = com.grant.freestreaminghub.data.Sports.games()

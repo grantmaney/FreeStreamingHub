@@ -144,8 +144,22 @@ object StreamFinder {
             if (landed.add(url.trimEnd('/'))) addAll(html)
         }
 
-        val live = cards.values.filter { stateOf(it.text) in setOf("live", "unknown") }
-        val later = cards.values.filter { stateOf(it.text) == "later" && !TOMORROW.containsMatchIn(it.text) }.take(MAX_LATER)
+        // A game that had working links stays one more pass when the site's list leaves it out
+        // once (a working Steelers-Jaguars stream vanished mid-game, 2026-12-14).
+        missedPasses.keys.removeAll(cards.keys)
+        for ((url, old) in lastCards) {
+            if (url in cards || foundByGame[url].isNullOrEmpty()) continue
+            val missed = (missedPasses[url] ?: 0) + 1
+            if (missed < DROP_AFTER) { cards[url] = old; missedPasses[url] = missed } else missedPasses.remove(url)
+        }
+
+        // Games with working links are checked again unless their card says final, even when the
+        // card's text reads as "later" for a moment.
+        val live = cards.values.filter {
+            val st = stateOf(it.text)
+            st in setOf("live", "unknown") || st != "final" && !foundByGame[it.url].isNullOrEmpty()
+        }
+        val later = cards.values.filter { it !in live && stateOf(it.text) == "later" && !TOMORROW.containsMatchIn(it.text) }.take(MAX_LATER)
         lastCards = cards
         foundByGame.keys.retainAll(cards.keys)
 
@@ -198,7 +212,23 @@ object StreamFinder {
                 }
             }
         }.awaitAll()
-        val good = verdicts.filter { it.second == Live.YES }.map { it.first }.take(MAX_LINKS)
+        report = report + (gameUrl to if (players.isEmpty()) "no players on page" else verdicts.joinToString(" ") { (p, v) -> "$v(${why[p.url.substringBefore('?')] ?: ""})" })
+        // A link that worked last time isn't dropped on one bad check (a slow reply, a piece that
+        // isn't on the server yet): only when it has clearly ended, or fails [DROP_AFTER] checks in a row.
+        val wasGood = known[gameUrl]?.first.orEmpty().map { it.url.substringBefore('?') }.toSet()
+        val good = verdicts.filter { (p, v) ->
+            val k = p.url.substringBefore('?')
+            when (v) {
+                Live.YES -> { strikes.remove(k); true }
+                Live.ENDED -> { strikes.remove(k); false }
+                Live.UNKNOWN -> k in wasGood
+                Live.NO -> {
+                    val n = (strikes[k] ?: 0) + 1
+                    strikes[k] = n
+                    k in wasGood && n < DROP_AFTER
+                }
+            }
+        }.map { it.first }.take(MAX_LINKS)
         val unsure = players.isEmpty() || verdicts.any { it.second == Live.UNKNOWN }
         when {
             good.isNotEmpty() -> {
@@ -234,10 +264,19 @@ object StreamFinder {
 
     /** Status code of [url], reading at most its first bytes (video pieces are big). */
     private fun status(url: String, referer: String?, origin: String?): Int {
-        val b = Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Range", "bytes=0-1023")
-        referer?.let { b.header("Referer", it) }
-        origin?.let { b.header("Origin", it) }
-        return client.newCall(b.build()).execute().use { it.code }
+        fun ask(site: Boolean): Int {
+            val b = Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Range", "bytes=0-1023")
+            if (site) {
+                referer?.let { b.header("Referer", it) }
+                origin?.let { b.header("Origin", it) }
+            }
+            return client.newCall(b.build()).execute().use { it.code }
+        }
+        // Pieces on another network can refuse the player site's Referer/Origin (404) and answer
+        // without them; the player already asks again without them (HeaderFallbackFactory), and
+        // the check has to do the same (a Steelers-Jaguars stream that played fine was dropped, 2026-12-14).
+        val code = ask(site = true)
+        return if (code in setOf(200, 206)) code else ask(site = false)
     }
 
     /** (final URL, body) of a 200 answer, or null. */
@@ -269,7 +308,25 @@ object StreamFinder {
         return out
     }
 
-    internal enum class Live { YES, NO, UNKNOWN }
+    /** YES = on; NO = failed this check; ENDED = clearly over (dropped at once); UNKNOWN = couldn't tell. */
+    internal enum class Live { YES, NO, ENDED, UNKNOWN }
+
+    /** Why each link's last check said what it said (a short word, never the link); for the snapshot tool. */
+    private val why = ConcurrentHashMap<String, String>()
+    /** Per game page: card state and each link's last verdict + reason (no links). */
+    @Volatile private var report: Map<String, String> = emptyMap()
+
+    /** One line per game the site lists: "nfl | Title | live | YES(moving) NO(piece 404)". Never links. */
+    fun debugReport(): List<String> = lastCards.values.map { c ->
+        "${c.sport} | ${titleFromCard(c.text)} | ${stateOf(c.text)} | ${report[c.url] ?: "not checked"}"
+    }
+
+    /** Failed checks in a row per link (without its query). */
+    private val strikes = ConcurrentHashMap<String, Int>()
+    /** Passes in a row a game with links was missing from the site's list. */
+    private val missedPasses = ConcurrentHashMap<String, Int>()
+    /** Failed checks / missed passes in a row before a working link is dropped. */
+    private const val DROP_AFTER = 2
 
     /** A stream's newest piece and when it was first seen to change, per link. */
     private data class Moving(val last: String, val changedAt: Long)
@@ -286,27 +343,58 @@ object StreamFinder {
      *    after that each pass compares with the last one.
      */
     private suspend fun liveNow(p: Player): Live {
-        val (masterUrl, master) = get(p.url, p.referer, p.origin) ?: return Live.NO
-        if (!master.trimStart().startsWith("#EXTM3U")) return Live.NO
+        val wk = p.url.substringBefore('?')
+        fun no(reason: String, v: Live = Live.NO): Live { why[wk] = reason; return v }
+        why[wk] = "moving"
+        val (masterUrl, master) = get(p.url, p.referer, p.origin) ?: return no("master unreadable")
+        if (!master.trimStart().startsWith("#EXTM3U")) return no("master not a playlist")
+        // A master playlist lists quality levels; the player picks one that works, so the check
+        // tries them in turn (a Steelers-Jaguars stream that played fine was dropped because its
+        // first level's pieces answered 404, 2026-12-14). A plain playlist is its own only level.
+        val levels = if (master.contains("#EXT-X-STREAM-INF")) {
+            master.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+                .mapNotNull { resolve(masterUrl, it) }.distinct().take(MAX_LEVELS).toList()
+        } else listOf(masterUrl)
+        if (levels.isEmpty()) return no("no levels")
         var mediaUrl = masterUrl
-        var media = master
-        if (master.contains("#EXT-X-STREAM-INF")) {
-            val first = master.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return Live.NO
-            mediaUrl = resolve(masterUrl, first) ?: return Live.NO
-            media = get(mediaUrl, p.referer, p.origin)?.second ?: return Live.NO
-        }
-        val facts = mediaFacts(media) ?: return Live.NO
+        var facts: MediaFacts? = null
+        var fallback: Pair<String, MediaFacts>? = null
+        var failure = "level unreadable"
         val now = System.currentTimeMillis()
-        if (facts.ended) return Live.NO
-        facts.newestAt?.let { if (now - it > STALE_MS) return Live.NO }
-        val newest = resolve(mediaUrl, facts.newest) ?: return Live.NO
-        if (status(newest, p.referer, p.origin) !in setOf(200, 206)) return Live.NO
+        for (level in levels) {
+            // Pieces are relative to where the level's address lands (it can redirect to another server).
+            val (landed, media) = if (level == masterUrl) masterUrl to master else get(level, p.referer, p.origin) ?: continue
+            val f = mediaFacts(media) ?: run { failure = "no pieces"; null } ?: continue
+            if (f.ended) return no("endlist", Live.ENDED)
+            f.newestAt?.let { if (now - it > STALE_MS) return no("stale ${(now - it) / 60_000} min", Live.ENDED) }
+            // The newest piece is often listed a moment before the server has it, and players
+            // start a few pieces back anyway: one of the last 3 downloading is enough.
+            var code = 0
+            for (piece in f.recent) {
+                val u = resolve(landed, piece) ?: continue
+                code = status(u, p.referer, p.origin)
+                if (code in setOf(200, 206)) break
+            }
+            if (code in setOf(200, 206)) { mediaUrl = landed; facts = f; break }
+            if (fallback == null) fallback = landed to f
+            failure = "pieces $code"
+        }
+        // The stream's server is uneven: on a stream that played fine, every level's last pieces
+        // answered 404 on some passes and not others (2026-12-14), and players ride that out. So a
+        // link that already worked stays on while its playlist keeps moving; a new one must download.
+        val linkKey = p.url.substringBefore('?')
+        if (facts == null) {
+            val fb = fallback
+            if (fb == null || moving[linkKey] == null) return no(failure)
+            mediaUrl = fb.first
+            facts = fb.second
+            why[wk] = "moving, $failure"
+        }
 
         // Pieces are compared without their query (some carry a token that changes on every read).
         // Links are remembered the same way: a player address can carry a token that changes on
         // every page load, which made every pass a "first sight" (2026-12-14).
         val key = facts.newest.substringBefore('?')
-        val linkKey = p.url.substringBefore('?')
         val before = moving[linkKey]
         if (before == null || before.last == key && now - before.changedAt > STUCK_MS) {
             // First sight (or no news since): read it again until a new piece shows up. Servers
@@ -317,8 +405,8 @@ object StreamFinder {
             while (reads < FIRST_SIGHT_READS) {
                 kotlinx.coroutines.delay(wait)
                 reads++
-                val again = get(mediaUrl, p.referer, p.origin)?.second?.let { mediaFacts(it) } ?: return Live.UNKNOWN
-                if (again.ended) return Live.NO
+                val again = get(mediaUrl, p.referer, p.origin)?.second?.let { mediaFacts(it) } ?: return no("re-read failed", Live.UNKNOWN)
+                if (again.ended) return no("endlist", Live.ENDED)
                 val key2 = again.newest.substringBefore('?')
                 if (key2 != key) {
                     moving[linkKey] = Moving(key2, System.currentTimeMillis())
@@ -326,7 +414,7 @@ object StreamFinder {
                 }
             }
             if (before == null) moving[linkKey] = Moving(key, now)
-            return Live.NO
+            return no(if (before == null) "no new piece" else "stuck")
         }
         if (before.last != key) {
             moving[linkKey] = Moving(key, now)
@@ -336,6 +424,8 @@ object StreamFinder {
         return Live.YES
     }
 
+    /** Quality levels tried per link. */
+    private const val MAX_LEVELS = 4
     /** Re-reads on first sight before a link that shows no new piece counts as over. */
     private const val FIRST_SIGHT_READS = 3
     /** Newest piece older than this (by the stream's own clock) = not live. */
@@ -343,7 +433,7 @@ object StreamFinder {
     /** No new piece for this long = re-checked like a first sight (and dropped if still stuck). */
     private const val STUCK_MS = 60_000L
 
-    internal data class MediaFacts(val ended: Boolean, val newest: String, val newestAt: Long?, val targetSeconds: Int)
+    internal data class MediaFacts(val ended: Boolean, val newest: String, val newestAt: Long?, val targetSeconds: Int, val recent: List<String> = listOf(newest))
 
     /** What a video playlist says about itself, or null when it isn't one (no pieces). */
     internal fun mediaFacts(text: String): MediaFacts? {
@@ -367,7 +457,7 @@ object StreamFinder {
         val lastInf = lines.lastOrNull { it.startsWith("#EXTINF:") }?.substringAfter(':')?.substringBefore(',')?.trim()?.toDoubleOrNull() ?: 0.0
         val newestAt = at?.let { it + ((after - lastInf).coerceAtLeast(0.0) * 1000).toLong() }
         val target = lines.firstOrNull { it.startsWith("#EXT-X-TARGETDURATION:") }?.substringAfter(':')?.trim()?.toIntOrNull() ?: 6
-        return MediaFacts(ended, pieces.last(), newestAt, target)
+        return MediaFacts(ended, pieces.last(), newestAt, target, pieces.takeLast(3).reversed())
     }
 
     private fun parseDate(s: String): Long? = runCatching { java.time.OffsetDateTime.parse(s.trim()).toInstant().toEpochMilli() }.getOrNull()
