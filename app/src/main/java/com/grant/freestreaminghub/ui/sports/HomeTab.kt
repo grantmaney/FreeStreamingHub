@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.grant.freestreaminghub.ui.components.Spinner
 import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
@@ -471,6 +472,8 @@ private fun SpotlightCard(
  */
 @Composable
 private fun FeedStatus(result: LiveFeedResult?, playable: Int, liveGames: Int, modifier: Modifier = Modifier) {
+    // A search for streams is running: a small spinner says the app is working, not broken.
+    val busy by com.grant.freestreaminghub.data.StreamFinder.busy.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -479,7 +482,7 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, liveGames: Int, m
         }
     }
     val text = when (result) {
-        null -> "Loading streams…"
+        null -> "Searching for streams…"
         LiveFeedResult.NotConfigured -> return
         is LiveFeedResult.Failed -> "Streams unavailable right now"
         is LiveFeedResult.Loaded -> {
@@ -493,19 +496,22 @@ private fun FeedStatus(result: LiveFeedResult?, playable: Int, liveGames: Int, m
             }
             listOfNotNull(
                 when {
-                    playable == 0 && com.grant.freestreaminghub.data.StreamFinder.searching -> "Finding streams…"
+                    playable == 0 && busy -> "Searching for streams…"
                     // Several games on and the search found none: the site is down or changed.
                     playable == 0 && liveGames >= 3 && com.grant.freestreaminghub.data.StreamFinder.isConfigured -> "Can't find streams right now"
                     playable == 0 -> "No streams live yet"
                     playable == 1 -> "1 stream live"
                     else -> "$playable streams live"
                 },
-                age,
+                if (busy && playable > 0) "checking for more…" else age,
             ).joinToString("  ·  ")
         }
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        if (playable > 0) {
+        if (busy || result == null) {
+            Spinner(size = 12.dp, stroke = 2.dp, color = Hub.TextDim)
+            Spacer(Modifier.width(8.dp))
+        } else if (playable > 0) {
             Box(Modifier.size(7.dp).background(Hub.Red, CircleShape))
             Spacer(Modifier.width(8.dp))
         }

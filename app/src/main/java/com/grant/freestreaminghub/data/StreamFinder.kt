@@ -78,10 +78,12 @@ object StreamFinder {
     /** True when the last pass couldn't read the site at all. */
     @Volatile var lastPassFailed: Boolean = false
         private set
-    /** True while the first pass runs and nothing has been found yet (Home says "Finding streams…"). */
-    val searching: Boolean get() = running && foundAt == 0L
     /** True while a pass runs. */
     val running: Boolean get() = job?.isActive == true
+
+    private val _busy = MutableStateFlow(false)
+    /** True while a pass runs, as state screens can watch (Home shows a small spinner). */
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     private val _version = MutableStateFlow(0)
     /** Goes up each time [lines] changes, so screens can re-read the list straight away. */
@@ -105,6 +107,7 @@ object StreamFinder {
             val since = System.currentTimeMillis() - lastStart
             if (since < (if (force) FORCED_MIN_MS else PASS_EVERY_MS)) return
             lastStart = System.currentTimeMillis()
+            _busy.value = true
             job = scope.launch {
                 try {
                     pass()
@@ -112,6 +115,8 @@ object StreamFinder {
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     lastPassFailed = true
+                } finally {
+                    _busy.value = false
                 }
             }
         }
