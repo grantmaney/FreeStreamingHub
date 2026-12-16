@@ -4,9 +4,10 @@
 # See scripts/source_watch.py. Needs repository secrets HUB_STREAM_SOURCE and HUB_ALERT_TOPIC.
 name: Stream search watch
 
+# Schedule off (Grant, 2026-12-16): every copy of the app finds streams itself now, and this
+# job's search from GitHub's servers sent phone alerts while the app worked fine. Run by hand
+# from Actions if needed.
 on:
-  schedule:
-    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 permissions:
