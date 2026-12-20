@@ -21,6 +21,14 @@ val sportsStreamFeedUrl: String = localProps.getProperty("SPORTS_STREAM_FEED_URL
 val streamSource: String = localProps.getProperty("SPORTS_FEED_SOURCE_4", "").trim()
     .replace("\\", "\\\\").replace("\"", "\\\"")
 
+// Fire Stick version (2026-12-19): `gradlew assembleRelease -PfireOs6` builds a copy that also
+// runs on Fire OS 6 (Android 7.1, e.g. Fire TV Stick 4K 1st gen at Grant's parents'). Without
+// -PfireOs6 nothing below changes the normal TV build. Only java.time needed a newer Android: it
+// is "desugared" (Android's own tool that bundles it in). Its versionCode is 1,000,000 + the
+// normal one, so the in-app updater never offers the normal TV file (minSdk 28), which can't
+// install there; update that stick by installing a new Fire Stick build instead.
+val fireOs6 = project.hasProperty("fireOs6")
+
 android {
     namespace = "com.grant.freestreaminghub"
     compileSdk {
@@ -35,6 +43,11 @@ android {
         // app's name and banner per versionCode, so the rename to Box Seat never showed (2026-12-03).
         versionCode = 15
         versionName = "1.5.7"
+        if (fireOs6) {
+            minSdk = 25
+            versionCode = 1_000_000 + versionCode!!
+            versionNameSuffix = " (Fire OS 6)"
+        }
 
         // Generates BuildConfig.SPORTS_STREAM_FEED_URL at build time.
         // The generated file lives under app/build/, which is git-ignored.
@@ -72,6 +85,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        if (fireOs6) isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
@@ -109,4 +123,5 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    if (fireOs6) coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
