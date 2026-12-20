@@ -1,0 +1,72 @@
+name: iOS
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '!ios/README.md', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ios
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          brew install xcodegen >/dev/null
+          mkdir -p out
+          xcodebuild -version | tee out/summary.txt
+      - name: Generate project
+        run: |
+          cd ios && xcodegen generate && pod install > pod.log 2>&1; tail -3 pod.log
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/SportsLive.xcworkspace -scheme SportsLive -sdk iphonesimulator -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | tail -5
+      - name: Screenshots
+        run: |
+          APP=dd/Build/Products/Debug-iphonesimulator/SportsLive.app
+          shoot() {  # device-name prefix, file prefix
+            DEV=$(xcrun simctl list devices available | grep -m1 "$1 (" | grep -oE "[0-9A-F-]{36}")
+            xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b >/dev/null
+            xcrun simctl status_bar "$DEV" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+            xcrun simctl install "$DEV" "$APP"
+            for s in $3; do
+              xcrun simctl launch --terminate-running-process "$DEV" com.grant.sportslive -demo -screen "$s" >/dev/null
+              sleep 14
+              xcrun simctl io "$DEV" screenshot "out/$2-$s.png" >/dev/null
+              if [ "$s" = player ] || [ "$s" = multi ]; then sleep 12; xcrun simctl io "$DEV" screenshot "out/$2-$s-2.png" >/dev/null; fi
+            done
+            xcrun simctl spawn "$DEV" log show --last 8m --predicate 'process == "SportsLive" AND eventMessage CONTAINS "SportsDiag"' --style compact 2>/dev/null | head -60 > "out/$2-log.txt" || true
+            xcrun simctl shutdown "$DEV"
+          }
+          shoot "iPhone 16 Pro" iphone "home player multi settings"
+          shoot "iPad Pro 13-inch (M4)" ipad "home multi"
+      - name: Unsigned IPA (for Sideloadly)
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/SportsLive.xcworkspace -scheme SportsLive -sdk iphoneos -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath dd build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee build-device.log | tail -3
+          mkdir -p ipa/Payload && cp -R dd/Build/Products/Release-iphoneos/SportsLive.app ipa/Payload/
+          (cd ipa && zip -qry ../out/SportsLive.ipa Payload)
+          ls -la out/SportsLive.ipa
+      - name: Results
+        if: ${{ !cancelled() }}
+        run: |
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log build-device.log 2>/dev/null | head -60 >> out/summary.txt || true
+          grep -E -A3 "^ld: |Undefined symbol|building for|ld: warning|was built for" build.log build-device.log 2>/dev/null | head -40 >> out/summary.txt || true
+          grep -E "Installing|Pod installation" ios/pod.log 2>/dev/null >> out/summary.txt || true
+          echo "status: ${{ job.status }}" >> out/summary.txt
+          echo "sha: ${{ github.sha }}" >> out/summary.txt
+          rm -rf /tmp/out && cp -r out /tmp/out
+          git config user.name ci; git config user.email ci@example.invalid
+          git switch -q --orphan ios-ci
+          git rm -rfq . || true
+          git clean -fdxq
+          cp -r /tmp/out/* .
+          git add -A; git commit -qm "iOS CI ${{ github.sha }}"; git push -qf origin ios-ci

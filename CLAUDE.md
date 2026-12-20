@@ -40,6 +40,7 @@ Read the Status section before starting any work, and update it at the end of ev
 - If a clearly better choice exists for a beginner, explain it and ask before switching.
 
 ## Project facts
+- **iPhone/iPad app** (`ios/`, SwiftUI, since 2026-12-19, built from Grant's Mac session): the watching side only (games with streams + live ESPN scores, player, Multi-View, Chromecast, AirPlay). Built only by GitHub Actions (`.github/workflows/ios.yml`; results and SportsLive.ipa on the `ios-ci` branch), never on the PC. It has its own Swift copy of StreamFinder.kt (`ios/SportsLive/Core/StreamFinder.swift`) and of matchStreams (`Core/Sports.swift`): a change to how the TV finds or checks streams needs the same change there. The stream site is typed into the phone's Settings (Keychain), never committed. See ios/README.md and the Status entry.
 - Path: `C:\Dev\projects\FreeStreamingHub`. Package: `com.grant.freestreaminghub`.
 - AGP 9 template: Kotlin support is built in. There is no `kotlin.android` plugin, so don't add one.
 - `compileSdk`/`targetSdk` 37, `minSdk` 28. Kotlin DSL build files with a version catalog.

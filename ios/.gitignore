@@ -1,0 +1,6 @@
+Pods/
+*.xcodeproj
+*.xcworkspace
+Podfile.lock
+SportsLive/Info.plist
+pod.log
