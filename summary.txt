@@ -1,0 +1,9 @@
+Xcode 16.4
+Build version 16F6
+build.log:** BUILD SUCCEEDED **
+build-device.log:** BUILD SUCCEEDED **
+Installing Protobuf (3.29.6)
+Installing google-cast-sdk (4.8.3)
+Pod installation complete! There is 1 dependency from the Podfile and 2 total pods installed.
+status: success
+sha: bf2d57de7472f6ba46992604e111f99db6927a32

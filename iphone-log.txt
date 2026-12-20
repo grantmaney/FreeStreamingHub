@@ -1,0 +1,11 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-20 01:25:09.438 Df SportsLive[23815:100d5] (Foundation) SportsDiag home: 6 games with streams, 5 coming up
+2026-12-20 01:25:52.138 Df SportsLive[25765:113ee] (Foundation) SportsDiag home: 6 games with streams, 5 coming up
+2026-12-20 01:25:57.112 Df SportsLive[25765:113ee] (Foundation) SportsDiag player: link 1 ready
+2026-12-20 01:27:45.804 Df SportsLive[28444:12e9d] (Foundation) SportsDiag home: 6 games with streams, 5 coming up
+2026-12-20 01:27:46.406 Df SportsLive[28444:12e9d] (Foundation) SportsDiag multi: 4 boxes
+2026-12-20 01:27:49.542 Df SportsLive[28444:12e9d] (Foundation) SportsDiag player: link 1 ready
+2026-12-20 01:27:50.060 Df SportsLive[28444:12e9d] (Foundation) SportsDiag player: link 1 ready
+2026-12-20 01:27:52.180 Df SportsLive[28444:12e9d] (Foundation) SportsDiag player: link 1 ready
+2026-12-20 01:27:52.886 Df SportsLive[28444:12e9d] (Foundation) SportsDiag player: link 1 ready
+2026-12-20 01:30:31.443 Df SportsLive[30477:1431e] (Foundation) SportsDiag home: 6 games with streams, 5 coming up
